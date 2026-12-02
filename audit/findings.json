@@ -1,7 +1,7 @@
 {
  "format": "apostille-audit-findings-1",
  "updated": "2026-12-02",
- "round": 0,
+ "round": 1,
  "severity_scale": {
   "Critical": "funds or receipt truth broken by an outsider, no preconditions",
   "High": "funds, fund integrity or receipt truth broken with a realistic precondition, or a stated trust point false",
@@ -91,8 +91,13 @@
    "problem": "The grade bits are written by the notary. A Grade B notary (our server key, or a stolen Grade B key) writes A. Every surface that reads the grade from the receipt (SDK, receipt page, CPI if verify echoes the flag) shows Grade A for an unmeasured signer: trust point 1 is false for those receipts.",
    "fix": "verify returns the grade of the Notary account (and the measurement status) and fails when the flag grade is above the registered grade. SDK: offline grade is 'claimed' / 'unverified' until a chain check confirms the registered grade; the receipt page shows the registered grade only.",
    "history": [
-    "2026-12-02 r0 opened"
-   ]
+    "2026-12-02 r0 opened",
+    "2026-12-02 r1 devx half fixed (49b67a7): offline grade unverified, registeredGrade wins"
+   ],
+   "progress": {
+    "devx": "fixed in 49b67a7, proof green",
+    "program": "open: verify must return the Notary account grade"
+   }
   },
   {
    "id": "AP-05",
@@ -133,8 +138,13 @@
    "problem": "After a batch leaves the 1,024 ring the epoch proof is the only link and carries only the root: verify cannot return before_slot or the witness count, cannot apply the fault rule (AP-05), prove_omission cannot show size <= index, and the epoch index is not tied to the seq (the SDK accepts seq 9 at epoch 0 index 0).",
    "fix": "Epoch leaf = sha256(0x00 || 'APOSTILLE-EPOCH-LEAF-1' || notary || u64 seq || u32 size || root || u64 slot || u64 first_after || u64 last_after || u16 cosigns || u8 void), cosigns frozen at the end of cosign_window; epoch index = seq - epoch_first_seq; verifiers check it.",
    "history": [
-    "2026-12-02 r0 opened"
-   ]
+    "2026-12-02 r0 opened",
+    "2026-12-02 r1 devx half fixed (49b67a7): epoch leaf binds seq and size, place = n*576+index"
+   ],
+   "progress": {
+    "devx": "fixed in 49b67a7, proof green",
+    "program": "open: fold_epoch must use the same epoch leaf; slot, cosigns, void still missing (AP-05)"
+   }
   },
   {
    "id": "AP-07",
@@ -174,8 +184,13 @@
    "problem": "1) Numbers: JCS over JS doubles collapses integers above 2^53 (OpenAI seed is int64): 12345678901234567890 and ...891 commit the same; 1 and 1.0 fold. 2) Duplicate keys: {model:opus, model:haiku} commits as haiku whatever the provider parser picks. 3) Semantics outside the body: Google model and method in the path, alt=sse in the query; anthropic-beta / anthropic-version / OpenAI-Beta headers change behaviour; none is committed.",
    "fix": "Commit what you send: a duplicate-key-rejecting, lossless-number parser (or reject |int| > 2^53 and non-finite), serialise JCS once, send exactly those bytes upstream, and commit canonical_request = JCS({method, path in provider form with the model, query minus credentials, allow-listed semantic headers lowercased, body}). Per-provider vectors include these adversarial cases. SDK commit() refuses duplicate keys and unsafe integers when it re-canonicalises.",
    "history": [
-    "2026-12-02 r0 opened"
-   ]
+    "2026-12-02 r0 opened",
+    "2026-12-02 r1 devx half fixed (49b67a7); gateway parser strict; upstream-bytes rule pending"
+   ],
+   "progress": {
+    "devx": "fixed in 49b67a7, proof green",
+    "gateway": "parser refuses dup keys, unsafe ints, lone surrogates (json.mjs); open: send upstream exactly the committed bytes, test with an upstream mock; AP-23 exponent form"
+   }
   },
   {
    "id": "AP-09",
@@ -195,8 +210,13 @@
    "problem": "(salt, body) and (salt || body[0], body[1..]) give one commit; request and response commits share one construction; unsalted mode is not distinguishable from a salted commit of shifted bytes.",
    "fix": "request_commit = sha256('APOSTILLE-REQ-1' || salt[32] || canonical_request), response_commit = sha256('APOSTILLE-RESP-1' || salt[32] || canonical_response); salt exactly 32 bytes; unsalted = 32 zero bytes with flag bit 1 clear.",
    "history": [
-    "2026-12-02 r0 opened"
-   ]
+    "2026-12-02 r0 opened",
+    "2026-12-02 r1 devx half fixed (49b67a7); gateway still untagged"
+   ],
+   "progress": {
+    "devx": "fixed in 49b67a7, proof green",
+    "gateway": "open: gateway commit() is still sha256(salt || JCS) without REQ/RESP tags; SDK and gateway now disagree"
+   }
   },
   {
    "id": "AP-10",
@@ -293,8 +313,10 @@
    "problem": "The operator runs the notaries (in Grade B it holds the key). Signing two heads for one seq costs nothing; proving it from another wallet pays min(fidelity x fault_bps, fault_cap). A new Grade B notary needs only notary_delay (9,000 slots) and no vouch quorum, so this repeats about hourly; Grade A adds Sybil vouches (AP-15). The headline counter is claimable by us at will.",
    "fix": "Owner decision. Notary bond funded from the ops share (no dev SOL) pays bounties first; the Fidelity Fund tops up only faults that harmed a third party; a global payout cap per epoch; Grade B notaries wait measurement_delay; every fault names the operator on /status.",
    "history": [
-    "2026-12-02 r0 opened"
-   ]
+    "2026-12-02 r0 opened",
+    "2026-12-02 r1 lead default reviewed: does not close self-drain (fresh notary B=U=0; B,U return to a self-prover); closing rule proposed"
+   ],
+   "analysis": "Lead's default (12-02): bond accrues from the notary's ops share with an unbonding window; a fault pays from the bond first, the Fidelity Fund pays only the remainder (capped per fault, vested); after a fault the unwithdrawn ops income and the bond go to the payout. Worst case: it does not close self-drain. (1) A fresh notary has bond B = 0 and unwithdrawn income U = 0, so the fund pays the whole bounty min(F*bps, cap). (2) In a self-fault the prover is the operator, so B and U 'going to the payout' return to the operator: they are not a cost, and the fault even skips the unbonding window. Net gain per self-fault = min(F*bps, cap) - 0 from the fund, repeatable every activation delay. Example F = 5 SOL, bps 1000, cap 1 SOL, a new Grade B notary every 9,000 slots: 0.5 SOL first fault, the fund decays by 10% per fault, about 92% of it gone after 24 faults (one day); vesting only spreads the same total. Closing rule: on a fault B and U move INTO the Fidelity Fund (never to the prover); bounty = min(cap, F*bps, B + U) paid from the fund. Then fund delta per fault = B + U - bounty >= 0, so no fault, self-made or not, can shrink the fund; a fresh notary's fault pays nothing (the fault still kills the notary, which is the protection). Fuzz invariant: fidelity_after >= fidelity_before for every prove_*. Optional: a global per-epoch cap on bounties."
   },
   {
    "id": "AP-15",
@@ -314,8 +336,10 @@
    "problem": "Anyone, the operator first, registers any number of witnesses. A Sybil set front-runs every cosign (takes the 15% pool), makes every batch 'witnessed' with no independent check, and vouches notaries whose quote nobody independent checked. Grade A's on-chain meaning reduces to the admin's word plus the notice delay.",
    "fix": "verify returns the cosigner set (bitmap over a registry), not only a count, so programs can require named witnesses; vouches count only from distinct owners with age and a bond; witness registration under a notice delay; docs say 'witnessed by our witnesses' until independent ones exist; pay per cosign capped per owner.",
    "history": [
-    "2026-12-02 r0 opened"
-   ]
+    "2026-12-02 r0 opened",
+    "2026-12-02 r1 lead default reviewed: slash rule lets the operator slash honest witnesses via a self-made omission; per-owner cap needs identity"
+   ],
+   "analysis": "Lead's default (12-02): witness bond + age before voting, bond-weighted quorum with a per-owner cap, Grade A vouches only from old bonded witnesses, launch quorum must include one of the launch set (disclosed), slash a witness that cosigned a batch with a proven fault. Findings on it: (1) 'per owner' has no identity behind it; owners are free keys, so the only Sybil cost is the bond: quorum security = capital needed for quorum_bond, which must be stated as that. (2) The launch-set rule makes our witnesses a required member of every quorum: it strengthens the operator, it is not independence; fine if disclosed and time-limited by slots. (3) The slash rule is exploitable: an omission fault is invisible to witnesses (the omitted promise is not in the published data; the substituted leaf has a valid promise), so the operator can promise L to its own wallet, publish L', let independent witnesses cosign correctly, then prove omission and slash the honest witnesses. Slash only for what a witness's checks could catch: a cosign whose sample does not match published leaves is impossible by construction, so in practice slash nothing for omission/late; slash for equivocation only if the witness cosigned a root other than the on-chain one (impossible) - i.e. drop witness slashing, or limit it to cosigning a batch whose published leaves.bin (hash bound in the cosign) differs from the root. (4) Still needed from r0: verify returns the cosigner set, not only a count, so programs can require named witnesses."
   },
   {
    "id": "AP-16",
@@ -354,8 +378,13 @@
    "problem": "A bearer credential with no audience: a look-alike gateway or mirror that receives it spends the tab at the real one. The path form lands in CDN/front access logs, proxies and Referer. (devx added the session public key to the token on 12-02: that half is fixed.)",
    "fix": "Sign 'APOSTILLE-TAB-1' || program_id || audience (gateway host hash) || tab || session_pubkey || expires_slot; short default expiry; the front never logs /t/* paths (tested with the front config); docs prefer the header form.",
    "history": [
-    "2026-12-02 r0 opened"
-   ]
+    "2026-12-02 r0 opened",
+    "2026-12-02 r1 devx half fixed (49b67a7): token signs program id"
+   ],
+   "progress": {
+    "devx": "fixed in 49b67a7, proof green",
+    "gateway": "open: front must not log /t/* paths; gateway must check the program-id audience"
+   }
   },
   {
    "id": "AP-18",
@@ -387,13 +416,14 @@
    "proof": [
     "r0-sdk AP-19"
    ],
-   "status": "open",
+   "status": "fixed",
    "round": 0,
    "where": "SDK verifyBundle",
    "problem": "Anyone can wrap a genuine promise in a one-leaf 'batch' (root = leaf) with no head signature and get level 'included'; a page showing 'in batch N' would say what was never checked.",
    "fix": "'included' only if the head signature verified (program id known) or the root equals a pinned / on-chain root; else stay 'promised' with a proof_consistent check.",
    "history": [
-    "2026-12-02 r0 opened"
+    "2026-12-02 r0 opened",
+    "2026-12-02 r1 fixed by devx 49b67a7 (included needs a signed head or pinned root); verify after two green runs"
    ]
   },
   {
@@ -433,6 +463,47 @@
    "fix": "Fault when the two signed heads differ in any field, or one differs from the on-chain entry in any field.",
    "history": [
     "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-22",
+   "severity": "Medium",
+   "title": "Stream assembler trusts the upstream block index: Array.prototype pollution and crash/OOM in the notary",
+   "owner": [
+    "gateway"
+   ],
+   "proof": [
+    "r1-gateway AP-22a",
+    "r1-gateway AP-22b"
+   ],
+   "status": "open",
+   "round": 1,
+   "where": "gateway/src/canon.mjs AnthropicAssembler (content[d.index]), same pattern in the other assemblers' index handling",
+   "problem": "A content_block_delta with index '__proto__' resolves content['__proto__'] to Array.prototype and mergeDelta writes Array.prototype.text (proven). index 'length' makes finish() throw; a numeric index like 4e8 makes Array.from allocate a huge array. The stream comes from an allow-listed provider (or whatever OpenRouter relays); a crashed notary loses in-flight leaves whose promises may be out, which turns into prove_late against us.",
+   "fix": "Accept an index only if Number.isInteger(i) && 0 <= i < 4096 (and per choice/candidate indices alike), store blocks in a Map, drop the event otherwise and set incomplete; same for ChatAssembler tool_calls index and Google candidate index.",
+   "history": [
+    "2026-12-02 r1 opened"
+   ]
+  },
+  {
+   "id": "AP-23",
+   "severity": "Low",
+   "title": "Integers beyond 2^53 in exponent or fraction form pass the strict parser (gateway and SDK)",
+   "owner": [
+    "gateway",
+    "devx"
+   ],
+   "proof": [
+    "r1-gateway AP-23",
+    "r1-gateway AP-23 (SDK half)"
+   ],
+   "status": "open",
+   "round": 1,
+   "where": "gateway/src/json.mjs number(), SDK canonical.ts",
+   "problem": "The safe-integer check runs only when the literal has no '.' or exponent. 12345678901234567890e0 and ...891e0 both parse to one double and share one commit; an arbitrary-precision provider parser would see two values.",
+   "fix": "Refuse any number whose value is integral and |n| > 2^53-1 regardless of notation, or refuse literals with more than 17 significant digits.",
+   "history": [
+    "2026-12-02 r1 opened"
    ]
   }
  ]
