@@ -5,7 +5,7 @@
   "description": "Tested integration recipes: each one runs against a local gateway (Grade B lab, mock upstream) in `npm test`.",
   "type": "module",
   "scripts": {
-    "test": "node --test --test-concurrency=1 test/"
+    "test": "node --test --test-concurrency=1 --test-timeout=120000 test/"
   },
   "engines": {
     "node": ">=20"
