@@ -1,0 +1,43 @@
+<!-- page {"nav": "", "bodyClass": "home", "scripts": ["/ui/home.js"]} -->
+<section class="hero" aria-label="The newest receipt and the live counters">
+  <div class="stampcol">
+    <div class="stampbox" data-stamp>
+      <div class="wide">{{STAMP_WIDE}}</div>
+      <div class="tall">{{STAMP_TALL}}</div>
+    </div>
+    <p class="stamp-meta" data-meta><span class="k">Newest receipt</span><span class="typed" data-meta-text>waiting for the first call</span></p>
+  </div>
+  <div class="side">
+    <p class="tagline">Every AI call comes back <span>certified.</span></p>
+    <p class="mini typed" data-mini hidden></p>
+    <div class="counter c-calls">
+      <span class="k">Calls sealed</span>
+      <div class="big" data-c="calls">&nbsp;</div>
+      <p class="sub" data-c="calls-sub">&nbsp;</p>
+    </div>
+    <div class="counter c-fund">
+      <span class="k">Fidelity Fund, unclaimed</span>
+      <div class="big sol" data-c="fund">&nbsp;</div>
+      <p class="sub">paid to anyone who proves a false apostille</p>
+    </div>
+    <div class="setting">
+      <span class="k">One setting</span>
+      <div class="setting-tabs" role="tablist" aria-label="Client">
+        <button type="button" role="tab" aria-selected="true" data-env="anthropic">Anthropic</button>
+        <button type="button" role="tab" aria-selected="false" data-env="openai">OpenAI</button>
+        <button type="button" role="tab" aria-selected="false" data-env="openrouter">OpenRouter</button>
+        <button type="button" role="tab" aria-selected="false" data-env="claude-code">Claude Code</button>
+      </div>
+      <div class="envline"><code data-envline>ANTHROPIC_BASE_URL=<i>{{API}}</i></code><button class="btn-copy" type="button" data-copy="ANTHROPIC_BASE_URL={{API}}" data-envcopy>Copy</button></div>
+      <p>Your provider key stays yours: it goes to the provider for one request and is never stored. The response is byte for byte the provider's, plus an <code>Apostille-Id</code>.</p>
+    </div>
+    <div class="tiles" aria-label="More counters">
+      <div class="tile"><span class="k">Tokens sealed</span><b data-c="tokens">&nbsp;</b></div>
+      <div class="tile"><span class="k">Batches on chain</span><b data-c="batches">&nbsp;</b></div>
+      <div class="tile"><span class="k">Witnesses</span><b data-c="witnesses">&nbsp;</b></div>
+      <div class="tile"><span class="k">Programs verified</span><b data-c="programs">&nbsp;</b></div>
+      <div class="tile"><span class="k">Tabs open</span><b data-c="tabs">&nbsp;</b></div>
+      <div class="tile"><span class="k">Faults proven</span><b data-c="faults">&nbsp;</b></div>
+    </div>
+  </div>
+</section>

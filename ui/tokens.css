@@ -1,0 +1,55 @@
+/* Apostille design tokens: S1, stamp ink on security tint (_x/flagship3/STYLE.md).
+   One accent (stamp violet). --alarm is reserved for a proven fault and is used nowhere else. */
+@font-face { font-family: 'Courier Prime'; src: url('/ui/fonts/courier-prime-400.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Courier Prime'; src: url('/ui/fonts/courier-prime-700.woff2') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
+
+:root {
+  --tint: #e3e9e4;
+  --tint-line: #cdd8d0;
+  --paper: #f1f4f1;
+  --violet: #3d2f9c;
+  --violet-soft: rgba(61, 47, 156, .1);
+  --type: #1b1b1f;
+  --mute: #5d6862;
+  --rule: rgba(27, 27, 31, .18);
+  --alarm: #b3261e;
+  --ink-opacity: .93;
+  --tint-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='9'%3E%3Cpath d='M0 4.5Q15 0 30 4.5T60 4.5' fill='none' stroke='%23cdd8d0' stroke-width='.7'/%3E%3C/svg%3E");
+  --display: 'Darker Grotesque', 'Arial Narrow', system-ui, sans-serif;
+  --typed: 'Courier Prime', 'Courier New', ui-monospace, monospace;
+  --gutter: clamp(16px, 4.4vw, 72px);
+  --maxw: 1440px;
+  --press: 120ms;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --tint: #16131f;
+    --tint-line: #241f33;
+    --paper: #1d1929;
+    --violet: #b9b0f2;
+    --violet-soft: rgba(185, 176, 242, .12);
+    --type: #ecebf3;
+    --mute: #9b96ae;
+    --rule: rgba(236, 235, 243, .16);
+    --alarm: #ef7469;
+    --ink-opacity: .9;
+    --tint-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='9'%3E%3Cpath d='M0 4.5Q15 0 30 4.5T60 4.5' fill='none' stroke='%23241f33' stroke-width='.7'/%3E%3C/svg%3E");
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --tint: #16131f;
+  --tint-line: #241f33;
+  --paper: #1d1929;
+  --violet: #b9b0f2;
+  --violet-soft: rgba(185, 176, 242, .12);
+  --type: #ecebf3;
+  --mute: #9b96ae;
+  --rule: rgba(236, 235, 243, .16);
+  --alarm: #ef7469;
+  --ink-opacity: .9;
+  --tint-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='9'%3E%3Cpath d='M0 4.5Q15 0 30 4.5T60 4.5' fill='none' stroke='%23241f33' stroke-width='.7'/%3E%3C/svg%3E");
+  color-scheme: dark;
+}
