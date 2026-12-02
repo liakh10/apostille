@@ -12,8 +12,8 @@
 //! staged bytes, and finds the decision line in them. Only then do lamports move, once per proposal.
 //!
 //! What this proves and what it does not: the named model, through a provider's API, wrote the approval for this exact spend after it
-//! was proposed. It does not prove which weights ran, and the operator chose the prompt. Fix the prompt too by storing the expected
-//! `request_commit` in the proposal (optional field below).
+//! was proposed, to the exact request fixed in the proposal (`request_commit`, required). It does not prove which weights ran; the
+//! operator wrote the request, so publish it (canonical request + salt) with the proposal for anyone to read.
 
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program::program::get_return_data;
@@ -107,7 +107,9 @@ pub mod treasury {
     }
 
     /// The operator files a spend; the slot it lands in is the earliest a decision may be sealed.
-    pub fn propose(ctx: Context<Propose>, spend_id: u64, recipient: Pubkey, lamports: u64, request_commit: Option<[u8; 32]>) -> Result<()> {
+    /// `request_commit` is required (audit AP-33): the exact question is fixed and public before the model answers, so anyone can
+    /// check the prompt did not dictate the approval (publish the canonical request and its salt next to the proposal).
+    pub fn propose(ctx: Context<Propose>, spend_id: u64, recipient: Pubkey, lamports: u64, request_commit: [u8; 32]) -> Result<()> {
         require!(lamports <= ctx.accounts.treasury.max_spend, TreasuryError::Cap);
         let p = &mut ctx.accounts.proposal;
         p.treasury = ctx.accounts.treasury.key();
@@ -149,9 +151,7 @@ pub mod treasury {
         let p = &a.proposal;
         require!(r.model_reported_hash == t.model_hash && r.grade >= t.min_grade && r.witnesses >= t.min_witnesses && !r.notary_faulted, TreasuryError::Policy);
         require!(r.after_slot > p.filed_slot, TreasuryError::Stale);
-        if let Some(c) = p.request_commit {
-            require!(c == r.request_commit, TreasuryError::Request);
-        }
+        require!(p.request_commit == r.request_commit, TreasuryError::Request);
         let commit = solana_sha256_hasher::hashv(&[TAG_RESP, &salt, &p.response]).to_bytes();
         require!(commit == r.response_commit, TreasuryError::Commit);
         require!(contains_phrase(&p.response, decision_line(p.spend_id, &p.recipient, p.lamports).as_bytes()), TreasuryError::NotApproved);
@@ -197,7 +197,7 @@ pub struct Proposal {
     pub spend_id: u64,
     pub recipient: Pubkey,
     pub lamports: u64,
-    pub request_commit: Option<[u8; 32]>,
+    pub request_commit: [u8; 32],
     pub filed_slot: u64,
     pub executed: bool,
     pub leaf: [u8; 32],

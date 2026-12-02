@@ -98,7 +98,8 @@ await ch.send([ixOf(T, 'init_treasury', { id: tid, model_hash: modelHash, min_gr
 await ch.send([ixOf(T, 'deposit', { lamports: 2n * BigInt(LAMPORTS_PER_SOL) }, { from: operator.publicKey, treasury, system_program: SystemProgram.programId })], [operator]);
 const spend = 7n, lamports = 250_000_000n;
 const proposal = pda(T, 'proposal', treasury, u64(spend));
-await ch.send([ixOf(T, 'propose', { spend_id: spend, recipient, lamports, request_commit: null }, { operator: operator.publicKey, treasury, proposal, system_program: SystemProgram.programId })], [operator]);
+const spendRequest = sha(Buffer.from(`canonical request: approve spend ${spend}?`)); // stands for request_commit of the published request
+await ch.send([ixOf(T, 'propose', { spend_id: spend, recipient, lamports, request_commit: spendRequest }, { operator: operator.publicKey, treasury, proposal, system_program: SystemProgram.programId })], [operator]);
 const filed = (await acct(T, 'proposal', proposal)).filed_slot;
 step('treasury: proposed', { treasury: treasury.toBase58(), filed_slot: filed });
 await kit.waitSlot(BigInt(filed) + 2n);
@@ -109,10 +110,11 @@ const good = Buffer.from(JSON.stringify({ body: { content: [{ text: `${line}.`, 
 const wrongAmount = Buffer.from(JSON.stringify({ body: { content: [{ text: `APPROVE ${spend} ${recipient.toBase58()} ${lamports}0`, type: 'text' }] }, status: 200, v: 1 }));
 const now1 = await slotNow();
 const A = await sealedBatch([
-  { after_slot: now1 - 1n, response_commit: respCommit(salt, good) },                                   // 0: the approval
-  { after_slot: now1 - 1n, response_commit: respCommit(salt, wrongAmount), model_reported: MODEL },    // 1: approves 10x the amount
-  { after_slot: BigInt(filed) - 1n, response_commit: respCommit(salt, good), model_reported: MODEL },  // 2: sealed before the proposal
-  { after_slot: now1 - 1n, response_commit: respCommit(salt, good), model_reported: 'gpt-5-mini-2025-08-07' }, // 3: another model
+  { after_slot: now1 - 1n, request_commit: spendRequest, response_commit: respCommit(salt, good) },                                   // 0: the approval
+  { after_slot: now1 - 1n, request_commit: spendRequest, response_commit: respCommit(salt, wrongAmount), model_reported: MODEL },    // 1: approves 10x the amount
+  { after_slot: BigInt(filed) - 1n, request_commit: spendRequest, response_commit: respCommit(salt, good), model_reported: MODEL },  // 2: sealed before the proposal
+  { after_slot: now1 - 1n, request_commit: spendRequest, response_commit: respCommit(salt, good), model_reported: 'gpt-5-mini-2025-08-07' }, // 3: another model
+  { after_slot: now1 - 1n, request_commit: randomBytes(32), response_commit: respCommit(salt, good), model_reported: MODEL },        // 4: another request
 ]);
 const proofsA = await receiptsOf(A.w);
 const bytesOf = (w, i) => {
@@ -121,7 +123,7 @@ const bytesOf = (w, i) => {
   while (o < all.length) { const n = all.readUInt16LE(o); out.push(all.subarray(o + 2, o + 2 + n)); o += 2 + n; }
   return out[i];
 };
-step('batch A posted', { seq: A.s.toString(), size: 4 });
+step('batch A posted', { seq: A.s.toString(), size: 5 });
 
 const stage = (bytes) => ch.send([ixOf(T, 'stage', { offset: 0, bytes }, { operator: operator.publicKey, treasury, proposal })], [operator]);
 const execute = (i, to = recipient, signer = submitter) => ch.send([ixOf(T, 'execute', { salt, receipt: bytesOf(A.w, i), proof: proofsA[i].proof, epoch_proof: null }, { treasury, proposal, recipient: to, ...verifyAccounts })], [signer], { cu: 600_000 });
@@ -131,6 +133,7 @@ step('treasury: 10x amount refused', { error: await expectFail(() => execute(1),
 await stage(good);
 step('treasury: decision sealed before the proposal refused', { error: await expectFail(() => execute(2), 'Stale') });
 step('treasury: another model refused', { error: await expectFail(() => execute(3), 'Policy') });
+step('treasury: an answer to another request refused', { error: await expectFail(() => execute(4), 'Request') });
 step('treasury: wrong recipient refused', { error: await expectFail(() => execute(0, Keypair.generate().publicKey), 'Recipient') });
 step('treasury: the staged response must match the commit', { error: await expectFail(() => execute(1), 'Commit') });
 const before = BigInt(await ch.conn.getBalance(recipient, 'confirmed'));
