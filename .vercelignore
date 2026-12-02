@@ -8,8 +8,11 @@ log/
 witness/
 indexer/
 examples/
-fuzz/
-audit/
+# /reports is rendered at build time from these two sources (site/build.mjs), so they ship; the rest of fuzz/ and audit/ does not
+fuzz/*
+!fuzz/reports/
+audit/*
+!audit/findings.json
 recipes/
 cli/
 site/fixtures/

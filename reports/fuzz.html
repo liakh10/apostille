@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Apostille</title>
+<meta name="description" content="Apostille fuzz report: Apostille report.">
+<link rel="canonical" href="/reports/fuzz">
+<meta name="theme-color" content="#e3e9e4">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Darker+Grotesque:wght@600;700;800;900&display=swap">
+<link rel="preload" href="/ui/fonts/courier-prime-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/ui/tokens.css">
+<link rel="stylesheet" href="/ui/site.css">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Apostille">
+<meta property="og:title" content="Apostille">
+<meta property="og:description" content="Apostille fuzz report: Apostille report.">
+<meta property="og:url" content="/reports/fuzz">
+<meta property="og:image" content="/api/card?id=home">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="/api/card?id=home">
+
+<script src="/config.js"></script>
+<script type="module" src="/ui/app.js"></script>
+
+</head>
+<body class="" data-page="">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="/" aria-label="Apostille, home"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect x="1.6" y="1.6" width="28.8" height="28.8" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="4.6" y="4.6" width="22.8" height="22.8" rx="1.5" fill="none" stroke="currentColor" stroke-width=".9"/><path d="M9.2 24.2 14.1 7.8h3.8l4.9 16.4h-3.5l-1.05-3.7h-4.5l-1.05 3.7zM13.6 17.7h3.25L15.22 11.9z" fill="currentColor" fill-rule="evenodd"/></svg><span>Apostille</span></a>
+  <nav class="nav" aria-label="Main"><a href="/register">Register</a><a href="/census">Census</a><a href="/witnesses">Witnesses</a><a href="/docs">Docs</a><a href="/developers">Developers</a></nav>
+  <div class="links" data-links></div>
+</header>
+<main id="main" class="">
+<div class="doc"><aside><span class="k">Docs</span><a href="/docs">Trust points</a><a href="/docs/receipt">The receipt, byte by byte</a><a href="/docs/fidelity">Fidelity Fund and faults</a><a href="/docs/fees">Fees and tabs</a><a href="/docs/privacy">Privacy</a><span class="k">On this page</span><a href="#how-to-run">How to run</a><a href="#results-2026-12-02">Results (2026-12-02)</a><a href="#findings">Findings</a><a href="#what-the-on-chain-driver-covers">What the on-chain driver covers</a></aside><article class="prose report"><h1 id="apostille-fuzz-report">Apostille fuzz report</h1><p class="report-src">Source: <a href="https://github.com/liakh10/apostille/blob/main/fuzz/reports/fuzz.md" rel="noopener" target="_blank">fuzz/reports/fuzz.md</a> in the public repository. This page is rebuilt from it on every deploy.</p>
+<p>Part <code>fuzz</code> of the build (BUILD.md). Invariants: <code>fuzz/INVARIANTS.md</code>. Model: <code>fuzz/model/</code> (codec, RFC 9162 Merkle, state machine,
+canonicalisation), written from <code>CONTRACT.md</code> and the BOARD, never from another part's code. Every run below is reproducible from its
+seed; any single case replays alone.</p>
+<h2 id="how-to-run">How to run<a class="anchor" href="#how-to-run" aria-label="Link to this section">#</a></h2>
+<div class="code"><button class="code-copy" type="button" aria-label="Copy code">Copy</button><pre><code>node fuzz/vectors-check.mjs                      # program/test/vectors.json recomputed by the model
+SEED=1 node fuzz/props.mjs                       # 50,501 cases, ~4.5 min → fuzz/results/props-1.json
+SEED=1 ONLY=faults:123 node fuzz/props.mjs       # replay one case
+zsh fuzz/chain/build.sh                          # quick-build snapshot of program/ (SNAP_REF=&lt;commit&gt; for a commit) → results/snapshot.json
+zsh fuzz/chain/run.sh 250 1 2                    # fresh validator per seed (ports 48899/49900/48000), driver, validator stopped</code></pre></div>
+<p>Targets the property suites cross-check (each loads if present, else a note in the result): <code>program/lib/bytes.mjs</code>, <code>gateway/src</code>,
+<code>sdk/dist</code>, <code>log/lib</code>.</p>
+<h2 id="results-2026-12-02">Results (2026-12-02)<a class="anchor" href="#results-2026-12-02" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>check</th><th>run 1</th><th>run 2</th></tr></thead><tbody><tr><td><code>vectors-check.mjs</code> vs program/test/vectors.json (f80f968)</td><td>255 comparisons, 0 mismatches</td><td>same file, 0 mismatches</td></tr><tr><td><code>props.mjs</code> (50,501 cases: codec 10k, merkle 8k, consistency 2.5k, epoch 1.2k, faults 6k incl. self-drain, money walk 5k, tokens 0.8k, canonicalisation 10k, streams 7k)</td><td>seed 1: 2,613,742 checks, 0 new failures</td><td>seed 2: 2,611,708 checks, 0 new failures</td></tr><tr><td>known open, reported not counted</td><td>FZ-01 SDK + log (356/10k), FZ-02 gateway + program-js (977/23.6k)</td><td>FZ-01 (392/10k), FZ-02 (1,024/23.6k)</td></tr><tr><td><code>chain/drive.mjs</code> on the quick build of program f80f968 (snapshot ef2d7933…)</td><td>seed 1: 250 steps, 2,436 checks, 0 unexpected; 47 batches, 12 cosigns, 20 settles, 6 folds, 48 verifies (16 by epoch), equivocation + late faults, 170 probes refused</td><td>seed 2: 250 steps, 2,342 checks, 0 unexpected; 50 batches, 8 cosigns, 27 settles, 3 folds, 34 verifies (7 by epoch), equivocation + late faults, 166 probes refused</td></tr></tbody></table></div>
+<p>Invariants the lead asked for, all green in the model (50k cases ×2) and on chain (2 seeds): lamport conservation (L1, account by account
+on chain), no fault payout without a valid proof (F1: 15 hostile proof kinds in the model, 6 on chain), no <code>verify</code> success on a faulted
+notary's later batch (V2/V5), settle never above the caps (S1-S3, S6, clamping checked on chain), epoch proofs equal batch proofs (E1, on
+chain after every fold), AP-14 fund never shrinks + self-drain by fresh notaries never profits (F6, F8), AP-15 verify returns the signer
+set and bond = model (V4) and no witness slash (F7), gateway canonicalisation (C1-C6: key order, unicode escapes, 1-byte and
+mid-code-point stream splits, CR/LF/CRLF framing, NFC ≠ NFD, ambiguous JSON refused).</p>
+<h2 id="findings">Findings<a class="anchor" href="#findings" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>id</th><th>severity</th><th>part</th><th>what</th><th>status</th></tr></thead><tbody><tr><td>FZ-01</td><td>Medium</td><td>gateway, devx, verifier</td><td>a model string starting with U+FEFF lost it on decode (<code>TextDecoder</code> default <code>ignoreBOM: false</code>): decode → encode gave other bytes and another leaf</td><td>gateway fixed (5c90ed2); SDK and log/lib still drop it (392/10,000 random receipts)</td></tr><tr><td>FZ-02</td><td>Low</td><td>gateway, program-js</td><td><code>verifyProof</code> / <code>rootFromProof</code> accept a negative index (≡ i mod n for power-of-two sizes; −1 in a 1-leaf tree). Rust <code>root_from_proof</code> takes u64: the chain is safe</td><td>open (JS only)</td></tr><tr><td>FZ-03</td><td>High (interop)</td><td>program, gateway, verifier, devx</td><td>promise bytes disagreed (gateway 135 B AP-01, the rest 63 B)</td><td>closed: CONTRACT §3 fixed 135 B, all parts follow (vectors check 0 mismatches)</td></tr><tr><td>FZ-04</td><td>Medium</td><td>program, verifier</td><td>&quot;epoch proofs = batch proofs&quot; could not hold with AP-15: the epoch leaf committed a cosign count, not the set</td><td>closed: <code>APOSTILLE-BATCH-2</code> with signers_hash (8774b38); E1 green in the model and on chain</td></tr><tr><td>FZ-05</td><td>Medium</td><td>program</td><td><code>post_batch</code> could evict a ring root whose epoch was not folded (receipts lose on-chain verify for good)</td><td>closed: <code>FoldFirst</code> (seen on chain in every run)</td></tr><tr><td>FZ-06</td><td>Low</td><td>program, verifier</td><td>CONTRACT §1 cosign entry 80 B vs state.rs 88 B (then 120 B): a BatchLog made at the CONTRACT size would be refused, the verifier read the wrong entries</td><td>closed: CONTRACT 120 B, log/lib 120 B</td></tr><tr><td>FZ-07</td><td>High</td><td>program</td><td>committed 8774b38 could not <code>init_config</code> at all (launch <code>epoch_batches</code> 576 &gt; RING/2 = 512, also in the quick build)</td><td>closed: ee59a8e (AP-30, 512)</td></tr><tr><td>FZ-08</td><td>Low</td><td>program</td><td><code>verify</code> returns <code>signers</code> and <code>signers_bond</code> only while the cosign ring (64 batches at launch) holds the batch; older receipts and every epoch-path verify report an empty set and bond 0 although <code>signers_hash</code> is there. Option: accept the cosigners' Witness accounts in order and check them against <code>signers_hash</code></td><td>open (by design per CONTRACT §2; consumers that weigh bonds must verify young receipts)</td></tr><tr><td>FZ-09</td><td>Medium (interop)</td><td>verifier</td><td>log/lib <code>sampleIndex</code> was still <code>COSIGN-1</code> after program f80f968</td><td>closed: ebcd030</td></tr><tr><td>FZ-10</td><td>Low</td><td>program</td><td><code>prove_omission</code> and a head-vs-chain <code>prove_equivocation</code> need the batch in the ring (<code>NotInRing</code>): once the ring (1,024 batches ≈ 1.8 days at launch) moves on, a substituted leaf in an old batch can no longer be proven although its epoch commits the root. Option: accept an <code>EpochProof</code> (batch leaf → Epoch.root) in both, as <code>verify</code> does</td><td>open (seen on chain: NotInRing probes)</td></tr></tbody></table></div>
+<p>Notes (not failures): a root does not bind its size (M4: verifiers must take size from chain, all do); an interior node verifies as a
+leaf at a shifted position (M7: the program hashes receipt bytes and fixes (index, size) from chain); the gateway commits an OpenAI
+stream that lost only <code>[DONE]</code> as complete (content whole; CONTRACT §4 says <code>incomplete</code> when there is no terminal event, gateway owner to
+decide); the log encoder wraps a u32 overflow instead of refusing (only fed decoded values).</p>
+<h2 id="what-the-on-chain-driver-covers">What the on-chain driver covers<a class="anchor" href="#what-the-on-chain-driver-covers" aria-label="Link to this section">#</a></h2>
+<p>init_config and set_params (quick windows), register_witness, propose_notary with a client-made BatchLog, activate_notary, open_tab,
+settle (Ed25519 settle message, clamping to balance/daily cap/max_settle), post_batch (Ed25519 head), cosign (SlotHashes seed, sample
+proof), fold_epoch (after <code>FoldFirst</code>), verify by simulation through the ring and the epoch with return data compared field by field,
+request_close / close_tab, claim_witness, withdraw_treasury, draw_ops, and real faults (equivocation or omission, then late) with the
+bounty, the forfeit and the fund compared with the model; probes for every F1 case, corrupted heads, non-sample cosigns, a settle for
+another generation, the same fault twice. After every 10 steps every account is compared with the model (L1-L6).
+Not covered yet: grade A notaries (measurements, vouches), holder exemption (<code>refresh_exempt</code>, exempt calls), witness leave/unbond,
+retire/close_* wind-down, the example consumer's CPI (the program's own suite and the lab cover it).</p></article></div>
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div><h2>Watch</h2><a href="/register">The Register</a><a href="/census">Model census</a><a href="/witnesses">Witnesses and notaries</a><a href="/status">Status</a></div>
+    <div><h2>Trust</h2><a href="/docs">Trust points</a><a href="/docs#threat-model">Threat model</a><a href="/docs/receipt">The receipt, byte by byte</a><a href="/docs/fidelity">Fidelity Fund and faults</a></div>
+    <div><h2>Build</h2><a href="/developers">Developers</a><a href="/developers#base-url">Base URL</a><a href="/developers#verify-by-cpi">Verify by CPI</a><a href="/developers#mcp">MCP server</a></div>
+    <div><h2>Record</h2><a href="/changelog">Changelog</a><a href="/reports">Reports</a><a href="/docs/fees">Fees and tabs</a><a href="/docs/privacy">Privacy</a></div>
+  </div>
+  <p class="foot-line"><span><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true"><rect x="1.6" y="1.6" width="28.8" height="28.8" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="4.6" y="4.6" width="22.8" height="22.8" rx="1.5" fill="none" stroke="currentColor" stroke-width=".9"/><path d="M9.2 24.2 14.1 7.8h3.8l4.9 16.4h-3.5l-1.05-3.7h-4.5l-1.05 3.7zM13.6 17.7h3.25L15.22 11.9z" fill="currentColor" fill-rule="evenodd"/></svg></span>Receipts state what a provider's endpoint returned. Grade B receipts are signed by our server key and say so on every page.</p>
+</footer>
+</body>
+</html>

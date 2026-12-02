@@ -137,6 +137,30 @@ test('build: pages are current, copy is clean, no dead links', () => {
   assert.match(out, /match, links and copy clean/);
 });
 
+test('reports: every audit finding is published (Low and open too), the fuzz report renders, sources ship to Vercel', () => {
+  const reg = JSON.parse(fs.readFileSync(path.join(ROOT, 'audit/findings.json'), 'utf8'));
+  const audit = fs.readFileSync(path.join(ROOT, 'reports/audit.html'), 'utf8');
+  for (const f of reg.findings) {
+    assert.match(audit, new RegExp(`id="${f.id.toLowerCase()}"`), `${f.id} has no full entry`);
+    assert.match(audit, new RegExp(`data-sev="${f.severity.toLowerCase()}" data-st="${f.status}"><td class="fid"><a href="#${f.id.toLowerCase()}">${f.id}<`), `${f.id} row`);
+  }
+  assert.match(audit, /blob\/main\/audit\/findings\.json/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'reports/fuzz.html'), 'utf8'), /blob\/main\/fuzz\/reports\/fuzz\.md/);
+  const index = fs.readFileSync(path.join(ROOT, 'reports.html'), 'utf8');
+  assert.match(index, /href="\/reports\/audit"/);
+  assert.match(index, /href="\/reports\/fuzz"/);
+  const ignore = fs.readFileSync(path.join(ROOT, '.vercelignore'), 'utf8').split('\n').map(l => l.trim());
+  assert.ok(ignore.includes('!fuzz/reports/') && ignore.includes('!audit/findings.json'), 'the report sources must reach the Vercel build');
+  assert.ok(!ignore.includes('fuzz/') && !ignore.includes('audit/'), 'a whole-directory ignore cannot be re-included');
+});
+
+test('status: a part not started before the program id is set reads idle, never as an incident', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'ui/status.js'), 'utf8');
+  assert.match(src, /const LAUNCHED = !!cfg\.PROGRAM;/);
+  assert.match(src, /LAUNCHED \? 'false' : 'idle'/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8'), /const PROGRAM = "";/);
+});
+
 test('config: no domain or gateway we do not own is hardcoded; an unset gateway is a placeholder with no copy button', () => {
   const cfg = fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8');
   const files = ['index.html', 'r.html', 'developers.html', 'witnesses.html', ...fs.readdirSync(path.join(ROOT, 'ui')).filter(f => f.endsWith('.js')).map(f => `ui/${f}`), 'api/card.js', 'api/r.js'];

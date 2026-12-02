@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { frontMatter, render, esc } from './md.mjs';
+import { frontMatter, render, esc, inline } from './md.mjs';
 import { shell } from './layout.mjs';
 import { stampSVG } from '../ui/stamp.js';
 import { faviconSVG } from '../ui/mark.js';
@@ -104,20 +104,77 @@ for (const d of docs) {
   emit('changelog.html', shell({ nav: '', canonical: '/changelog', body: `<div class="doc">${docAside('', [])}<article class="prose">${r.html}</article></div>` }, site));
 }
 {
-  const files = exists('reports') ? fs.readdirSync(path.join(ROOT, 'reports')).filter(f => f.endsWith('.md')).sort() : [];
-  const items = files.map(f => {
-    const { meta, body } = frontMatter(read(`reports/${f}`));
-    const r = render(body, { link: linker('reports'), origin: site.origin });
-    const slug = f.replace(/\.md$/, '');
+  // /reports: rendered from the repo at build time (lead's decision 2026-12-02), each page links its source on GitHub.
+  //   audit/findings.json      → /reports/audit   every AP-NN finding with its severity and status, Low and open ones included
+  //   fuzz/reports/*.md        → /reports/<name>  the fuzz runs
+  //   <part>/reports/*.md, reports/*.md          part test reports, when a part publishes one
+  // Ranges like S1–S3 print with a hyphen (house rule: no long dashes in site copy); the source files are not touched.
+  const dashFix = t => String(t).replace(/(\w)\s?[–—]\s?(\w)/g, '$1-$2');
+  const items = [];
+  const SRC = p => `${REPO}${p}`;
+  const srcLine = p => `<p class="report-src">Source: <a href="${SRC(p)}" rel="noopener" target="_blank">${esc(p)}</a> in the public repository. This page is rebuilt from it on every deploy.</p>`;
+
+  if (exists('audit/findings.json')) {
+    const reg = JSON.parse(read('audit/findings.json'));
+    const F = reg.findings || [];
+    const SEV = ['Critical', 'High', 'Medium', 'Low', 'Info'];
+    const STATUS = {
+      open: 'not fixed yet',
+      fixed: 'the owning part shipped a fix; the audit has not re-run its test yet',
+      verified: 'fixed, and the audit\'s own test confirms it',
+      accepted: 'a known limit, kept on purpose and documented',
+    };
+    const il = t => inline(dashFix(t), { link: linker('audit'), origin: site.origin });
+    const count = (k, v) => F.filter(f => f[k] === v).length;
+    const sevLine = SEV.filter(v => count('severity', v)).map(v => `${count('severity', v)} ${v}`).join(', ');
+    const stLine = Object.keys(STATUS).filter(v => count('status', v)).map(v => `${count('status', v)} ${v}`).join(', ');
+    const aid = id => id.toLowerCase();
+    const rows = F.map(f => `<tr data-sev="${esc(f.severity.toLowerCase())}" data-st="${esc(f.status)}"><td class="fid"><a href="#${aid(f.id)}">${esc(f.id)}</a></td><td class="fsev">${esc(f.severity)}</td><td class="fst">${esc(f.status)}</td><td class="frd">r${esc(f.round)}</td><td class="ftitle">${il(f.title)}</td><td class="fown">${esc((f.owner || []).join(', '))}</td></tr>`).join('');
+    const full = F.map(f => {
+      const prog = f.progress && typeof f.progress === 'object' ? Object.entries(f.progress) : [];
+      return `<details class="finding" id="${aid(f.id)}"><summary><b>${esc(f.id)}</b><span class="fs" data-sev="${esc(f.severity.toLowerCase())}">${esc(f.severity)}</span><span class="fst">${esc(f.status)}</span><span class="ft">${il(f.title)}</span></summary>`
+        + `<dl><dt>Where</dt><dd>${il(f.where || '')}</dd><dt>Owner</dt><dd>${esc((f.owner || []).join(', '))}</dd><dt>Round</dt><dd>${esc(f.round)}</dd></dl>`
+        + `<h4>Problem</h4><p>${il(f.problem || '')}</p><h4>Fix</h4><p>${il(f.fix || '')}</p>`
+        + (prog.length ? `<h4>Progress by part</h4><ul>${prog.map(([k, v]) => `<li><b>${esc(k)}</b>: ${il(v)}</li>`).join('')}</ul>` : '')
+        + `<h4>Proof</h4><ul>${(f.proof || []).map(p => `<li>${il(p)}</li>`).join('')}</ul>`
+        + ((f.history || []).length ? `<h4>History</h4><ul class="hist">${f.history.map(h => `<li>${il(h)}</li>`).join('')}</ul>` : '')
+        + '</details>';
+    }).join('');
+    const scale = reg.severity_scale ? `<div class="table"><table><thead><tr><th>Severity</th><th>Means</th></tr></thead><tbody>${Object.entries(reg.severity_scale).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${il(v)}</td></tr>`).join('')}</tbody></table></div>` : '';
+    const statusTable = `<div class="table"><table><thead><tr><th>Status</th><th>Means</th></tr></thead><tbody>${Object.entries(STATUS).map(([k, v]) => `<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join('')}</tbody></table></div>`;
+    const summary = `${F.length} findings over ${Number(reg.round) + 1} rounds: ${sevLine}; ${stLine}`;
+    const body = `<h1 id="audit-findings">Audit findings</h1>`
+      + `<p>Every finding the audit has raised against the program, the gateway, the SDK, the log and the examples, with its severity, the parts that own the fix and the test that proves it. Low and open ones included. Round ${esc(reg.round)}, updated ${esc(reg.updated || '')}.</p>`
+      + `<p class="report-sum">${esc(summary)}</p>${srcLine('audit/findings.json')}`
+      + `<h2 id="findings">Findings</h2><div class="table"><table class="findings"><thead><tr><th>Id</th><th>Severity</th><th>Status</th><th>Round</th><th>Finding</th><th>Owner</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      + `<h2 id="scale">Severity and status</h2>${scale}${statusTable}`
+      + `<h2 id="in-full">Every finding in full</h2>${full}`;
+    route('/reports/audit');
+    emit('reports/audit.html', shell({ nav: '', canonical: '/reports/audit', description: `Apostille audit findings: ${summary}.`, body: `<div class="doc">${docAside('', [{ depth: 2, id: 'findings', text: 'Findings' }, { depth: 2, id: 'scale', text: 'Severity and status' }, { depth: 2, id: 'in-full', text: 'Every finding in full' }])}<article class="prose report">${body}</article></div>` }, site));
+    items.push({ slug: 'audit', title: 'Audit findings', summary });
+  }
+
+  const mdSources = [];
+  const PARTS = ['fuzz', 'program', 'gateway', 'enclave', 'log', 'witness', 'indexer', 'sdk', 'cli', 'mcp'];
+  for (const part of PARTS) {
+    const dir = `${part}/reports`;
+    if (!exists(dir)) continue;
+    for (const f of fs.readdirSync(path.join(ROOT, dir)).filter(f => f.endsWith('.md')).sort()) mdSources.push({ dir, f, slug: part === 'fuzz' ? f.replace(/\.md$/, '') : `${part}-${f.replace(/\.md$/, '')}` });
+  }
+  if (exists('reports')) for (const f of fs.readdirSync(path.join(ROOT, 'reports')).filter(f => f.endsWith('.md')).sort()) mdSources.push({ dir: 'reports', f, slug: f.replace(/\.md$/, '') });
+  for (const { dir, f, slug } of mdSources) {
+    const { meta, body } = frontMatter(read(`${dir}/${f}`));
+    const r = render(dashFix(body), { link: linker(dir), origin: site.origin });
     route(`/reports/${slug}`);
-    emit(`reports/${slug}.html`, shell({ nav: '', canonical: `/reports/${slug}`, body: `<div class="doc">${docAside('', r.outline)}<article class="prose">${r.html}</article></div>` }, site));
-    return { slug, title: meta.title || r.title || slug, summary: meta.summary || '' };
-  });
+    const html = r.html.replace(/(<\/h1>)/, `$1${srcLine(`${dir}/${f}`)}`);
+    emit(`reports/${slug}.html`, shell({ nav: '', canonical: `/reports/${slug}`, description: meta.summary || `${r.title || slug}: Apostille report.`, body: `<div class="doc">${docAside('', r.outline)}<article class="prose report">${html}</article></div>` }, site));
+    items.push({ slug, title: meta.title || r.title || slug, summary: meta.summary || '' });
+  }
   const list = items.length
-    ? `<ul>${items.map(i => `<li><a href="/reports/${i.slug}">${esc(i.title)}</a>${i.summary ? `: ${esc(i.summary)}` : ''}</li>`).join('')}</ul>`
+    ? `<ul class="report-list">${items.map(i => `<li><a href="/reports/${i.slug}">${esc(i.title)}</a>${i.summary ? `<span>${esc(i.summary)}</span>` : ''}</li>`).join('')}</ul>`
     : '<p class="mute">The first audit and fuzz reports are published here as they land.</p>';
   route('/reports');
-  emit('reports.html', shell({ nav: '', canonical: '/reports', body: `<div class="doc">${docAside('', [])}<article class="prose"><h1>Reports</h1><p>Audit findings, fuzz runs and the monthly transparency report. Every finding has an id, a severity, a fix owner and a test that proves it.</p>${list}</article></div>` }, site));
+  emit('reports.html', shell({ nav: '', canonical: '/reports', description: 'Apostille reports: audit findings and fuzz runs, rendered from the public repository.', body: `<div class="doc">${docAside('', [])}<article class="prose"><h1>Reports</h1><p>Audit findings and fuzz runs, rendered from the public repository on every deploy. Every finding has an id, a severity, a fix owner and a test that proves it.</p>${list}</article></div>` }, site));
 }
 
 /* ------------------------------------------------------------------ static assets */

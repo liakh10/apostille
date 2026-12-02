@@ -6,6 +6,12 @@
       <div class="tall">{{STAMP_TALL}}</div>
     </div>
     <p class="stamp-meta" data-meta><span class="k">Reading the log</span></p>
+    <p class="k seal-head" id="how">How a call is sealed</p>
+    <ol class="seal-steps" aria-labelledby="how">
+      <li><b>One base URL</b><span>your client keeps its own provider key and points at the gateway</span></li>
+      <li><b>A promise on the way back</b><span>the answer returns byte for byte with a signed promise of its batch and leaf</span></li>
+      <li><b>Anchored on Solana</b><span>the notary posts the batch root, witnesses recompute it and co-sign</span></li>
+    </ol>
   </div>
   <div class="side">
     <p class="tagline">Every AI call comes back <span>certified</span></p>

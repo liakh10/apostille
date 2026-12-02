@@ -1,5 +1,5 @@
 /* Apostille design tokens: S1, stamp ink on security tint (_x/flagship3/STYLE.md).
-   One accent (stamp violet). --alarm is reserved for a proven fault and is used nowhere else. */
+   One accent (stamp violet). --alarm is reserved for a proven fault and, on /status, a deployed part that is down. */
 @font-face { font-family: 'Courier Prime'; src: url('/ui/fonts/courier-prime-400.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: 'Courier Prime'; src: url('/ui/fonts/courier-prime-700.woff2') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
 
