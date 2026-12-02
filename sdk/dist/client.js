@@ -29,14 +29,14 @@ export class ApostilleClient {
             throw new ApiError(res.status, `non-JSON answer from ${path}`);
         }
         if (!res.ok)
-            throw new ApiError(res.status, body?.error ?? `HTTP ${res.status}`, body);
+            throw new ApiError(res.status, body?.error?.message ?? body?.error ?? `HTTP ${res.status}`, body);
         return body;
     }
     async post(path, payload) {
         const res = await this.f(`${this.api}${path}`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(payload) });
         const body = await res.json().catch(() => null);
         if (!res.ok)
-            throw new ApiError(res.status, body?.error ?? `HTTP ${res.status}`, body);
+            throw new ApiError(res.status, body?.error?.message ?? body?.error ?? `HTTP ${res.status}`, body);
         return body;
     }
     receipt(id) {

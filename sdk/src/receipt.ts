@@ -9,7 +9,8 @@ export const TAG_LEAF = "APOSTILLE-1";
 export const TAG_PROMISE = "APOSTILLE-PROMISE-1";
 export const TAG_HEAD = "APOSTILLE-HEAD-1";
 export const TAG_TAB = "APOSTILLE-TAB-1";
-export const TAG_FEED = "APOSTILLE-FEED-1";
+export const TAG_EPOCH = "APOSTILLE-EPOCH-1";
+export const EPOCH_BATCHES = 576;
 export const MAX_MODEL_BYTES = 64;
 
 /** The decoded receipt. Bytes are lowercase hex, pubkeys base58, u64 as decimal strings (JSON-safe). */
@@ -196,6 +197,11 @@ export function headMessage(programId: AddressLike, notary: AddressLike, batchSe
 export function verifyHead(args: { programId: AddressLike; notary: AddressLike; batchSeq: U64; size: number; root: Uint8Array | string; firstAfterSlot: U64; lastAfterSlot: U64; signature: Uint8Array | string }): Promise<boolean> {
   const sig = typeof args.signature === "string" ? decodeSig(args.signature) : args.signature;
   return ed25519Verify(toAddressBytes(args.notary), headMessage(args.programId, args.notary, args.batchSeq, args.size, args.root, args.firstAfterSlot, args.lastAfterSlot), sig);
+}
+
+/** CONTRACT §6 (verifier draft): epoch leaf = sha256(0x00 ‖ "APOSTILLE-EPOCH-1" ‖ u64 seq ‖ u32 size ‖ root); epoch n holds seq [n·576, n·576+576). */
+export function epochLeaf(batchSeq: U64, size: number, root: Uint8Array | string): Promise<Uint8Array> {
+  return sha256(Uint8Array.of(0), utf8(TAG_EPOCH), u64le(BigInt(batchSeq)), u32le(size), hex32(root, "root"));
 }
 
 /** Signatures travel as hex (128 chars) or base58 (Solana style). */

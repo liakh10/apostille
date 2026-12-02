@@ -8,7 +8,8 @@ export const TAG_LEAF = "APOSTILLE-1";
 export const TAG_PROMISE = "APOSTILLE-PROMISE-1";
 export const TAG_HEAD = "APOSTILLE-HEAD-1";
 export const TAG_TAB = "APOSTILLE-TAB-1";
-export const TAG_FEED = "APOSTILLE-FEED-1";
+export const TAG_EPOCH = "APOSTILLE-EPOCH-1";
+export const EPOCH_BATCHES = 576;
 export const MAX_MODEL_BYTES = 64;
 /** CONTRACT §3 field order. Edit here (and only here) when the program agent fixes the layout. */
 export const RECEIPT_LAYOUT = [
@@ -185,6 +186,10 @@ export function headMessage(programId, notary, batchSeq, size, root, firstAfterS
 export function verifyHead(args) {
     const sig = typeof args.signature === "string" ? decodeSig(args.signature) : args.signature;
     return ed25519Verify(toAddressBytes(args.notary), headMessage(args.programId, args.notary, args.batchSeq, args.size, args.root, args.firstAfterSlot, args.lastAfterSlot), sig);
+}
+/** CONTRACT §6 (verifier draft): epoch leaf = sha256(0x00 ‖ "APOSTILLE-EPOCH-1" ‖ u64 seq ‖ u32 size ‖ root); epoch n holds seq [n·576, n·576+576). */
+export function epochLeaf(batchSeq, size, root) {
+    return sha256(Uint8Array.of(0), utf8(TAG_EPOCH), u64le(BigInt(batchSeq)), u32le(size), hex32(root, "root"));
 }
 /** Signatures travel as hex (128 chars) or base58 (Solana style). */
 export function decodeSig(s) {

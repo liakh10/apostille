@@ -81,23 +81,23 @@ test("a whole batch verifies offline; every tamper is caught", async () => {
   assert.equal((await sdk.verifyBundle(b58)).ok, true);
 });
 
-test("epoch proof: batch root inside the epoch root", async () => {
+test("epoch proof: the batch's epoch leaf inside the epoch root", async () => {
   const kp = await keypair(11);
-  const roots = [];
+  const eleaves = [];
   let target;
-  for (let s = 0; s < 5; s++) {
+  for (let s = 576; s < 581; s++) {
     const { bundles, root } = await makeBatch(kp, s, 3);
-    roots.push(sdk.fromHex(root));
-    if (s === 3) target = bundles[1];
+    eleaves.push(await sdk.epochLeaf(s, 3, root));
+    if (s === 579) target = bundles[1];
   }
-  const eroot = await sdk.merkleRoot(roots);
-  const path = await sdk.inclusionPath(3, roots);
-  target.epoch = { n: "0", root: sdk.toHex(eroot), index: 3, size: 5, path: path.map(sdk.toHex) };
+  const eroot = await sdk.merkleRoot(eleaves);
+  const path = await sdk.inclusionPath(3, eleaves);
+  target.epoch = { n: "1", root: sdk.toHex(eroot), index: 3, size: 5, path: path.map(sdk.toHex) };
   const v = await sdk.verifyBundle(target);
   assert.equal(v.ok, true, JSON.stringify(v.checks));
   assert.equal(v.level, "epoch");
-  target.epoch.index = 2;
-  assert.equal((await sdk.verifyBundle(target)).ok, false);
+  assert.equal((await sdk.verifyBundle({ ...target, epoch: { ...target.epoch, n: "0" } })).ok, false, "wrong epoch number");
+  assert.equal((await sdk.verifyBundle({ ...target, epoch: { ...target.epoch, index: 2 } })).ok, false, "wrong position");
 });
 
 test("salted commits: reveal proves the exact request and response", async () => {
