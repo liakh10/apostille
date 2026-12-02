@@ -59,9 +59,14 @@ test('the provider key is absent from heap, logs and data after every kind of ca
     let snap;
     for (let i = 0; i < 200 && !snap; i++) { await new Promise(r => setTimeout(r, 100)); snap = fs.readdirSync(dir).find(f => f.endsWith('.heapsnapshot')); }
     assert.ok(snap, 'heap snapshot written');
-    let size = -1;
-    while (size !== fs.statSync(path.join(dir, snap)).size) { size = fs.statSync(path.join(dir, snap)).size; await new Promise(r => setTimeout(r, 300)); }
-    const heap = fs.readFileSync(path.join(dir, snap));
+    // the snapshot is complete when it parses as JSON (it is written in pieces; a busy machine pauses between them)
+    let heap;
+    for (let i = 0; i < 300; i++) {
+      await new Promise(r => setTimeout(r, 200));
+      heap = fs.readFileSync(path.join(dir, snap));
+      try { JSON.parse(heap); break; } catch { heap = null; }
+    }
+    assert.ok(heap, 'complete heap snapshot');
     fs.rmSync(path.join(dir, snap));
     const needles = [KEY, KEY.slice(0, 20), KEY.slice(-20), GKEY].map(s => Buffer.from(s));
     const has = buf => needles.some(n => buf.includes(n));

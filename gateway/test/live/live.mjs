@@ -242,7 +242,7 @@ let snap;
 for (let i = 0; i < 300 && !snap; i++) {
   await new Promise(r => setTimeout(r, 200));
   snap = fs.readdirSync(S).find(f => f.endsWith('.heapsnapshot') && !snapsBefore.has(f));
-  if (snap) { let s0 = -1; while (s0 !== fs.statSync(path.join(S, snap)).size) { s0 = fs.statSync(path.join(S, snap)).size; await new Promise(r => setTimeout(r, 500)); } }
+  if (snap) for (let k = 0; k < 300; k++) { try { JSON.parse(fs.readFileSync(path.join(S, snap))); break; } catch { await new Promise(r => setTimeout(r, 200)); } }
 }
 ok('heap snapshot written', !!snap);
 const needles = [Buffer.from(KEY), Buffer.from(KEY.slice(0, 24)), Buffer.from(KEY.slice(-24))];
