@@ -142,6 +142,9 @@ pub mod resolver {
         let r = &mut ctx.accounts.reveal;
         let end = (offset as usize).checked_add(bytes.len()).ok_or(ResolverError::TooLong)?;
         require!(end <= RESPONSE_MAX, ResolverError::TooLong);
+        if offset == 0 {
+            r.response.clear(); // a write at 0 starts the response over
+        }
         if r.response.len() < end {
             r.response.resize(end, 0);
         }

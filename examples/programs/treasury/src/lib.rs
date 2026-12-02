@@ -123,12 +123,15 @@ pub mod treasury {
         Ok(())
     }
 
-    /// Stage the canonical response bytes (in pieces when they do not fit one transaction).
+    /// Stage the canonical response bytes (in pieces when they do not fit one transaction); a write at offset 0 starts over.
     pub fn stage(ctx: Context<Stage>, offset: u32, bytes: Vec<u8>) -> Result<()> {
         let p = &mut ctx.accounts.proposal;
         require!(!p.executed, TreasuryError::Done);
         let end = (offset as usize).checked_add(bytes.len()).ok_or(TreasuryError::TooLong)?;
         require!(end <= RESPONSE_MAX, TreasuryError::TooLong);
+        if offset == 0 {
+            p.response.clear(); // a write at 0 starts the response over
+        }
         if p.response.len() < end {
             p.response.resize(end, 0);
         }
