@@ -32,10 +32,11 @@ fs.rmSync(path.join(run, 'data'), { recursive: true, force: true });
 const ch = kit.chain;
 const params = await kit.ensureConfig();
 step('config', { epoch_batches: params.epoch_batches, batch_slots: params.batch_slots });
-// the quick BatchLog size follows the deployed build (cosign entry 80 or 88 bytes while the program settles it)
+// the quick BatchLog size: the verifier's DrillKit value first (kept in step with program state.rs), then older cosign-entry sizes
 let notary;
-for (const centry of [88, 80]) {
-  kit.logSpace = 8 + 64 + 16 * 88 + 8 * centry;
+const base = kit.logSpace;
+for (const space of [base, 8 + 64 + 16 * 88 + 8 * 120, 8 + 64 + 16 * 88 + 8 * 88, 8 + 64 + 16 * 88 + 8 * 80]) {
+  kit.logSpace = space;
   try { notary = await kit.freshNotary(); break; } catch (e) { if (!String(e.code || e.message).includes('BadBatchLog')) throw e; }
 }
 if (!notary) throw new Error('no BatchLog size the program accepts');
