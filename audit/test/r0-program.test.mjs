@@ -12,4 +12,3 @@ todo('AP-25', 'program, gateway, SDK and verifier produce the same head, promise
 todo('AP-27', 'an SNP report whose reported TCB is below the pinned minimum is refused');
 todo('AP-32', 'verifyOnChain does not report ok/included for a receipt whose batch is absent from the ring and has no epoch proof');
 todo('AP-33', 'the example treasury refuses execute when the proposal has no request_commit');
-todo('AP-34', 'the example bounty refuses an answer whose staged response lacks the expected verdict');

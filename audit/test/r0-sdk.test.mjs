@@ -3,7 +3,7 @@
 // Each test states the SECURE behaviour. It fails while its finding (AP-NN in audit/FINDINGS.md) is open and passes once the fix lands.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sdk, keypair, receipt, batch, promiseMsg, PROGRAM_A, PROGRAM_B } from '../lib/fixtures.mjs';
+import { sdk, keypair, receipt, batch, promiseMsg, PROGRAM_A, PROGRAM_B, DOMAIN, DOMAIN_B } from '../lib/fixtures.mjs';
 
 const salt = new Uint8Array(32).fill(7);
 const enc = s => new TextEncoder().encode(s);
@@ -14,9 +14,13 @@ test('AP-01: a promise signed for one deployment does not verify under another (
   // `prove_omission` evidence against the honest mainnet notary.
   const kp = await keypair(1);
   const lab = await batch(kp, 5, 1, { programId: PROGRAM_B, over: () => ({ usage_in: 999 }) });
-  const res = await sdk.verifyBundle(lab.bundles[0], { programId: PROGRAM_A });
+  const res = await sdk.verifyBundle(lab.bundles[0], { programId: PROGRAM_A, domain: DOMAIN });
   const promise = res.checks.find(c => c.name === 'promise signature');
   assert.equal(promise?.ok, false, 'a promise signed for program B verifies as a promise for program A');
+  // A2-09: the same program id on another cluster (devnet rehearsal) is another deployment too
+  const dev = await batch(kp, 5, 1, { programId: PROGRAM_A, domain: DOMAIN_B, over: () => ({ usage_in: 998 }) });
+  const r2 = await sdk.verifyBundle(dev.bundles[0], { programId: PROGRAM_A, domain: DOMAIN });
+  assert.equal(r2.checks.find(c => c.name === 'promise signature')?.ok, false, 'a promise signed on another cluster verifies here');
 });
 
 test('AP-04: the grade comes from the registered Notary, not from the notary-written receipt flags', async () => {
@@ -75,10 +79,12 @@ test('AP-09b: request and response commits are domain separated', async () => {
 test('AP-17: a tab token names its session key and is bound to one program (audience)', async () => {
   const session = await keypair(4);
   const tab = sdk.encodeBase58(new Uint8Array(32).fill(0x33));
-  const tok = await sdk.makeTabToken({ tab, expiresSlot: 5000n, sessionSecretKey: session.seed, programId: PROGRAM_A });
+  const tok = await sdk.makeTabToken({ tab, expiresSlot: 5000n, sessionSecretKey: session.seed, programId: PROGRAM_A, domain: DOMAIN });
   const p = sdk.parseTabToken(tok);
   assert.ok(p.sessionKey || p.session_key || p.sessionPublicKey, 'the token carries no session public key: the gateway only has sha256(pubkey) on chain and cannot check the signature');
-  const tokB = await sdk.makeTabToken({ tab, expiresSlot: 5000n, sessionSecretKey: session.seed, programId: PROGRAM_B });
+  const tokB = await sdk.makeTabToken({ tab, expiresSlot: 5000n, sessionSecretKey: session.seed, programId: PROGRAM_B, domain: DOMAIN });
+  const tokD = await sdk.makeTabToken({ tab, expiresSlot: 5000n, sessionSecretKey: session.seed, programId: PROGRAM_A, domain: DOMAIN_B });
+  assert.notEqual(tok, tokD, 'the token is the same on every cluster (A2-09)');
   assert.notEqual(tok, tokB, 'the token is the same for every program/gateway: one captured by a look-alike gateway spends the tab');
 });
 
@@ -88,4 +94,11 @@ test('AP-19: "included" means an authenticated root (signed head or a root the c
   const b = await batch(kp, 3, 1, { headSig: false });
   const res = await sdk.verifyBundle(b.bundles[0], {});
   assert.ok(!(res.ok && res.level === 'included'), 'level "included" for a root nobody signed and nobody pinned');
+});
+
+test('control: an honest bundle of the fixtures verifies (so the refusals above are about the findings)', async () => {
+  const kp = await keypair(9);
+  const b = await batch(kp, 4, 2);
+  const r = await sdk.verifyBundle(b.bundles[1], { programId: PROGRAM_A });
+  assert.ok(r.ok && r.level === 'included', JSON.stringify(r.checks.filter(c => !c.ok)));
 });

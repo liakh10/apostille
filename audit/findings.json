@@ -1,7 +1,7 @@
 {
  "format": "apostille-audit-findings-1",
  "updated": "2026-12-02",
- "round": 6,
+ "round": 7,
  "severity_scale": {
   "Critical": "funds or receipt truth broken by an outsider, no preconditions",
   "High": "funds, fund integrity or receipt truth broken with a realistic precondition, or a stated trust point false",
@@ -33,7 +33,9 @@
     "2026-12-02 r3 SDK half green; gateway waits for program bytes",
     "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-01 + SDK r0 AP-01",
     "2026-12-02 r5 re-verified on the program's own quick build ee59a8e (no patch), audit/chain green twice",
-    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice"
+    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression",
+    "2026-12-02 r7 proof extended: a promise from the same program id on another cluster (other domain) is refused too (chain AP-01, r0-sdk AP-01)"
    ],
    "progress": {
     "program": "open: bytes.rs promise_msg is still seq||index||leaf (63 bytes)",
@@ -64,7 +66,8 @@
     "2026-12-02 r2 program read: still open",
     "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-02",
     "2026-12-02 r5 re-verified on the program's own quick build ee59a8e (no patch), audit/chain green twice",
-    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice"
+    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression"
    ],
    "progress": {
     "program": "open: prove_late deadline = after_slot + max_merge_slots",
@@ -95,7 +98,8 @@
     "2026-12-02 r2 program half fixed in working tree",
     "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-03 (future promise provable); post_batch and verify slot checks by code; witness checks the range (149fc7b)",
     "2026-12-02 r5 re-verified on the program's own quick build ee59a8e (no patch), audit/chain green twice",
-    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice"
+    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression"
    ],
    "progress": {
     "program": "fixed in code: post_batch requires last_after_slot <= slot; prove_late faults after_slot > now; verify requires after_slot <= posted_slot. Witness half open",
@@ -127,7 +131,8 @@
     "2026-12-02 r2 program half fixed in working tree",
     "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-04 + SDK r0 AP-04",
     "2026-12-02 r5 re-verified on the program's own quick build ee59a8e (no patch), audit/chain green twice",
-    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice"
+    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression"
    ],
    "progress": {
     "devx": "fixed in 49b67a7, proof green",
@@ -153,7 +158,8 @@
    "history": [
     "2026-12-02 r0 opened",
     "2026-12-02 r2 program: fault_seq rule",
-    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-24 shows the substituted leaf refused; earlier batches of a faulted notary return notary_faulted and the example consumer refuses them"
+    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-24 shows the substituted leaf refused; earlier batches of a faulted notary return notary_faulted and the example consumer refuses them",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression"
    ],
    "progress": {
     "program": "mostly fixed: fault_seq voids the faulted seq and later (omission/late at seq N rejects batch N), verify returns notary_faulted; but see AP-24 (first fault wins)"
@@ -234,7 +240,8 @@
     "2026-12-02 r0 opened",
     "2026-12-02 r1 devx half fixed (49b67a7); gateway parser strict; upstream-bytes rule pending",
     "2026-12-02 r4 fixed: gateway strict parser + envelope; SDK strict",
-    "2026-12-02 r4 verified: r0-sdk AP-08a/b, r1 gateway AP-08 and AP-23 green twice"
+    "2026-12-02 r4 verified: r0-sdk AP-08a/b, r1 gateway AP-08 and AP-23 green twice",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression"
    ],
    "progress": {
     "devx": "fixed in 49b67a7, proof green",
@@ -311,7 +318,8 @@
     "2026-12-02 r0 opened",
     "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-11",
     "2026-12-02 r5 re-verified on the program's own quick build ee59a8e (no patch), audit/chain green twice",
-    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice"
+    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression"
    ]
   },
   {
@@ -336,7 +344,8 @@
     "2026-12-02 r3 gateway half confirmed in 1e9cd07 (meter keyed by tab only)",
     "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-12 (settle bound to the tab generation; gateway meter per generation a96396e)",
     "2026-12-02 r5 re-verified on the program's own quick build ee59a8e (no patch), audit/chain green twice",
-    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice"
+    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression"
    ],
    "progress": {
     "program": "half: meters per (tab, notary) on the tab; open: no generation, a reopened tab id restarts meters at 0 while the gateway meter may continue",
@@ -390,7 +399,8 @@
     "2026-12-02 r1 lead default reviewed: does not close self-drain (fresh notary B=U=0; B,U return to a self-prover); closing rule proposed",
     "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-14 (bond+income into the fund, bounty <= forfeited)",
     "2026-12-02 r5 re-verified on the program's own quick build ee59a8e (no patch), audit/chain green twice",
-    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice"
+    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression"
    ],
    "analysis": "Lead's default (12-02): bond accrues from the notary's ops share with an unbonding window; a fault pays from the bond first, the Fidelity Fund pays only the remainder (capped per fault, vested); after a fault the unwithdrawn ops income and the bond go to the payout. Worst case: it does not close self-drain. (1) A fresh notary has bond B = 0 and unwithdrawn income U = 0, so the fund pays the whole bounty min(F*bps, cap). (2) In a self-fault the prover is the operator, so B and U 'going to the payout' return to the operator: they are not a cost, and the fault even skips the unbonding window. Net gain per self-fault = min(F*bps, cap) - 0 from the fund, repeatable every activation delay. Example F = 5 SOL, bps 1000, cap 1 SOL, a new Grade B notary every 9,000 slots: 0.5 SOL first fault, the fund decays by 10% per fault, about 92% of it gone after 24 faults (one day); vesting only spreads the same total. Closing rule: on a fault B and U move INTO the Fidelity Fund (never to the prover); bounty = min(cap, F*bps, B + U) paid from the fund. Then fund delta per fault = B + U - bounty >= 0, so no fault, self-made or not, can shrink the fund; a fresh notary's fault pays nothing (the fault still kills the notary, which is the protection). Fuzz invariant: fidelity_after >= fidelity_before for every prove_*. Optional: a global per-epoch cap on bounties."
   },
@@ -417,7 +427,8 @@
     "2026-12-02 r1 lead default reviewed: slash rule lets the operator slash honest witnesses via a self-made omission; per-owner cap needs identity",
     "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-15 (young witnesses cannot vouch). Residual stated, not a finding: quorum security = bond capital (vouch_quorum_bond, weight cap per witness, not per owner); 'witnessed' means witnessed by bonded keys of unknown owners; genesis witness required at launch (disclosed)",
     "2026-12-02 r5 re-verified on the program's own quick build ee59a8e (no patch), audit/chain green twice",
-    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice"
+    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression"
    ],
    "analysis": "Lead's default (12-02): witness bond + age before voting, bond-weighted quorum with a per-owner cap, Grade A vouches only from old bonded witnesses, launch quorum must include one of the launch set (disclosed), slash a witness that cosigned a batch with a proven fault. Findings on it: (1) 'per owner' has no identity behind it; owners are free keys, so the only Sybil cost is the bond: quorum security = capital needed for quorum_bond, which must be stated as that. (2) The launch-set rule makes our witnesses a required member of every quorum: it strengthens the operator, it is not independence; fine if disclosed and time-limited by slots. (3) The slash rule is exploitable: an omission fault is invisible to witnesses (the omitted promise is not in the published data; the substituted leaf has a valid promise), so the operator can promise L to its own wallet, publish L', let independent witnesses cosign correctly, then prove omission and slash the honest witnesses. Slash only for what a witness's checks could catch: a cosign whose sample does not match published leaves is impossible by construction, so in practice slash nothing for omission/late; slash for equivocation only if the witness cosigned a root other than the on-chain one (impossible) - i.e. drop witness slashing, or limit it to cosigning a batch whose published leaves.bin (hash bound in the cosign) differs from the root. (4) Still needed from r0: verify returns the cosigner set, not only a count, so programs can require named witnesses."
   },
@@ -440,7 +451,8 @@
    "fix": "Derive m >= 4 samples from a slot hash after the batch lands (SlotHashes at cosign time, slot bound into the message); state the residual caveat on /docs.",
    "history": [
     "2026-12-02 r0 opened",
-    "2026-12-02 r6 verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice: cosign opens cosign_delay slots after the post, the sample seeds from that slot's SlotHashes hash (WrongSample otherwise). Residual stated: once the seed slot passes, a witness colluding with the notary can still cosign holding only its sample; sampling cannot stop collusion, only a notary's pre-built batch"
+    "2026-12-02 r6 verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice: cosign opens cosign_delay slots after the post, the sample seeds from that slot's SlotHashes hash (WrongSample otherwise). Residual stated: once the seed slot passes, a witness colluding with the notary can still cosign holding only its sample; sampling cannot stop collusion, only a notary's pre-built batch",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression"
    ]
   },
   {
@@ -463,7 +475,9 @@
     "2026-12-02 r0 opened",
     "2026-12-02 r1 devx half fixed (49b67a7): token signs program id",
     "2026-12-02 r4 fixed: token signs the program id (gateway, SDK); front log rule to check at deploy",
-    "2026-12-02 r6 verified: path token never logged (gateway 39c5a15), DEPLOY.md front rule; r0-sdk AP-17 green"
+    "2026-12-02 r6 verified: path token never logged (gateway 39c5a15), DEPLOY.md front rule; r0-sdk AP-17 green",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression",
+    "2026-12-02 r7 proof extended: the tab token differs per cluster domain (r0-sdk AP-17)"
    ],
    "progress": {
     "devx": "fixed in 49b67a7, proof green",
@@ -509,7 +523,8 @@
    "history": [
     "2026-12-02 r0 opened",
     "2026-12-02 r1 fixed by devx 49b67a7 (included needs a signed head or pinned root); verify after two green runs",
-    "2026-12-02 r3 verified: green in every run since 49b67a7"
+    "2026-12-02 r3 verified: green in every run since 49b67a7",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression"
    ]
   },
   {
@@ -578,7 +593,8 @@
    "fix": "Accept an index only if Number.isInteger(i) && 0 <= i < 4096 (and per choice/candidate indices alike), store blocks in a Map, drop the event otherwise and set incomplete; same for ChatAssembler tool_calls index and Google candidate index.",
    "history": [
     "2026-12-02 r1 opened",
-    "2026-12-02 r3 verified: proof tests green twice against 1e9cd07 (+ SDK 3ccacef for AP-23)"
+    "2026-12-02 r3 verified: proof tests green twice against 1e9cd07 (+ SDK 3ccacef for AP-23)",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression"
    ],
    "progress": {
     "gateway": "fixed in 1e9cd07 (okIndex on blocks, choices, tool calls, candidates); extra proof AP-22c green"
@@ -604,7 +620,8 @@
    "history": [
     "2026-12-02 r1 opened",
     "2026-12-02 r2 SDK half fixed (3ccacef); gateway json.mjs still open",
-    "2026-12-02 r3 verified: proof tests green twice against 1e9cd07 (+ SDK 3ccacef for AP-23)"
+    "2026-12-02 r3 verified: proof tests green twice against 1e9cd07 (+ SDK 3ccacef for AP-23)",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression"
    ],
    "progress": {
     "devx": "fixed in 3ccacef, proof green x2"
@@ -630,7 +647,8 @@
     "2026-12-02 r2 opened (program working tree (uncommitted, read 12-02))",
     "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-24 (proofs stay open, fault_seq = min, verify FaultedBatch)",
     "2026-12-02 r5 re-verified on the program's own quick build ee59a8e (no patch), audit/chain green twice",
-    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice"
+    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression"
    ]
   },
   {
@@ -681,7 +699,9 @@
     "2026-12-02 r4 still open on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: size scaling does not help, the notary chooses the size; one owner took 44,820,752 lamports in 12 slots vs ~15,003,495 for one batch window",
     "2026-12-02 r5 verified on ee59a8e: witness pay is a per-batch budget from the witness share the notary settled; 3 witnesses of one owner cosigning 3 back-to-back full batches of a notary that settled nothing earned 0 (cosigns landed), green twice",
     "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice",
-    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice with batch spacing (TooSoon) in force"
+    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice with batch spacing (TooSoon) in force",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression",
+    "2026-12-02 r7 note: on-chain batch spacing removed by the program (A2-01/A2-11); the settled-share budget alone keeps chain AP-26 green"
    ]
   },
   {
@@ -722,7 +742,8 @@
    "fix": "Require a tab token (or x402) for passthrough too, or rate-limit it per client hard; keep the unsealed helper routes (models, count_tokens) free but rate-limited.",
    "history": [
     "2026-12-02 r3 opened",
-    "2026-12-02 r6 verified on gateway 39c5a15/74f80cc: passthrough and unsealed routes need a tab or x402 unless the lab runs open; r6-gateway AP-28 green twice (nothing reaches the upstream)"
+    "2026-12-02 r6 verified on gateway 39c5a15/74f80cc: passthrough and unsealed routes need a tab or x402 unless the lab runs open; r6-gateway AP-28 green twice (nothing reaches the upstream)",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression"
    ]
   },
   {
@@ -743,7 +764,8 @@
    "fix": "Send apostille-sealed: pending on streams; the trailer (and /r/:id) carries sealed or seal_failed; SDK/recipes read the receipt, not the header.",
    "history": [
     "2026-12-02 r3 opened",
-    "2026-12-02 r6 verified on gateway 39c5a15: streams carry apostille-sealed: pending, the trailer says sealed; r6-gateway AP-29 green twice"
+    "2026-12-02 r6 verified on gateway 39c5a15: streams carry apostille-sealed: pending, the trailer says sealed; r6-gateway AP-29 green twice",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression"
    ]
   },
   {
@@ -764,7 +786,8 @@
    "history": [
     "2026-12-02 r4 opened",
     "2026-12-02 r5 verified: init_config passes on ee59a8e (epoch_batches 512 launch, 4 quick); audit/chain setup runs on it twice",
-    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice"
+    "2026-12-02 r6 re-verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression"
    ]
   },
   {
@@ -785,7 +808,8 @@
    "fix": "Claimer must sign and be bound to the receipt (the receipt's tab owner, or a claimer key the bounty names, or a commit-reveal over the claimer); request_commit required; say in the example why.",
    "history": [
     "2026-12-02 r4 opened",
-    "2026-12-02 r6 verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice: claimer signs, receipt.tab = the tab passed and tab.owner = claimer, request_commit required; a thief with its own tab or the victim's tab is refused"
+    "2026-12-02 r6 verified on program f80f968 (quick build from git archive of the commit, unpatched): audit/chain 15/15 green twice: claimer signs, receipt.tab = the tab passed and tab.owner = claimer, request_commit required; a thief with its own tab or the victim's tab is refused",
+    "2026-12-02 r7 canon v2 (A2-09 cluster domain: promise 167 B, head 172 B, settle 186 B, APOSTILLE-TAB-2): re-verified on HEAD b74ec46 (program c9fa9d5, quick build of the commit): audit/chain 16/16 and audit/test 20/20, each green twice; no regression"
    ]
   },
   {
@@ -836,16 +860,17 @@
     "program"
    ],
    "proof": [
-    "chain AP-31 shows the policy fields; content check todo"
+    "chain AP-34"
    ],
-   "status": "fixed",
+   "status": "verified",
    "round": 6,
    "where": "program/programs/consumer/src/lib.rs claim (f80f968)",
    "problem": "The bounty policy checks model, grade, witnesses, request_commit and the claimer's tab, never the response. Any caller who sends the fixed question (its salt is published so the request_commit is reproducible) and gets any answer, including 'no', claims. Fine for a 'first sealed answer' bounty, misleading as a 'pays only on a sealed judge answer' template.",
    "fix": "Stage the response and check its commit and an expected verdict line, as the resolver and treasury examples do; or rename and document it as a first-sealed-call bounty.",
    "history": [
     "2026-12-02 r6 opened (code read of f80f968)",
-  "2026-12-02 fixed by program 9ad5c17 (staged response opens response_commit, expected verdict required, a sealed no does not pay); not yet re-verified by a chain proof"
+    "2026-12-02 fixed by program 9ad5c17 (staged response opens response_commit, expected verdict required, a sealed no does not pay); not yet re-verified by a chain proof",
+    "2026-12-02 r7 verified on program c9fa9d5 (A2-12): the claimer stages request and response, both commits recomputed with the salt, temperature 0 required, the first text field must equal the verdict; a sealed NO is refused (NoVerdict), green twice"
    ]
   }
  ]

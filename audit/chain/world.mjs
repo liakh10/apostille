@@ -18,7 +18,8 @@ const kpFile = f => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFile
 function logSpace() {
   const s = fs.readFileSync(`${RUN}/state.rs`, 'utf8');
   const grab = re => { const m = re.exec(s); if (!m) throw new Error(`state.rs layout changed: ${re}`); return Number(m[1]); };
-  const q = name => grab(new RegExp(`feature = "quick"\\)\\]\\s*pub const ${name}: usize = (\\d+)`));
+  // the quick build's value: the cfg line that turns on with `quick` (cfg(feature = "quick") or cfg(all(feature = "quick", ...)))
+  const q = name => grab(new RegExp(`#\\[cfg\\((?:all\\()?feature = "quick"[^\\]]*\\]\\s*pub const ${name}: usize = (\\d+)`));
   const c = name => grab(new RegExp(`pub const ${name}: usize = (\\d+)`));
   return 8 + c('LOG_HEADER') + q('RING') * c('ENTRY_LEN') + q('CRING') * c('CENTRY_LEN');
 }
@@ -34,6 +35,7 @@ export async function world() {
   const chain = new Chain({ rpc: RPC, idl });
   const W = { chain, idl, program: chain.program, admin: kpFile(`${RUN}/authority.json`) };
   const conn = chain.conn;
+  W.domain = new PublicKey(await conn.getGenesisHash()).toBuffer(); // audit2 A2-09: Config.domain = genesis hash
   W.slot = () => conn.getSlot('confirmed');
   W.waitSlot = async s => { while ((await W.slot()) < s) await new Promise(r => setTimeout(r, 120)); };
   W.fund = async (pubkey, sol = 10) => { const sig = await conn.requestAirdrop(new PublicKey(pubkey), sol * LAMPORTS_PER_SOL); await conn.confirmTransaction(sig, 'confirmed'); };
@@ -59,7 +61,7 @@ export async function world() {
     await W.fund(W.admin.publicKey, 50);
     if (!(await chain.config())) {
       const programData = PublicKey.findProgramAddressSync([W.program.toBuffer()], LOADER)[0];
-      const r = await W.try([chain.ix('init_config', {}, { admin: W.admin.publicKey, config: chain.configPda, witness_pool: W.pool(1), fidelity: W.pool(2), treasury: W.pool(3), program_data: programData, system_program: SystemProgram.programId })], [W.admin]);
+      const r = await W.try([chain.ix('init_config', { domain: W.domain }, { admin: W.admin.publicKey, config: chain.configPda, witness_pool: W.pool(1), fidelity: W.pool(2), treasury: W.pool(3), program_data: programData, system_program: SystemProgram.programId })], [W.admin]);
       if (!r.ok) throw Object.assign(new Error(`init_config failed: ${r.code || r.err}`), r);
     }
     return W.config();
@@ -95,12 +97,12 @@ export async function world() {
     request_commit: Buffer.alloc(32, 1), response_commit: Buffer.alloc(32, 2), usage_in: 1, usage_out: 1, provider_request_id_hash: Buffer.alloc(32, 3),
     tls_spki_hash: Buffer.alloc(32, 4), after_blockhash: Buffer.alloc(32, 5), after_slot: afterSlot, t_start_ms: 1, t_end_ms: 2, tab: Buffer.alloc(32), flags: 2, ...over(i),
   }));
-  W.promise = (N, seq, index, leaf, issueSlot, programId = W.program) => {
-    const msg = B.promiseMsg(programId, N.key.pk, seq, index, leaf, issueSlot);
+  W.promise = (N, seq, index, leaf, issueSlot, programId = W.program, domain = W.domain) => {
+    const msg = B.promiseMsg(programId, domain, N.key.pk, seq, index, leaf, issueSlot);
     return { msg, sig: N.key.sign(msg) };
   };
   W.head = (N, seq, size, root, first, last) => {
-    const msg = B.headMsg(W.program, N.key.pk, seq, size, root, first, last);
+    const msg = B.headMsg(W.program, W.domain, N.key.pk, seq, size, root, first, last);
     return { msg, sig: N.key.sign(msg), seq, size, root, first, last };
   };
   /** post a batch of receipt bytes; returns {root, leaves, head, res} */

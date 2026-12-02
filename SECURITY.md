@@ -27,14 +27,13 @@ while the program is upgradeable; Grade B receipts, which prove only that our se
   the fix lands; `todo` tests wait for the part they need.
 - Launch gate: zero open Critical or High findings, every fixed finding's proof test green twice.
 
-## Known issues (audit round 6, against program f80f968, gateway 74f80cc, SDK 48d952b, examples b4e11b5)
-Open Critical: 0. Open High: 0. Open Medium: 0. Every High finding (AP-01, 02, 04, 05, 08, 11, 14, 15, 24) is verified fixed; chain proofs
-run on a quick build of the committed program (`audit/chain/`, 15 tests, green twice), SDK and gateway proofs in `audit/test/`
-(19 tests, green twice), plus the gateway's own heap/log/data key-leak test (green twice).
+## Known issues (audit round 7, against HEAD b74ec46: program c9fa9d5, gateway 8f14951, SDK canon v2 with the cluster domain)
+Open Critical: 0. Open High: 0. Open Medium: 0. Open Low: 0 (AP-34 verified on c9fa9d5). Every High finding (AP-01, 02, 04, 05, 08, 11, 14, 15, 24) is verified fixed; chain proofs
+run on a quick build of the committed program (`audit/chain/`, 16 tests, green twice), SDK and gateway proofs in `audit/test/`
+(20 tests, green twice), plus the gateway's own heap/log/data key-leak test (green twice).
 
 | id | severity | issue | status |
 |---|---|---|---|
-| AP-34 | Low | the example bounty pays any sealed answer to its question; the answer's content is not checked | open |
 | AP-13 | Low | one holder balance can rotate across wallets for the exemption (free calls only, counted apart) | accepted |
 
 Stated limits (not findings): a quorum of witnesses is as strong as the bond capital behind it, and witness owners are not

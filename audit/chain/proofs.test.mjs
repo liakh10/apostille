@@ -61,6 +61,10 @@ test('AP-01: a promise signed for another program id is not fault evidence here'
   const r = await W.proveOmission(N, prover, { seq: 0, index: 0, leaf: labLeaf, issueSlot: s, other: p0.leaves[0], proof: [], promise });
   assert.ok(!r.ok, 'a promise made for another deployment faulted this notary');
   assert.equal(r.code, 'WrongMessage', `refused for another reason: ${r.code || r.err}`);
+  // audit2 A2-09: the same program id on another cluster (a devnet rehearsal) is another deployment too
+  const devnet = W.promise(N, 0, 0, labLeaf, s, W.program, crypto.randomBytes(32));
+  const r2 = await W.proveOmission(N, prover, { seq: 0, index: 0, leaf: labLeaf, issueSlot: s, other: p0.leaves[0], proof: [], promise: devnet });
+  assert.equal(r2.code, 'WrongMessage', `a promise from another cluster: ${r2.code || r2.err}`);
   assert.equal((await W.notary(N.key.pk)).status, 1);
 });
 
@@ -121,7 +125,7 @@ async function openTab(owner, id, minGrade) {
 }
 async function settle(N, tab, paid, payer = prover) {
   const t = await C.decoded('Tab', tab);
-  const msg = B.settleMsg(W.program, tab, t.opened_slot, paid, 0, 0, 0, Buffer.alloc(32));
+  const msg = B.settleMsg(W.program, W.domain, tab, t.opened_slot, paid, 0, 0, 0, Buffer.alloc(32));
   const ix = C.ix('settle', { paid_calls: BigInt(paid), exempt_calls: 0n, tokens_in: 0n, tokens_out: 0n, meter_root: Buffer.alloc(32) },
     { config: C.configPda, notary: N.pda, tab, witness_pool: W.pool(1), fidelity: W.pool(2), treasury: W.pool(3), instructions: web3.SYSVAR_INSTRUCTIONS_PUBKEY });
   return { r: await W.try([W.ed(N.key.publicKey, msg, N.key.sign(msg)), ix], [payer]), msg, sig: N.key.sign(msg), ix };
@@ -250,20 +254,75 @@ test('AP-31: the example bounty pays only a signing claimer whose own tab paid t
   const N = await W.newNotary();
   const victim = await W.kp(2), thief = await W.kp(2), creator = await W.kp(3);
   const vTab = await openTab(victim, 31, 0), tTab = await openTab(thief, 31, 0);
-  const request = Buffer.alloc(32, 0x31);
+  const salt = crypto.randomBytes(32);
+  const req = Buffer.from('{"model":"claude-haiku-5-5","temperature":0}');
+  const resp = Buffer.from('{"content":[{"text":"VERDICT: YES","type":"text"}]}');
+  const request = B.sha256('APOSTILLE-REQ-1', salt, req), response = B.sha256('APOSTILLE-RESP-1', salt, resp);
   const s = await W.slot();
-  const rc = W.receipts(N, 0, 1, { afterSlot: s, over: () => ({ tab: vTab, request_commit: request }) });
+  const rc = W.receipts(N, 0, 1, { afterSlot: s, over: () => ({ tab: vTab, request_commit: request, response_commit: response }) });
   const p = await W.post(N, 0, rc); ok(p.res, 'post');
   const bounty = PublicKey.findProgramAddressSync([Buffer.from('bounty'), creator.publicKey.toBuffer(), Buffer.from(new BigUint64Array([7n]).buffer)], CID)[0];
-  ok(await W.try([cix('open_bounty', { id: 7n, model_hash: B.sha256(Buffer.from('claude-haiku-5-5')), min_grade: 0, min_witnesses: 0, request_commit: request, lamports: 100_000_000n },
-    { creator: creator.publicKey, bounty, system_program: web3.SystemProgram.programId })], [creator]), 'open_bounty');
-  const claim = (claimer, tab) => W.try([cix('claim', { receipt: rc[0], proof: [], epoch_proof: null },
-    { claimer: claimer.publicKey, tab, bounty, creator: creator.publicKey, apostille: W.program, config: C.configPda, notary: N.pda, batch_log: N.batchLog, epoch: null })], [claimer]);
+  const open = { id: 7n, model_hash: B.sha256(Buffer.from('claude-haiku-5-5')), min_grade: 0, min_witnesses: 0, request_commit: request, lamports: 100_000_000n };
+  if (cidl.instructions.find(i => i.name === 'open_bounty').args.some(x => x.name === 'verdict')) open.verdict = Buffer.from('VERDICT: YES');
+  ok(await W.try([cix('open_bounty', open, { creator: creator.publicKey, bounty, system_program: web3.SystemProgram.programId })], [creator]), 'open_bounty');
+  const staged = new Set();
+  const stage = async who => {
+    const st = PublicKey.findProgramAddressSync([Buffer.from('stage'), who.publicKey.toBuffer(), bounty.toBuffer()], CID)[0];
+    if (!staged.has(st.toBase58())) {
+      const data = Buffer.concat([req, resp]);
+      ok(await W.try([cix('stage_open', { len: data.length, request_len: req.length }, { claimer: who.publicKey, bounty, stage: st, system_program: web3.SystemProgram.programId }),
+        cix('stage_write', { offset: 0, bytes: data }, { claimer: who.publicKey, stage: st })], [who]), 'stage');
+      staged.add(st.toBase58());
+    }
+    return st;
+  };
+  const claim = async (claimer, tab) => W.try([cix('claim', { receipt: rc[0], proof: [], epoch_proof: null, salt },
+    { claimer: claimer.publicKey, tab, bounty, stage: await stage(claimer), creator: creator.publicKey, apostille: W.program, config: C.configPda, notary: N.pda, batch_log: N.batchLog, epoch: null })], [claimer]);
   const a = await claim(thief, tTab);
   assert.ok(!a.ok, 'a thief with its own tab took the bounty with the victim\'s receipt');
   const b = await claim(thief, vTab);
   assert.ok(!b.ok, 'a thief naming the victim\'s tab took the bounty');
   ok(await claim(victim, vTab), 'the claimer whose tab paid the call');
+});
+
+test('AP-34: the example bounty refuses a sealed answer whose verdict is not the expected one', async () => {
+  const { IdlCoder } = await import('../../log/lib/idl.mjs');
+  const fs = await import('node:fs');
+  const { RUN } = await import('./world.mjs');
+  const cidl = JSON.parse(fs.readFileSync(`${RUN}/consumer.json`, 'utf8'));
+  const cc = new IdlCoder(cidl);
+  const CID = new PublicKey(cidl.address);
+  const cix = (name, args, accounts) => { const { data, keys } = cc.instruction(name, args, accounts); return new web3.TransactionInstruction({ programId: CID, data: Buffer.from(data), keys: keys.map(k => ({ ...k, pubkey: new PublicKey(k.pubkey) })) }); };
+  const N = await W.newNotary();
+  const victim = await W.kp(2), thief = await W.kp(2), creator = await W.kp(3);
+  const vTab = await openTab(victim, 34, 0), tTab = await openTab(thief, 34, 0);
+  const salt = crypto.randomBytes(32);
+  const req = Buffer.from('{"model":"claude-haiku-5-5","temperature":0}');
+  const resp = Buffer.from('{"content":[{"text":"VERDICT: NO","type":"text"}]}');
+  const request = B.sha256('APOSTILLE-REQ-1', salt, req), response = B.sha256('APOSTILLE-RESP-1', salt, resp);
+  const s = await W.slot();
+  const rc = W.receipts(N, 0, 1, { afterSlot: s, over: () => ({ tab: vTab, request_commit: request, response_commit: response }) });
+  const p = await W.post(N, 0, rc); ok(p.res, 'post');
+  const bounty = PublicKey.findProgramAddressSync([Buffer.from('bounty'), creator.publicKey.toBuffer(), Buffer.from(new BigUint64Array([34n]).buffer)], CID)[0];
+  const open = { id: 34n, model_hash: B.sha256(Buffer.from('claude-haiku-5-5')), min_grade: 0, min_witnesses: 0, request_commit: request, lamports: 100_000_000n };
+  if (cidl.instructions.find(i => i.name === 'open_bounty').args.some(x => x.name === 'verdict')) open.verdict = Buffer.from('VERDICT: YES');
+  ok(await W.try([cix('open_bounty', open, { creator: creator.publicKey, bounty, system_program: web3.SystemProgram.programId })], [creator]), 'open_bounty');
+  const staged = new Set();
+  const stage = async who => {
+    const st = PublicKey.findProgramAddressSync([Buffer.from('stage'), who.publicKey.toBuffer(), bounty.toBuffer()], CID)[0];
+    if (!staged.has(st.toBase58())) {
+      const data = Buffer.concat([req, resp]);
+      ok(await W.try([cix('stage_open', { len: data.length, request_len: req.length }, { claimer: who.publicKey, bounty, stage: st, system_program: web3.SystemProgram.programId }),
+        cix('stage_write', { offset: 0, bytes: data }, { claimer: who.publicKey, stage: st })], [who]), 'stage');
+      staged.add(st.toBase58());
+    }
+    return st;
+  };
+  const claim = async (claimer, tab) => W.try([cix('claim', { receipt: rc[0], proof: [], epoch_proof: null, salt },
+    { claimer: claimer.publicKey, tab, bounty, stage: await stage(claimer), creator: creator.publicKey, apostille: W.program, config: C.configPda, notary: N.pda, batch_log: N.batchLog, epoch: null })], [claimer]);
+  const r = await claim(victim, vTab);
+  assert.ok(!r.ok, 'a sealed NO was paid as a YES');
+  assert.equal(r.code, 'NoVerdict', `refused for another reason: ${r.code || r.err}`);
 });
 
 test('AP-30: init_config passes on this build with the launch parameters (the suite set up from them)', async () => {
