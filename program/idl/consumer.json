@@ -422,6 +422,15 @@
             "type": "u8"
           },
           {
+            "name": "signers_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
             "name": "path",
             "type": {
               "vec": {

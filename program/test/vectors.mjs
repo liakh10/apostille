@@ -66,8 +66,9 @@ for (let n = 1; n <= 9; n++) {
 }
 
 /* an epoch of 4 batches: batch leaves, root, proofs */
-const epochBatches = [0, 1, 2, 3].map(j => ({ seq: 8 + j, size: j + 1, root: hex(A.sha256(`batch ${8 + j}`)), posted_slot: 401_235_000 + 150 * j, cosigns: [3, 0, 7, 16][j] }));
-const eLeaves = epochBatches.map(b => A.batchLeaf(b.seq, b.size, Buffer.from(b.root, 'hex'), b.posted_slot, b.cosigns));
+const signerSets = [[w1, w2], [], [w2], [w1, w2]];
+const epochBatches = [0, 1, 2, 3].map(j => ({ seq: 8 + j, size: j + 1, root: hex(A.sha256(`batch ${8 + j}`)), posted_slot: 401_235_000 + 150 * j, cosigns: signerSets[j].length, signers: signerSets[j].map(w => w.public_hex), signers_hash: hex(A.signersHash(signerSets[j].map(w => w.k.publicKey))) }));
+const eLeaves = epochBatches.map(b => A.batchLeaf(b.seq, b.size, Buffer.from(b.root, 'hex'), b.posted_slot, b.cosigns, Buffer.from(b.signers_hash, 'hex')));
 const epoch = { n: 2, epoch_batches: 4, first_seq: 8, batches: epochBatches.map((b, j) => ({ ...b, batch_leaf: hex(eLeaves[j]), path: A.inclusionProof(j, eLeaves).map(hex) })), root: hex(A.merkleRoot(eLeaves)) };
 
 const samples = [[w1, SIZE], [w2, SIZE], [w1, 1], [w2, 4096]].map(([w, size]) => ({ root: hex(root), witness: w.public_hex, size, index: A.sampleIndex(root, w.k.publicKey, size) }));

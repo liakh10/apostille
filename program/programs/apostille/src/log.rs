@@ -1,7 +1,8 @@
-//! The BatchLog's raw entries (CONTRACT §1). After the 8-byte discriminator and the 64-byte header come `RING` batch entries of 56
+//! The BatchLog's raw entries (CONTRACT §1). After the 8-byte discriminator and the 64-byte header come `RING` batch entries of 88
 //! bytes (slot `seq % RING`), then `CRING` cosign entries of 80 bytes (slot `seq % CRING`). All integers little-endian.
 //!
-//! batch entry:  seq u64 @0 · root [32] @8 · size u32 @40 · cosigns u8 @44 · state u8 @45 (1 = posted) · pad 2 · posted_slot u64 @48
+//! batch entry:  seq u64 @0 · root [32] @8 · size u32 @40 · cosigns u8 @44 · state u8 @45 (1 = posted) · pad 2 · posted_slot u64 @48 ·
+//!               signers_hash [32] @56
 //! cosign entry: seq u64 @0 · signers [u32; 16] @8 (witness indexes) · n u8 @72 · earned u8 @73 · pad 6
 
 use anchor_lang::prelude::*;
@@ -20,6 +21,7 @@ pub struct Entry {
     pub cosigns: u8,
     pub posted: bool,
     pub posted_slot: u64,
+    pub signers_hash: [u8; 32],
 }
 
 #[derive(Clone, Copy, Default)]
@@ -57,6 +59,7 @@ pub fn get(d: &[u8], seq: u64) -> Entry {
         cosigns: d[at + 44],
         posted: d[at + 45] == 1,
         posted_slot: u64_at(d, at + 48),
+        signers_hash: d[at + 56..at + 88].try_into().unwrap(),
     }
 }
 
@@ -76,6 +79,7 @@ pub fn put(d: &mut [u8], e: &Entry) {
     d[at + 46] = 0;
     d[at + 47] = 0;
     d[at + 48..at + 56].copy_from_slice(&e.posted_slot.to_le_bytes());
+    d[at + 56..at + 88].copy_from_slice(&e.signers_hash);
 }
 
 pub fn cget(d: &[u8], seq: u64) -> CEntry {

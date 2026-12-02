@@ -428,6 +428,15 @@ export type Consumer = {
             "type": "u8"
           },
           {
+            "name": "signersHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
             "name": "path",
             "type": {
               "vec": {

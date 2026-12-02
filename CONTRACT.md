@@ -37,7 +37,7 @@ Program id (local and planned mainnet): `3JxefZgJaz6XTuzcZ9qvBQbBnBDTVWsebvtgANr
 | `APOSTILLE-PROMISE-1` | 19 | promise message |
 | `APOSTILLE-HEAD-1` | 16 | signed batch head = what `post_batch` posts |
 | `APOSTILLE-SETTLE-1` | 18 | the notary's signed meter = what `settle` applies |
-| `APOSTILLE-BATCH-1` | 17 | batch leaf folded into an epoch |
+| `APOSTILLE-BATCH-2` | 17 | batch leaf folded into an epoch (v2 commits the cosigner set, FZ-04) |
 | `APOSTILLE-COSIGN-1` | 18 | cosign sample index |
 | `APOSTILLE-NOTARY-1` | 18 | attestation report_data binding |
 | `APOSTILLE-TAB-1` | 15 | tab token (gateway, §8 meter half) |
@@ -58,15 +58,16 @@ All Anchor accounts (8-byte discriminator first; fields in the IDL). Rent at 6,9
 | `Pool` ×3 | `["pool", [kind]]` kind 1 witness pool, 2 Fidelity Fund, 3 treasury | 34 | ~0.0011 each | admin → dev |
 | `Measurement` | `["measurement", digest]` | IDL | ~0.0017 | admin → admin |
 | `Notary` | `["notary", key]` | IDL | ~0.0037 | admin → admin; its bond + ops earnings → its ops payer |
-| `BatchLog` | **no PDA**: a client-made account (`SystemProgram.createAccount`, owner = program, exact size below), bound at `propose_notary`, its address in `Notary.batch_log` | 8 + 64 + RING·56 + CRING·80 | launch ≈ 0.54 | admin → admin |
+| `BatchLog` | **no PDA**: a client-made account (`SystemProgram.createAccount`, owner = program, exact size below), bound at `propose_notary`, its address in `Notary.batch_log` | 8 + 64 + RING·88 + CRING·80 = 95,304 at launch | launch ≈ 0.664 | admin → admin |
 | `Epoch` | `["epoch", notary key, n u64]` | IDL | ~0.0017 | the crank caller → it |
 | `Witness` | `["witness", key]` | IDL | ~0.0015 + bond | the witness key → its owner |
 | `Tab` | `["tab", owner, id u64]` | IDL | ~0.0035 + deposit | owner → owner |
 | `Holder` | `["holder", owner]` | IDL | ~0.0015 | refresh caller → it |
 
-`BatchLog` layout (launch RING = 1024, CRING = 256; quick test build RING = 16, CRING = 8): discriminator 8 · header 64 (`notary` 32,
-`ring_len` u32, `cring_len` u32, reserved 24) · RING batch entries at `72 + (seq % RING)·56`: `seq u64 @0 · root [32] @8 · size u32 @40 ·
-cosigns u8 @44 · state u8 @45 (1 posted) · pad 2 · posted_slot u64 @48` · then CRING cosign entries at `72 + RING·56 + (seq % CRING)·80`:
+`BatchLog` layout (launch RING = 1024, CRING = 64; quick test build RING = 16, CRING = 8): discriminator 8 · header 64 (`notary` 32,
+`ring_len` u32, `cring_len` u32, reserved 24) · RING batch entries at `72 + (seq % RING)·88`: `seq u64 @0 · root [32] @8 · size u32 @40 ·
+cosigns u8 @44 · state u8 @45 (1 posted) · pad 2 · posted_slot u64 @48 · signers_hash [32] @56` · then CRING cosign entries at
+`72 + RING·88 + (seq % CRING)·80`:
 `seq u64 @0 · signers [u32; 16] @8 (witness indexes in cosign order) · n u8 @72 · earned u8 @73 · pad 6`. A ring slot is overwritten only
 after the epoch of its old batch is folded (`FoldFirst`); epochs ≤ RING/2 batches.
 
@@ -92,7 +93,8 @@ The IDL is the list (args, accounts, errors, events). Rules that are not visible
 - **Witness pay** (AP-26): an earning cosign (first cosign_k) is credited `pool_free·cosign_bps/10,000 · min(size, max_leaves)/max_leaves`.
 - **`verify` return data** (Borsh `VerifyResult`, set by the program, read it with `get_return_data` and **check the program id**):
   version u8 · leaf [32] · grade u8 (the Notary's registered grade) · notary · notary_faulted bool · batch_seq u64 · leaf_index u32 ·
-  batch_size u32 · after_slot u64 · before_slot u64 (posted slot) · witnesses u8 · witnessed bool (≥ witness_quorum) · via_epoch bool ·
+  batch_size u32 · after_slot u64 · before_slot u64 (posted slot) · witnesses u8 · witnessed bool (≥ witness_quorum) ·
+  signers_hash [32] · via_epoch bool ·
   signers_known bool · signers Vec<u32> (witness indexes; known while the cosign ring holds the batch) · signers_bond u64 (sum of bonds of
   the cosigners passed as remaining Witness accounts) · provider_id u16 · endpoint_id u16 · model_requested_hash [32] ·
   model_reported_hash [32] (sha256 of the strings' bytes) · request_commit · response_commit · usage_in u32 · usage_out u32 · tab · flags u16.
@@ -116,7 +118,8 @@ promise msg = "APOSTILLE-PROMISE-1" ‖ program_id ‖ notary ‖ u64 batch_seq 
 head msg    = "APOSTILLE-HEAD-1" ‖ program_id ‖ notary ‖ u64 seq ‖ u32 size ‖ root ‖ u64 first_after_slot ‖ u64 last_after_slot  140 B
 settle msg  = "APOSTILLE-SETTLE-1" ‖ program_id ‖ tab ‖ u64 generation (= Tab.opened_slot) ‖ u64 paid_calls ‖ u64 exempt_calls ‖
               u64 tokens_in ‖ u64 tokens_out ‖ meter_root                                                              154 B
-batch leaf  = sha256(0x00 ‖ "APOSTILLE-BATCH-1" ‖ u64 seq ‖ u32 size ‖ root ‖ u64 posted_slot ‖ u8 cosigns)      (epoch tree leaf)
+batch leaf  = sha256(0x00 ‖ "APOSTILLE-BATCH-2" ‖ u64 seq ‖ u32 size ‖ root ‖ u64 posted_slot ‖ u8 cosigns ‖ signers_hash)
+signers_hash: h0 = 32 zero bytes, h(i+1) = sha256(h(i) ‖ witness_pubkey(i)) in cosign order (kept per batch in the ring)
 sample      = u32_le(sha256("APOSTILLE-COSIGN-1" ‖ root ‖ witness_pubkey)[0..4]) mod size
 report_data = sha256("APOSTILLE-NOTARY-1" ‖ program_id ‖ notary)   (first 32 bytes of the quote's report_data; rest zero)
 ```
@@ -125,7 +128,7 @@ report_data = sha256("APOSTILLE-NOTARY-1" ‖ program_id ‖ notary)   (first 32
 - `prove_equivocation`: two signed heads of one seq with different (size, root), or one whose (size, root) differs from the chain.
 - An epoch n of a notary = seqs [n·E, n·E + E), E = the notary's `epoch_batches`; epoch root = RFC 6962 over the batch leaves in seq
   order; position of a batch in its epoch = seq − n·E. Verifying an old receipt: batch path (leaf → batch root) + epoch path (batch leaf →
-  Epoch.root), with the batch's size, posted_slot and cosigns.
+  Epoch.root), with the batch's size, posted_slot, cosigns and signers_hash (`EpochProof`).
 - `cosign(seq, receipt, proof)`: the witness shows the full receipt bytes at the sample index and its path.
 
 ## §8 Tabs and settle (on-chain half)
@@ -143,3 +146,5 @@ report_data = sha256("APOSTILLE-NOTARY-1" ‖ program_id ‖ notary)   (first 32
 Changes:
 - 2026-12-02 · program · first version: §0–§3, §8 on-chain; promise 135 B (AP-01/02), head 140 B (gateway's form), settle message, Ed25519
   authentication of post_batch/settle, AP-11/12/13/14/15/24/26.
+- 2026-12-02 · program · batch leaf v2 `APOSTILLE-BATCH-2` with signers_hash (FZ-04); ring entry 88 B; cosign ring 64; verify returns
+  signers_hash.

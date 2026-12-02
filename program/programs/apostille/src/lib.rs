@@ -405,6 +405,7 @@ pub mod apostille {
         c.signers[c.n as usize] = w.index;
         c.n += 1;
         e.cosigns = c.n;
+        e.signers_hash = signers_next(&e.signers_hash, &w.key);
         let mut credit = 0;
         if c.earned < p.cosign_k {
             c.earned += 1;
@@ -461,7 +462,7 @@ pub mod apostille {
         if old.posted {
             require!(old.seq / (n.epoch_batches as u64) < n.epochs_folded, E::FoldFirst);
         }
-        log::put(&mut d, &log::Entry { seq, root, size, cosigns: 0, posted: true, posted_slot: slot });
+        log::put(&mut d, &log::Entry { seq, root, size, cosigns: 0, posted: true, posted_slot: slot, signers_hash: [0u8; 32] });
         log::cput(&mut d, seq, &log::CEntry { seq, ..Default::default() });
         n.next_seq += 1;
         n.leaves += size as u64;
@@ -488,7 +489,7 @@ pub mod apostille {
         let mut last_posted = 0;
         for seq in first..first + e_len {
             let e = log::find(&d, seq).ok_or(E::EpochNotReady)?;
-            s.push(batch_leaf(seq, e.size, &e.root, e.posted_slot, e.cosigns));
+            s.push(batch_leaf(seq, e.size, &e.root, e.posted_slot, e.cosigns, &e.signers_hash));
             last_posted = e.posted_slot;
         }
         require!(slot > last_posted + window, E::EpochNotReady);
@@ -619,20 +620,20 @@ pub mod apostille {
                 signers_bond += w.bond;
             }
         }
-        let (size, posted_slot, cosigns, via_epoch) = match found {
+        let (size, posted_slot, cosigns, signers_hash, via_epoch) = match found {
             Some(e) => {
                 require!(root_from_proof(r.leaf_index as u64, e.size as u64, &leaf, &proof) == Some(e.root), E::BadProof);
-                (e.size, e.posted_slot, e.cosigns, false)
+                (e.size, e.posted_slot, e.cosigns, e.signers_hash, false)
             }
             None => {
                 let ep = ctx.accounts.epoch.as_ref().ok_or(E::NeedEpoch)?;
                 let p = epoch_proof.as_ref().ok_or(E::NeedEpoch)?;
                 require!(ep.notary == n.key && ep.n == r.batch_seq / n.epoch_batches as u64, E::WrongEpoch);
                 let root = root_from_proof(r.leaf_index as u64, p.batch_size as u64, &leaf, &proof).ok_or(E::BadProof)?;
-                let bl = batch_leaf(r.batch_seq, p.batch_size, &root, p.posted_slot, p.cosigns);
+                let bl = batch_leaf(r.batch_seq, p.batch_size, &root, p.posted_slot, p.cosigns, &p.signers_hash);
                 let at = r.batch_seq - ep.first_seq;
                 require!(root_from_proof(at, ep.count as u64, &bl, &p.path) == Some(ep.root), E::BadProof);
-                (p.batch_size, p.posted_slot, p.cosigns, true)
+                (p.batch_size, p.posted_slot, p.cosigns, p.signers_hash, true)
             }
         };
         require!(r.after_slot <= posted_slot, E::AfterBeyondBatch);
@@ -650,6 +651,7 @@ pub mod apostille {
             before_slot: posted_slot,
             witnesses: cosigns,
             witnessed: cosigns >= ctx.accounts.config.params.witness_quorum,
+            signers_hash,
             signers_known,
             signers,
             signers_bond,

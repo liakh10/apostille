@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 
 export const TAGS = {
   leaf: 'APOSTILLE-1', promise: 'APOSTILLE-PROMISE-1', head: 'APOSTILLE-HEAD-1', notary: 'APOSTILLE-NOTARY-1',
-  tab: 'APOSTILLE-TAB-1', cosign: 'APOSTILLE-COSIGN-1', batch: 'APOSTILLE-BATCH-1', settle: 'APOSTILLE-SETTLE-1',
+  tab: 'APOSTILLE-TAB-1', cosign: 'APOSTILLE-COSIGN-1', batch: 'APOSTILLE-BATCH-2', settle: 'APOSTILLE-SETTLE-1',
 };
 export const MODEL_MAX = 64;
 export const RECEIPT_FIXED = 277;
@@ -91,7 +91,10 @@ export const promiseMsg = (programId, notary, seq, index, leaf, issueSlot) => Bu
 export const headMsg = (programId, notary, seq, size, root, firstAfter, lastAfter) => Buffer.concat([Buffer.from(TAGS.head), pk(programId, 'program'), pk(notary, 'notary'), u64(seq), u32(size), h32(root, 'root'), u64(firstAfter), u64(lastAfter)]);
 /** 154 bytes: tag || program_id || tab || u64 generation (tab.opened_slot) || u64 paid || u64 exempt || u64 tokens_in || u64 tokens_out || meter_root */
 export const settleMsg = (programId, tab, generation, paid, exempt, tokensIn, tokensOut, meterRoot) => Buffer.concat([Buffer.from(TAGS.settle), pk(programId, 'program'), pk(tab, 'tab'), u64(generation), u64(paid), u64(exempt), u64(tokensIn), u64(tokensOut), h32(meterRoot, 'meter_root')]);
-export const batchLeaf = (seq, size, root, postedSlot, cosigns) => sha256(u8(0), TAGS.batch, u64(seq), u32(size), h32(root, 'root'), u64(postedSlot), u8(cosigns));
+/** sha256(0x00 || "APOSTILLE-BATCH-2" || u64 seq || u32 size || root || u64 posted_slot || u8 cosigns || signers_hash) */
+export const batchLeaf = (seq, size, root, postedSlot, cosigns, signersHash) => sha256(u8(0), TAGS.batch, u64(seq), u32(size), h32(root, 'root'), u64(postedSlot), u8(cosigns), h32(signersHash, 'signers_hash'));
+/** the cosigner chain: h0 = 32 zero bytes, h(i+1) = sha256(h(i) || witness pubkey), in cosign order */
+export const signersHash = witnesses => witnesses.reduce((h, w) => sha256(h, pk(w, 'witness')), Buffer.alloc(32));
 export const sampleIndex = (root, witness, size) => sha256(TAGS.cosign, h32(root, 'root'), pk(witness, 'witness')).readUInt32LE(0) % size;
 export const notaryReportData = (programId, notary) => sha256(TAGS.notary, pk(programId, 'program'), pk(notary, 'notary'));
 

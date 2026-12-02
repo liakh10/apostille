@@ -35,8 +35,8 @@
    "length": 18
   },
   "batch": {
-   "ascii": "APOSTILLE-BATCH-1",
-   "hex": "41504f5354494c4c452d42415443482d31",
+   "ascii": "APOSTILLE-BATCH-2",
+   "hex": "41504f5354494c4c452d42415443482d32",
    "length": 17
   },
   "settle": {
@@ -772,11 +772,16 @@
     "size": 1,
     "root": "44bebdb574da63e53f1a87a99e867af1945aee666cc62830831f38980d1d2b6e",
     "posted_slot": 401235000,
-    "cosigns": 3,
-    "batch_leaf": "02124a8c6ea84c9ea745917fb45881fec46412a838077421ab062ded4788090b",
+    "cosigns": 2,
+    "signers": [
+     "e7051e736f0cb697b1db3edece5504541d1ae7b9b52cb2ddb0c9e50b376aa831",
+     "26737978ceffb22d958ad04e8073271c21e57e15c5756b9db86a88af1cf96109"
+    ],
+    "signers_hash": "b9b2a5e8bd8c1b23aaa45174235a5a52c0150b0c92c39a5cfd98192f2c93277e",
+    "batch_leaf": "f253ba8b2253c4b87d5a569fc444af76d3150c11291945e8fb382d46c59176b3",
     "path": [
-     "7565afa815dca79dcbbf1a21a0501c4652a5993d787d34fe3e3c89904dd8e6b1",
-     "359ecb3fdf44a39fdca5b60141421a25f3a5759707154ba9932e0b214b474006"
+     "dcea9f6aacfe4281c5de1348e6bd4b52240c736b9e4bccf3634c2b9423b88739",
+     "211e5d33a14e847b76a3db3cddf9ea91593018b877dfe9c01020f7f4172a5c01"
     ]
    },
    {
@@ -785,10 +790,12 @@
     "root": "e9320f96a8c5b93c6811eb26cb4eec218f7771712a0720b3ce4f459d9c8413c8",
     "posted_slot": 401235150,
     "cosigns": 0,
-    "batch_leaf": "7565afa815dca79dcbbf1a21a0501c4652a5993d787d34fe3e3c89904dd8e6b1",
+    "signers": [],
+    "signers_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "batch_leaf": "dcea9f6aacfe4281c5de1348e6bd4b52240c736b9e4bccf3634c2b9423b88739",
     "path": [
-     "02124a8c6ea84c9ea745917fb45881fec46412a838077421ab062ded4788090b",
-     "359ecb3fdf44a39fdca5b60141421a25f3a5759707154ba9932e0b214b474006"
+     "f253ba8b2253c4b87d5a569fc444af76d3150c11291945e8fb382d46c59176b3",
+     "211e5d33a14e847b76a3db3cddf9ea91593018b877dfe9c01020f7f4172a5c01"
     ]
    },
    {
@@ -796,11 +803,15 @@
     "size": 3,
     "root": "3081b802845c07d062ee6fb9c3090f5575847a744b8d0bfba9ca0e92af7c8564",
     "posted_slot": 401235300,
-    "cosigns": 7,
-    "batch_leaf": "82892cf063b0c77ad5343be434e4bb109518c65838ec67f6d95d48a24bc848c5",
+    "cosigns": 1,
+    "signers": [
+     "26737978ceffb22d958ad04e8073271c21e57e15c5756b9db86a88af1cf96109"
+    ],
+    "signers_hash": "5797ab8d76fe97a19b818fc2553a52fa8159ecab1a7887eab39c3692adf59d5e",
+    "batch_leaf": "5aab8223b48b2789a4a9bd9d12ff857ee4fe65cd0b5a919aadce1f62cf61b02e",
     "path": [
-     "8ba10af45f319a87bbd3e2b651d296cc2ea67d48024928d8fcb45523c889d5d8",
-     "b8303f4b6b0db71dcd3721f4d34f5a324f8995772befb83a5dc1c99b71e2104c"
+     "d333d60800ddbe6e2cae4072739472262d502c069e81798f7b088c62670e5eda",
+     "f94d1f3a453692d0706e53f8b9af6974dd3500182b262e3b9657a78df3fa59d7"
     ]
    },
    {
@@ -808,15 +819,20 @@
     "size": 4,
     "root": "7760938c4ed843c2814b6211e5fa81d1dd418b8beaaf4741d74da36b20854345",
     "posted_slot": 401235450,
-    "cosigns": 16,
-    "batch_leaf": "8ba10af45f319a87bbd3e2b651d296cc2ea67d48024928d8fcb45523c889d5d8",
+    "cosigns": 2,
+    "signers": [
+     "e7051e736f0cb697b1db3edece5504541d1ae7b9b52cb2ddb0c9e50b376aa831",
+     "26737978ceffb22d958ad04e8073271c21e57e15c5756b9db86a88af1cf96109"
+    ],
+    "signers_hash": "b9b2a5e8bd8c1b23aaa45174235a5a52c0150b0c92c39a5cfd98192f2c93277e",
+    "batch_leaf": "d333d60800ddbe6e2cae4072739472262d502c069e81798f7b088c62670e5eda",
     "path": [
-     "82892cf063b0c77ad5343be434e4bb109518c65838ec67f6d95d48a24bc848c5",
-     "b8303f4b6b0db71dcd3721f4d34f5a324f8995772befb83a5dc1c99b71e2104c"
+     "5aab8223b48b2789a4a9bd9d12ff857ee4fe65cd0b5a919aadce1f62cf61b02e",
+     "f94d1f3a453692d0706e53f8b9af6974dd3500182b262e3b9657a78df3fa59d7"
     ]
    }
   ],
-  "root": "a4e87219dce02d697865011d4acbff7b595e701ab3331f34f81a046121c5aa52"
+  "root": "d20f4b9100500106fc99e13a212b72c19bae5e6a81ef70b66311e3cda390d3ba"
  },
  "cosign_samples": [
   {

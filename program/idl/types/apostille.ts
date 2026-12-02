@@ -4240,6 +4240,15 @@ export type Apostille = {
             "type": "u8"
           },
           {
+            "name": "signersHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
             "name": "path",
             "type": {
               "vec": {
@@ -5294,6 +5303,18 @@ export type Apostille = {
           {
             "name": "witnessed",
             "type": "bool"
+          },
+          {
+            "name": "signersHash",
+            "docs": [
+              "h0 = 32 zero bytes, h(i+1) = sha256(h(i) || witness pubkey) in cosign order (FZ-04; also inside the batch leaf)."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
           },
           {
             "name": "signersKnown",

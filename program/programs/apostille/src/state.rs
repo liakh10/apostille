@@ -28,10 +28,10 @@ pub const RING: usize = 1024;
 #[cfg(feature = "quick")]
 pub const RING: usize = 16;
 #[cfg(not(feature = "quick"))]
-pub const CRING: usize = 256;
+pub const CRING: usize = 64;
 #[cfg(feature = "quick")]
 pub const CRING: usize = 8;
-pub const ENTRY_LEN: usize = 56;
+pub const ENTRY_LEN: usize = 88;
 pub const CENTRY_LEN: usize = 80;
 /// Header after the 8-byte discriminator: notary 32, ring_len u32, cring_len u32, reserved 24.
 pub const LOG_HEADER: usize = 64;
@@ -453,6 +453,8 @@ pub struct VerifyResult {
     pub before_slot: u64,
     pub witnesses: u8,
     pub witnessed: bool,
+    /// h0 = 32 zero bytes, h(i+1) = sha256(h(i) || witness pubkey) in cosign order (FZ-04; also inside the batch leaf).
+    pub signers_hash: [u8; 32],
     /// The cosigners' witness indexes, while the cosign ring still holds the batch (else empty and `signers_known` false).
     pub signers_known: bool,
     pub signers: Vec<u32>,
@@ -480,6 +482,7 @@ pub struct EpochProof {
     pub batch_size: u32,
     pub posted_slot: u64,
     pub cosigns: u8,
+    pub signers_hash: [u8; 32],
     pub path: Vec<[u8; 32]>,
 }
 

@@ -11,7 +11,7 @@ pub const TAG_PROMISE: &[u8] = b"APOSTILLE-PROMISE-1";
 pub const TAG_HEAD: &[u8] = b"APOSTILLE-HEAD-1";
 pub const TAG_NOTARY: &[u8] = b"APOSTILLE-NOTARY-1";
 pub const TAG_COSIGN: &[u8] = b"APOSTILLE-COSIGN-1";
-pub const TAG_BATCH: &[u8] = b"APOSTILLE-BATCH-1";
+pub const TAG_BATCH: &[u8] = b"APOSTILLE-BATCH-2";
 pub const TAG_SETTLE: &[u8] = b"APOSTILLE-SETTLE-1";
 
 pub const RECEIPT_VERSION: u8 = 1;
@@ -265,9 +265,15 @@ pub fn settle_msg(program: &Pubkey, tab: &Pubkey, generation: u64, paid: u64, ex
     m
 }
 
-/// The batch leaf an epoch folds: sha256(0x00 || "APOSTILLE-BATCH-1" || seq u64 || size u32 || root || posted_slot u64 || cosigns u8)
-pub fn batch_leaf(seq: u64, size: u32, root: &[u8; 32], posted_slot: u64, cosigns: u8) -> [u8; 32] {
-    sha256(&[&[0u8], TAG_BATCH, &seq.to_le_bytes(), &size.to_le_bytes(), root, &posted_slot.to_le_bytes(), &[cosigns]])
+/// The batch leaf an epoch folds: sha256(0x00 || "APOSTILLE-BATCH-2" || seq u64 || size u32 || root || posted_slot u64 || cosigns u8
+/// || signers_hash)
+pub fn batch_leaf(seq: u64, size: u32, root: &[u8; 32], posted_slot: u64, cosigns: u8, signers_hash: &[u8; 32]) -> [u8; 32] {
+    sha256(&[&[0u8], TAG_BATCH, &seq.to_le_bytes(), &size.to_le_bytes(), root, &posted_slot.to_le_bytes(), &[cosigns], signers_hash])
+}
+
+/// The cosigner chain: h0 = 32 zero bytes, h(i+1) = sha256(h(i) || witness pubkey).
+pub fn signers_next(h: &[u8; 32], witness: &Pubkey) -> [u8; 32] {
+    sha256(&[h, witness.as_ref()])
 }
 
 /// The leaf a witness must show for a batch: u32_le(sha256("APOSTILLE-COSIGN-1" || root || witness)[0..4]) mod size

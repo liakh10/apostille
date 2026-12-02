@@ -4234,6 +4234,15 @@
             "type": "u8"
           },
           {
+            "name": "signers_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
             "name": "path",
             "type": {
               "vec": {
@@ -5288,6 +5297,18 @@
           {
             "name": "witnessed",
             "type": "bool"
+          },
+          {
+            "name": "signers_hash",
+            "docs": [
+              "h0 = 32 zero bytes, h(i+1) = sha256(h(i) || witness pubkey) in cosign order (FZ-04; also inside the batch leaf)."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
           },
           {
             "name": "signers_known",
