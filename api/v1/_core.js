@@ -92,6 +92,7 @@ export function receiptView(src, batch, index, { withProof = true } = {}) {
     receipt_bytes: Buffer.from(bytes).toString("base64"),
     leaf: hex(batch.leaves[index]),
     promise_sig: batch.promises[index] ? hex(batch.promises[index]) : null,
+    issue_slot: batch.issue?.[index] ?? null,
     batch: {
       notary: batch.notary,
       seq: String(batch.seq),

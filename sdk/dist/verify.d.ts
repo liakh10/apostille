@@ -17,6 +17,8 @@ export interface Bundle {
     receipt_bytes?: string;
     leaf?: string;
     promise_sig: string;
+    /** the notary's slot when the leaf became final; signed in the promise (AP-02) */
+    issue_slot?: string | number;
     batch?: {
         seq: string;
         size: number;
@@ -83,6 +85,12 @@ export interface VerifyResult {
  *  6. if a reveal is given (or passed in opts): the salted request/response commits.
  * The result's `level` says how far it got; `ok` is false if any check that ran failed.
  */
+/**
+ * Accept the gateway's `GET /r/:id` view as well as the API's ReceiptView: `{id, notary, grade, seq, index, leaf, promise_sig,
+ * receipt_hex, receipt, status, head{seq,size,root,first_after_slot,last_after_slot,head_sig}|null, proof}`. The receipt fields are
+ * re-decoded from `receipt_hex`, so nothing in the view's JSON is trusted.
+ */
+export declare function toBundle(view: any, programId?: string): Bundle;
 export declare function verifyBundle(bundle: Bundle, opts?: {
     programId?: string;
     reveal?: Reveal;

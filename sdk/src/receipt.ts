@@ -10,6 +10,8 @@ export const TAG_PROMISE = "APOSTILLE-PROMISE-1";
 export const TAG_HEAD = "APOSTILLE-HEAD-1";
 export const TAG_TAB = "APOSTILLE-TAB-1";
 export const TAG_EPOCH = "APOSTILLE-EPOCH-1";
+export const TAG_COSIGN = "APOSTILLE-COSIGN-1";
+export const TAG_NOTARY = "APOSTILLE-NOTARY-1";
 export const TAG_BATCH = "APOSTILLE-BATCH-1";
 export const EPOCH_BATCHES = 576;
 export const MAX_MODEL_BYTES = 64;
@@ -180,26 +182,58 @@ export function leafOf(receipt: Receipt | Uint8Array): Promise<Uint8Array> {
   return sha256(Uint8Array.of(0), utf8(TAG_LEAF), bytes);
 }
 
-/** The 63-byte message a notary signs when it issues a receipt (the index is fixed at issuance). */
-export function promiseMessage(batchSeq: string | number | bigint, leafIndex: number, leaf: Uint8Array | string): Uint8Array {
-  return concat(utf8(TAG_PROMISE), u64le(BigInt(batchSeq)), u32le(leafIndex), hex32(leaf, "leaf"));
-}
-
-export function verifyPromise(args: { notary: AddressLike; batchSeq: string | number | bigint; leafIndex: number; leaf: Uint8Array | string; signature: Uint8Array | string }): Promise<boolean> {
-  const sig = typeof args.signature === "string" ? decodeSig(args.signature) : args.signature;
-  return ed25519Verify(toAddressBytes(args.notary), promiseMessage(args.batchSeq, args.leafIndex, args.leaf), sig);
-}
-
 type U64 = string | number | bigint;
 
-/** "APOSTILLE-HEAD-1" ‖ program_id ‖ notary ‖ u64 seq ‖ u32 size ‖ root ‖ u64 first_after_slot ‖ u64 last_after_slot (every post_batch arg is signed). */
-export function headMessage(programId: AddressLike, notary: AddressLike, batchSeq: U64, size: number, root: Uint8Array | string, firstAfterSlot: U64, lastAfterSlot: U64): Uint8Array {
-  return concat(utf8(TAG_HEAD), toAddressBytes(programId), toAddressBytes(notary), u64le(BigInt(batchSeq)), u32le(size), hex32(root, "root"), u64le(BigInt(firstAfterSlot)), u64le(BigInt(lastAfterSlot)));
+/**
+ * Byte forms still being settled between program and gateway (BOARD 12-02). One switch each, flipped to whatever
+ * program/test/vectors.json holds; sdk/test/vectors.test.mjs fails the moment the SDK and the vectors disagree.
+ *   promise "short" (63 B):  "APOSTILLE-PROMISE-1" ‖ u64 seq ‖ u32 index ‖ leaf
+ *   promise "bound" (135 B): "APOSTILLE-PROMISE-1" ‖ program_id ‖ notary ‖ u64 seq ‖ u32 index ‖ leaf ‖ u64 issue_slot (audit AP-01/AP-02)
+ */
+export const FORMS = { promise: "bound" as "short" | "bound", headWithAfter: true };
+
+/** The promise message a notary signs when it issues a receipt (the index is fixed at issuance). */
+export function promiseMessage(programId: AddressLike, notary: AddressLike, batchSeq: U64, leafIndex: number, leaf: Uint8Array | string, issueSlot: U64): Uint8Array {
+  if (FORMS.promise === "short") return concat(utf8(TAG_PROMISE), u64le(BigInt(batchSeq)), u32le(leafIndex), hex32(leaf, "leaf"));
+  return concat(utf8(TAG_PROMISE), toAddressBytes(programId), toAddressBytes(notary), u64le(BigInt(batchSeq)), u32le(leafIndex), hex32(leaf, "leaf"), u64le(BigInt(issueSlot)));
 }
 
-export function verifyHead(args: { programId: AddressLike; notary: AddressLike; batchSeq: U64; size: number; root: Uint8Array | string; firstAfterSlot: U64; lastAfterSlot: U64; signature: Uint8Array | string }): Promise<boolean> {
+export function verifyPromise(args: { programId: AddressLike; notary: AddressLike; batchSeq: U64; leafIndex: number; leaf: Uint8Array | string; issueSlot: U64; signature: Uint8Array | string }): Promise<boolean> {
+  const sig = typeof args.signature === "string" ? decodeSig(args.signature) : args.signature;
+  return ed25519Verify(toAddressBytes(args.notary), promiseMessage(args.programId, args.notary, args.batchSeq, args.leafIndex, args.leaf, args.issueSlot), sig);
+}
+
+/**
+ * The signed head. FORMS.headWithAfter selects the form while program and gateway settle it (BOARD 12-02):
+ *   plain (124 B): "APOSTILLE-HEAD-1" ‖ program_id ‖ notary ‖ u64 seq ‖ u32 size ‖ root
+ *   with after slots (140 B): … ‖ u64 first_after_slot ‖ u64 last_after_slot
+ */
+export function headMessage(programId: AddressLike, notary: AddressLike, batchSeq: U64, size: number, root: Uint8Array | string, firstAfterSlot?: U64, lastAfterSlot?: U64): Uint8Array {
+  const base = concat(utf8(TAG_HEAD), toAddressBytes(programId), toAddressBytes(notary), u64le(BigInt(batchSeq)), u32le(size), hex32(root, "root"));
+  if (!FORMS.headWithAfter) return base;
+  if (firstAfterSlot === undefined || lastAfterSlot === undefined) throw new Error("head: first/last after slots are part of the signed head");
+  return concat(base, u64le(BigInt(firstAfterSlot)), u64le(BigInt(lastAfterSlot)));
+}
+
+export function verifyHead(args: { programId: AddressLike; notary: AddressLike; batchSeq: U64; size: number; root: Uint8Array | string; firstAfterSlot?: U64; lastAfterSlot?: U64; signature: Uint8Array | string }): Promise<boolean> {
   const sig = typeof args.signature === "string" ? decodeSig(args.signature) : args.signature;
   return ed25519Verify(toAddressBytes(args.notary), headMessage(args.programId, args.notary, args.batchSeq, args.size, args.root, args.firstAfterSlot, args.lastAfterSlot), sig);
+}
+
+/** Cosign sample (CONTRACT §7): u32_le(sha256("APOSTILLE-COSIGN-1" ‖ root ‖ witness)[0..4]) mod size. */
+export async function sampleIndex(root: Uint8Array | string, witness: AddressLike, size: number): Promise<number> {
+  const h = await sha256(utf8(TAG_COSIGN), hex32(root, "root"), toAddressBytes(witness));
+  return new DataView(h.buffer, h.byteOffset, 4).getUint32(0, true) % size;
+}
+
+/** report_data[0..32] of a notary's TDX quote / SNP report: sha256("APOSTILLE-NOTARY-1" ‖ program_id ‖ notary). */
+export function notaryReportData(programId: AddressLike, notary: AddressLike): Promise<Uint8Array> {
+  return sha256(utf8(TAG_NOTARY), toAddressBytes(programId), toAddressBytes(notary));
+}
+
+/** sha256 of a model string (what verify returns as model_hash). */
+export function modelHash(model: string): Promise<Uint8Array> {
+  return sha256(utf8(model));
 }
 
 /** CONTRACT §6 (verifier draft): epoch leaf = sha256(0x00 ‖ "APOSTILLE-EPOCH-1" ‖ u64 seq ‖ u32 size ‖ root); epoch n holds seq [n·576, n·576+576). */

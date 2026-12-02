@@ -3,7 +3,7 @@
 //  - the indexer state (verifier part, event-sourced, CONTRACT §6-§7): which batches landed on chain, cosigns, counters, tabs,
 //    notaries, witnesses, programs that called `verify`, faults.
 // `memorySource` holds both in memory (tests, lab); `filesSource` reads the local layout:
-//    <logDir>/<notary_b58>/<seq>/{leaves.bin, receipts.bin, promises.bin, head.json, ids.txt?, published.jsonl?}
+//    <logDir>/<notary_b58>/<seq>/{leaves.bin, receipts.bin, promises.bin, issue.bin, head.json, ids.bin|ids.jsonl, published.jsonl?}
 //    <indexerFile> = JSON (shape: INDEXER_SHAPE below)
 import fs from "node:fs";
 import path from "node:path";
@@ -53,7 +53,7 @@ export function treePath(levels, index) {
 }
 
 /** One batch as the gateway wrote it. Receipts carry a u16 length prefix each. */
-export function parseBatchFiles({ leavesBin, receiptsBin, promisesBin, head, ids, published }) {
+export function parseBatchFiles({ leavesBin, receiptsBin, promisesBin, issueBin, head, ids, published }) {
   const n = leavesBin.length / 32;
   if (!Number.isInteger(n)) throw new Error("leaves.bin is not a multiple of 32 bytes");
   const leaves = Array.from({ length: n }, (_, i) => leavesBin.subarray(i * 32, i * 32 + 32));
@@ -65,7 +65,8 @@ export function parseBatchFiles({ leavesBin, receiptsBin, promisesBin, head, ids
     o += 2 + len;
   }
   const promises = Array.from({ length: promisesBin.length / 64 }, (_, i) => promisesBin.subarray(i * 64, i * 64 + 64));
-  return { head, leaves, receipts, promises, ids: ids ?? [], published: published ?? {} };
+  const issue = issueBin ? Array.from({ length: Math.floor(issueBin.length / 8) }, (_, i) => issueBin.readBigUInt64LE(i * 8).toString()) : [];
+  return { head, leaves, receipts, promises, issue, ids: ids ?? [], published: published ?? {} };
 }
 
 /**
@@ -196,6 +197,7 @@ export function filesSource({ logDir, indexerFile, feedsFile }) {
           leavesBin: fs.readFileSync(path.join(bd, "leaves.bin")),
           receiptsBin: fs.readFileSync(path.join(bd, "receipts.bin")),
           promisesBin: fs.readFileSync(path.join(bd, "promises.bin")),
+          issueBin: fs.existsSync(path.join(bd, "issue.bin")) ? fs.readFileSync(path.join(bd, "issue.bin")) : null,
           head,
           ids,
           published,

@@ -1,4 +1,4 @@
-import { verifyBundle } from "./verify.js";
+import { toBundle, verifyBundle } from "./verify.js";
 export class ApiError extends Error {
     status;
     body;
@@ -39,8 +39,25 @@ export class ApostilleClient {
             throw new ApiError(res.status, body?.error?.message ?? body?.error ?? `HTTP ${res.status}`, body);
         return body;
     }
-    receipt(id) {
-        return this.get(`/receipts/${encodeURIComponent(id)}`);
+    async receipt(id) {
+        try {
+            return await this.get(`/receipts/${encodeURIComponent(id)}`);
+        }
+        catch (e) {
+            if (!(e instanceof ApiError && e.status === 404) || !this.opts.gateway)
+                throw e;
+            return this.fromGateway(id);
+        }
+    }
+    /** The gateway's own view of a receipt (available from the first byte of the response), as a bundle. */
+    async fromGateway(id) {
+        if (!this.opts.gateway)
+            throw new Error("no gateway configured");
+        const res = await this.f(`${this.opts.gateway.replace(/\/+$/, "")}/r/${encodeURIComponent(id)}`, { headers: { accept: "application/json" } });
+        const body = await res.json().catch(() => null);
+        if (!res.ok)
+            throw new ApiError(res.status, body?.error?.message ?? body?.error ?? `HTTP ${res.status}`, body);
+        return toBundle(body, this.opts.programId);
     }
     receipts(query = {}) {
         return this.get(`/receipts`, query);

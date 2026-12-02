@@ -2,7 +2,7 @@
  * Offline verification of a receipt bundle (CONTRACT §10). No network: every check here runs on the bytes in hand.
  * Chain checks (the batch root is the one on chain, the notary is active, witness count) live in chain.ts.
  */
-import { fromBase64, toHex, equalBytes, fromHex } from "./bytes.js";
+import { fromBase64, toBase64, toHex, equalBytes, fromHex } from "./bytes.js";
 import { requestCommit, responseCommit } from "./canonical.js";
 import { verifyInclusion } from "./merkle.js";
 import { decodeFlags, batchLeaf, decodeReceipt, describe, encodeReceipt, epochLeaf, EPOCH_BATCHES, leafOf, verifyHead, verifyPromise } from "./receipt.js";
@@ -20,8 +20,44 @@ function fail(checks, leaf = "") {
  *  6. if a reveal is given (or passed in opts): the salted request/response commits.
  * The result's `level` says how far it got; `ok` is false if any check that ran failed.
  */
+/**
+ * Accept the gateway's `GET /r/:id` view as well as the API's ReceiptView: `{id, notary, grade, seq, index, leaf, promise_sig,
+ * receipt_hex, receipt, status, head{seq,size,root,first_after_slot,last_after_slot,head_sig}|null, proof}`. The receipt fields are
+ * re-decoded from `receipt_hex`, so nothing in the view's JSON is trusted.
+ */
+export function toBundle(view, programId) {
+    if (!view || typeof view !== "object")
+        throw new Error("not a receipt view");
+    if (view.format === BUNDLE_FORMAT || (view.receipt && !view.receipt_hex))
+        return view;
+    if (typeof view.receipt_hex !== "string")
+        throw new Error("not a receipt view: no receipt or receipt_hex");
+    const bytes = fromHex(view.receipt_hex);
+    const receipt = decodeReceipt(bytes);
+    const h = view.head;
+    return {
+        format: BUNDLE_FORMAT,
+        id: view.id,
+        program_id: programId ?? view.program_id,
+        status: view.status === "closed" ? "promised" : view.status,
+        receipt,
+        receipt_bytes: toBase64(bytes),
+        leaf: view.leaf,
+        promise_sig: view.promise_sig,
+        issue_slot: view.issue_slot !== undefined ? String(view.issue_slot) : undefined,
+        batch: h ? { seq: String(h.seq), size: h.size, root: h.root, first_after_slot: h.first_after_slot !== undefined ? String(h.first_after_slot) : undefined, last_after_slot: h.last_after_slot !== undefined ? String(h.last_after_slot) : undefined, head_sig: h.head_sig } : null,
+        proof: view.proof ?? null,
+        published: view.published ?? null,
+    };
+}
 export async function verifyBundle(bundle, opts = {}) {
     const checks = [];
+    try {
+        bundle = toBundle(bundle, opts.programId);
+    }
+    catch (e) {
+        return fail([{ name: "format", ok: false, detail: e.message }]);
+    }
     if (bundle.format && bundle.format !== BUNDLE_FORMAT)
         return fail([{ name: "format", ok: false, detail: `unknown format ${bundle.format}` }]);
     let bytes;
@@ -44,15 +80,23 @@ export async function verifyBundle(bundle, opts = {}) {
     const leafHex = toHex(leaf);
     if (bundle.leaf)
         checks.push({ name: "leaf hash", ok: bundle.leaf.toLowerCase() === leafHex, detail: leafHex });
+    const programId = opts.programId ?? bundle.program_id;
+    if (!programId)
+        return fail([...checks, { name: "program id", ok: false, detail: "pass programId: promises and heads are bound to one deployment (AP-01)" }], leafHex);
+    if (opts.programId && bundle.program_id && opts.programId !== bundle.program_id)
+        checks.push({ name: "bundle is for the expected program", ok: false, detail: `${bundle.program_id} ≠ ${opts.programId}` });
+    if (bundle.issue_slot === undefined || bundle.issue_slot === null)
+        return fail([...checks, { name: "promise signature", ok: false, detail: "no issue_slot in the bundle" }], leafHex);
     let promiseOk = false;
     try {
-        promiseOk = await verifyPromise({ notary: r.notary, batchSeq: r.batch_seq, leafIndex: r.leaf_index, leaf, signature: bundle.promise_sig });
+        promiseOk = await verifyPromise({ programId, notary: r.notary, batchSeq: r.batch_seq, leafIndex: r.leaf_index, leaf, issueSlot: bundle.issue_slot, signature: bundle.promise_sig });
     }
     catch (e) {
         checks.push({ name: "promise signature", ok: false, detail: e.message });
     }
     if (!checks.some((c) => c.name === "promise signature"))
-        checks.push({ name: "promise signature", ok: promiseOk, detail: `notary ${r.notary}` });
+        checks.push({ name: "promise signature", ok: promiseOk, detail: `notary ${r.notary}, program ${programId}` });
+    checks.push({ name: "issued after the call started", ok: BigInt(bundle.issue_slot) >= BigInt(r.after_slot), detail: `after ${r.after_slot}, issued ${bundle.issue_slot}` });
     let level = "promised";
     const b = bundle.batch;
     if (b && bundle.proof) {
@@ -63,8 +107,7 @@ export async function verifyBundle(bundle, opts = {}) {
         checks.push({ name: "inclusion in batch root", ok: incl, detail: b.root });
         if (opts.expectRoot)
             checks.push({ name: "batch root equals the expected root", ok: opts.expectRoot.toLowerCase() === b.root.toLowerCase() });
-        const programId = opts.programId ?? bundle.program_id;
-        if (b.head_sig && programId && b.first_after_slot !== undefined && b.last_after_slot !== undefined) {
+        if (b.head_sig) {
             let headOk = false;
             try {
                 headOk = await verifyHead({ programId, notary: r.notary, batchSeq: b.seq, size: b.size, root: b.root, firstAfterSlot: b.first_after_slot, lastAfterSlot: b.last_after_slot, signature: b.head_sig });
@@ -73,8 +116,6 @@ export async function verifyBundle(bundle, opts = {}) {
                 headOk = false;
             }
             checks.push({ name: "notary's signed head", ok: headOk });
-            const after = BigInt(r.after_slot);
-            checks.push({ name: "receipt slot inside the batch window", ok: after >= BigInt(b.first_after_slot) && after <= BigInt(b.last_after_slot), detail: `${b.first_after_slot}..${b.last_after_slot}` });
         }
         // audit AP-19: "included" needs an authenticated root: the notary's signed head, or a root the caller pinned (chain, own copy)
         const headChecked = checks.find((c) => c.name === "notary's signed head");

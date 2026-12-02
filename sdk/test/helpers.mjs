@@ -45,9 +45,10 @@ export async function makeBatch(kp, seq, n, programId = PROGRAM_ID, over = () =>
   }
   const root = await sdk.merkleRoot(leaves);
   const headSig = await sdk.ed25519Sign(kp.seed, sdk.headMessage(programId, kp.address, seq, n, root, 1000, 1000));
+  const issue = 1005;
   const bundles = [];
   for (let i = 0; i < n; i++) {
-    const sig = await sdk.ed25519Sign(kp.seed, sdk.promiseMessage(seq, i, leaves[i]));
+    const sig = await sdk.ed25519Sign(kp.seed, sdk.promiseMessage(programId, kp.address, seq, i, leaves[i], issue));
     const path = await sdk.inclusionPath(i, leaves);
     bundles.push({
       format: sdk.BUNDLE_FORMAT,
@@ -57,6 +58,7 @@ export async function makeBatch(kp, seq, n, programId = PROGRAM_ID, over = () =>
       receipt_bytes: sdk.toBase64(sdk.encodeReceipt(receipts[i])),
       leaf: sdk.toHex(leaves[i]),
       promise_sig: sdk.toHex(sig),
+      issue_slot: String(issue),
       batch: { seq: String(seq), size: n, root: sdk.toHex(root), first_after_slot: "1000", last_after_slot: "1000", head_sig: sdk.toHex(headSig), slot: 1150, cosigns: [], quorum: 3 },
       proof: { index: i, size: n, path: path.map(sdk.toHex) },
     });

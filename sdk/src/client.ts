@@ -1,6 +1,6 @@
 /** A small client for the public API v1 (CONTRACT §9) and the gateway's receipt route. fetch only. */
 import type { Bundle, Reveal, VerifyResult } from "./verify.js";
-import { verifyBundle } from "./verify.js";
+import { toBundle, verifyBundle } from "./verify.js";
 
 export interface ClientOptions {
   /** API base including /v1, e.g. http://127.0.0.1:5892/v1 */
@@ -8,6 +8,8 @@ export interface ClientOptions {
   fetch?: typeof fetch;
   /** program id used to check signed heads when a bundle does not carry it */
   programId?: string;
+  /** gateway origin: fresh receipts (not yet in the API's log copy) are read from its GET /r/:id */
+  gateway?: string;
 }
 
 export class ApiError extends Error {
@@ -45,8 +47,22 @@ export class ApostilleClient {
     return body as T;
   }
 
-  receipt(id: string): Promise<Bundle> {
-    return this.get(`/receipts/${encodeURIComponent(id)}`);
+  async receipt(id: string): Promise<Bundle> {
+    try {
+      return await this.get(`/receipts/${encodeURIComponent(id)}`);
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 404) || !this.opts.gateway) throw e;
+      return this.fromGateway(id);
+    }
+  }
+
+  /** The gateway's own view of a receipt (available from the first byte of the response), as a bundle. */
+  async fromGateway(id: string): Promise<Bundle> {
+    if (!this.opts.gateway) throw new Error("no gateway configured");
+    const res = await this.f(`${this.opts.gateway.replace(/\/+$/, "")}/r/${encodeURIComponent(id)}`, { headers: { accept: "application/json" } });
+    const body: any = await res.json().catch(() => null);
+    if (!res.ok) throw new ApiError(res.status, body?.error?.message ?? body?.error ?? `HTTP ${res.status}`, body);
+    return toBundle(body, this.opts.programId);
   }
   receipts(query: { limit?: number; before?: string; provider?: string; model?: string; tab?: string } = {}) {
     return this.get(`/receipts`, query);

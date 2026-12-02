@@ -66,7 +66,7 @@ export async function makeWorld({ batches = [5, 3], onchain = [true, false], cos
       const leaf = await sdk.leafOf(bytes);
       receipts.push(bytes);
       leaves.push(leaf);
-      promises.push(await sdk.ed25519Sign(notary.seed, sdk.promiseMessage(s, i, leaf)));
+      promises.push(await sdk.ed25519Sign(notary.seed, sdk.promiseMessage(PROGRAM_ID, notary.address, s, i, leaf, firstAfter + i + 1)));
       const id = sdk.encodeBase58(new Uint8Array(16).fill(s * 16 + i + 1));
       bid.push(id);
       ids.push(id);
@@ -80,6 +80,7 @@ export async function makeWorld({ batches = [5, 3], onchain = [true, false], cos
     fs.writeFileSync(path.join(bd, "leaves.bin"), Buffer.concat(leaves.map((l) => Buffer.from(l))));
     fs.writeFileSync(path.join(bd, "receipts.bin"), Buffer.concat(receipts.flatMap((b) => { const l = Buffer.alloc(2); l.writeUInt16LE(b.length); return [l, Buffer.from(b)]; })));
     fs.writeFileSync(path.join(bd, "promises.bin"), Buffer.concat(promises.map((p) => Buffer.from(p))));
+    fs.writeFileSync(path.join(bd, "issue.bin"), Buffer.concat(Array.from({ length: n }, (_, i) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(firstAfter + i + 1)); return b; })));
     fs.writeFileSync(path.join(bd, "ids.bin"), Buffer.concat(bid.map((x) => Buffer.from(sdk.decodeBase58(x)))));
     if (published.length) fs.writeFileSync(path.join(bd, "published.jsonl"), published.join("\n") + "\n");
     fs.writeFileSync(path.join(bd, "head.json"), JSON.stringify({ v: 1, notary: notary.address, seq: String(s), size: n, root: sdk.toHex(root), first_after_slot: String(firstAfter), last_after_slot: String(lastAfter), head_sig: sdk.toHex(headSig) }));

@@ -6,6 +6,8 @@ export interface ClientOptions {
     fetch?: typeof fetch;
     /** program id used to check signed heads when a bundle does not carry it */
     programId?: string;
+    /** gateway origin: fresh receipts (not yet in the API's log copy) are read from its GET /r/:id */
+    gateway?: string;
 }
 export declare class ApiError extends Error {
     status: number;
@@ -20,6 +22,8 @@ export declare class ApostilleClient {
     get<T = any>(path: string, query?: Record<string, string | number | undefined>): Promise<T>;
     post<T = any>(path: string, payload: unknown): Promise<T>;
     receipt(id: string): Promise<Bundle>;
+    /** The gateway's own view of a receipt (available from the first byte of the response), as a bundle. */
+    fromGateway(id: string): Promise<Bundle>;
     receipts(query?: {
         limit?: number;
         before?: string;

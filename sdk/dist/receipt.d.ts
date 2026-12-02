@@ -9,6 +9,8 @@ export declare const TAG_PROMISE = "APOSTILLE-PROMISE-1";
 export declare const TAG_HEAD = "APOSTILLE-HEAD-1";
 export declare const TAG_TAB = "APOSTILLE-TAB-1";
 export declare const TAG_EPOCH = "APOSTILLE-EPOCH-1";
+export declare const TAG_COSIGN = "APOSTILLE-COSIGN-1";
+export declare const TAG_NOTARY = "APOSTILLE-NOTARY-1";
 export declare const TAG_BATCH = "APOSTILLE-BATCH-1";
 export declare const EPOCH_BATCHES = 576;
 export declare const MAX_MODEL_BYTES = 64;
@@ -59,28 +61,50 @@ export declare function encodeReceipt(r: Receipt): Uint8Array;
 export declare function decodeReceipt(b: Uint8Array): Receipt;
 /** leaf = sha256(0x00 ‖ "APOSTILLE-1" ‖ borsh(Receipt)); this is also the RFC 9162 leaf hash in the batch tree. */
 export declare function leafOf(receipt: Receipt | Uint8Array): Promise<Uint8Array>;
-/** The 63-byte message a notary signs when it issues a receipt (the index is fixed at issuance). */
-export declare function promiseMessage(batchSeq: string | number | bigint, leafIndex: number, leaf: Uint8Array | string): Uint8Array;
+type U64 = string | number | bigint;
+/**
+ * Byte forms still being settled between program and gateway (BOARD 12-02). One switch each, flipped to whatever
+ * program/test/vectors.json holds; sdk/test/vectors.test.mjs fails the moment the SDK and the vectors disagree.
+ *   promise "short" (63 B):  "APOSTILLE-PROMISE-1" ‖ u64 seq ‖ u32 index ‖ leaf
+ *   promise "bound" (135 B): "APOSTILLE-PROMISE-1" ‖ program_id ‖ notary ‖ u64 seq ‖ u32 index ‖ leaf ‖ u64 issue_slot (audit AP-01/AP-02)
+ */
+export declare const FORMS: {
+    promise: "short" | "bound";
+    headWithAfter: boolean;
+};
+/** The promise message a notary signs when it issues a receipt (the index is fixed at issuance). */
+export declare function promiseMessage(programId: AddressLike, notary: AddressLike, batchSeq: U64, leafIndex: number, leaf: Uint8Array | string, issueSlot: U64): Uint8Array;
 export declare function verifyPromise(args: {
+    programId: AddressLike;
     notary: AddressLike;
-    batchSeq: string | number | bigint;
+    batchSeq: U64;
     leafIndex: number;
     leaf: Uint8Array | string;
+    issueSlot: U64;
     signature: Uint8Array | string;
 }): Promise<boolean>;
-type U64 = string | number | bigint;
-/** "APOSTILLE-HEAD-1" ‖ program_id ‖ notary ‖ u64 seq ‖ u32 size ‖ root ‖ u64 first_after_slot ‖ u64 last_after_slot (every post_batch arg is signed). */
-export declare function headMessage(programId: AddressLike, notary: AddressLike, batchSeq: U64, size: number, root: Uint8Array | string, firstAfterSlot: U64, lastAfterSlot: U64): Uint8Array;
+/**
+ * The signed head. FORMS.headWithAfter selects the form while program and gateway settle it (BOARD 12-02):
+ *   plain (124 B): "APOSTILLE-HEAD-1" ‖ program_id ‖ notary ‖ u64 seq ‖ u32 size ‖ root
+ *   with after slots (140 B): … ‖ u64 first_after_slot ‖ u64 last_after_slot
+ */
+export declare function headMessage(programId: AddressLike, notary: AddressLike, batchSeq: U64, size: number, root: Uint8Array | string, firstAfterSlot?: U64, lastAfterSlot?: U64): Uint8Array;
 export declare function verifyHead(args: {
     programId: AddressLike;
     notary: AddressLike;
     batchSeq: U64;
     size: number;
     root: Uint8Array | string;
-    firstAfterSlot: U64;
-    lastAfterSlot: U64;
+    firstAfterSlot?: U64;
+    lastAfterSlot?: U64;
     signature: Uint8Array | string;
 }): Promise<boolean>;
+/** Cosign sample (CONTRACT §7): u32_le(sha256("APOSTILLE-COSIGN-1" ‖ root ‖ witness)[0..4]) mod size. */
+export declare function sampleIndex(root: Uint8Array | string, witness: AddressLike, size: number): Promise<number>;
+/** report_data[0..32] of a notary's TDX quote / SNP report: sha256("APOSTILLE-NOTARY-1" ‖ program_id ‖ notary). */
+export declare function notaryReportData(programId: AddressLike, notary: AddressLike): Promise<Uint8Array>;
+/** sha256 of a model string (what verify returns as model_hash). */
+export declare function modelHash(model: string): Promise<Uint8Array>;
 /** CONTRACT §6 (verifier draft): epoch leaf = sha256(0x00 ‖ "APOSTILLE-EPOCH-1" ‖ u64 seq ‖ u32 size ‖ root); epoch n holds seq [n·576, n·576+576). */
 export declare function epochLeaf(batchSeq: U64, size: number, root: Uint8Array | string): Promise<Uint8Array>;
 /**

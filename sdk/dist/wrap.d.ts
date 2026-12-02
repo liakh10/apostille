@@ -41,3 +41,19 @@ export declare function readApostilleHeaders(h: {
     salt: string | null;
     promise: string | null;
 };
+export interface SealedCall {
+    id: string;
+    salt: string | null;
+    url: string;
+    status: number;
+    receipt: string | null;
+}
+/**
+ * A fetch that records the Apostille headers of every response: pass `recorder.fetch` to any SDK that accepts a custom fetch
+ * (Anthropic, OpenAI, Vercel AI SDK, LangChain) and read `recorder.calls` afterwards. Bodies and keys are never touched.
+ */
+export declare function receiptRecorder(base?: typeof fetch): {
+    fetch: typeof fetch;
+    calls: SealedCall[];
+    last(): SealedCall | undefined;
+};

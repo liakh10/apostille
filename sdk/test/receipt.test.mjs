@@ -61,8 +61,10 @@ test("a whole batch verifies offline; every tamper is caught", async () => {
   assert.equal((await bad((c) => (c.proof.path[0] = "00".repeat(32)))).ok, false, "bad path");
   assert.equal((await bad((c) => (c.batch.root = "00".repeat(32)))).ok, false, "bad root");
   assert.equal((await bad((c) => (c.batch.head_sig = "00".repeat(64)))).ok, false, "bad head");
-  assert.equal((await bad((c) => (c.batch.last_after_slot = "1001"))).ok, false, "head window changed");
-  assert.equal((await bad((c) => (c.receipt.after_slot = "999"))).ok, false, "receipt outside the window");
+  assert.equal((await bad((c) => (c.issue_slot = "1006"))).ok, false, "issue slot is signed");
+  assert.equal((await bad((c) => (c.receipt.after_slot = "2000"))).ok, false, "issued before the call started");
+  assert.equal((await bad((c) => delete c.program_id)).ok, false, "a program id is required");
+  assert.equal((await sdk.verifyBundle(b, { programId: sdk.encodeBase58(new Uint8Array(32).fill(1)) })).ok, false, "another deployment");
   assert.equal((await bad((c) => (c.leaf = "00".repeat(32)))).ok, false, "bad leaf claim");
   assert.equal((await bad((c) => (c.format = "other"))).ok, false, "format");
   assert.equal((await bad((c) => (c.receipt.version = 2))).ok, false, "version");
@@ -71,7 +73,7 @@ test("a whole batch verifies offline; every tamper is caught", async () => {
   const forged = await bad(async () => {});
   assert.equal(forged.ok, true);
   const leaf = sdk.fromHex(b.leaf);
-  const sig = await sdk.ed25519Sign(other.seed, sdk.promiseMessage(42, 2, leaf));
+  const sig = await sdk.ed25519Sign(other.seed, sdk.promiseMessage(PROGRAM_ID, kp.address, 42, 2, leaf, 1005));
   assert.equal((await bad((c) => (c.promise_sig = sdk.toHex(sig)))).ok, false, "foreign promise");
   // a promise alone (no batch yet) is level "promised"
   const p = structuredClone(b);
@@ -179,4 +181,27 @@ test("epoch proof with the program's batch leaf (posted slot + frozen cosigns)",
   assert.equal((await sdk.verifyBundle(target)).level, "epoch");
   target.epoch.cosigns = 4;
   assert.equal((await sdk.verifyBundle(target)).ok, false, "cosign count is bound");
+});
+
+test("the gateway's /r/:id view verifies as it is", async () => {
+  const kp = await keypair(15);
+  const { bundles } = await makeBatch(kp, 4, 3);
+  const b = bundles[1];
+  const bytes = sdk.encodeReceipt(b.receipt);
+  const view = {
+    id: "abc", notary: kp.address, grade: "B", seq: "4", index: 1, leaf: b.leaf, promise_sig: b.promise_sig, receipt_hex: sdk.toHex(bytes),
+    receipt: { junk: true }, status: "closed",
+    head: { v: 1, notary: kp.address, seq: "4", size: 3, root: b.batch.root, first_after_slot: "1000", last_after_slot: "1000", head_sig: b.batch.head_sig },
+    proof: b.proof,
+    issue_slot: "1005",
+    program_id: PROGRAM_ID,
+  };
+  const v = await sdk.verifyBundle(view, { programId: PROGRAM_ID });
+  assert.equal(v.ok, true, JSON.stringify(v.checks));
+  assert.equal(v.level, "included");
+  const open = { ...view, head: null, proof: null, status: "promised" };
+  assert.equal((await sdk.verifyBundle(open)).level, "promised", "program_id from the view");
+  const bad = { ...view, receipt_hex: view.receipt_hex.slice(0, -2) + "01" };
+  assert.equal((await sdk.verifyBundle(bad, { programId: PROGRAM_ID })).ok, false);
+  assert.equal((await sdk.verifyBundle({ nothing: 1 })).ok, false);
 });

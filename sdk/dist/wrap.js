@@ -70,3 +70,18 @@ export function readApostilleHeaders(h) {
     };
     return { id: get("apostille-id"), receiptUrl: get("apostille-receipt"), salt: get("apostille-salt"), promise: get("apostille-promise") };
 }
+/**
+ * A fetch that records the Apostille headers of every response: pass `recorder.fetch` to any SDK that accepts a custom fetch
+ * (Anthropic, OpenAI, Vercel AI SDK, LangChain) and read `recorder.calls` afterwards. Bodies and keys are never touched.
+ */
+export function receiptRecorder(base = fetch) {
+    const calls = [];
+    const f = (async (input, init) => {
+        const res = await base(input, init);
+        const h = readApostilleHeaders(res.headers);
+        if (h.id)
+            calls.push({ id: h.id, salt: h.salt, url: typeof input === "string" ? input : input?.url ?? String(input), status: res.status, receipt: h.receiptUrl });
+        return res;
+    });
+    return { fetch: f, calls, last: () => calls[calls.length - 1] };
+}
