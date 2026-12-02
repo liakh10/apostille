@@ -1,0 +1,10 @@
+{
+ "note": "TEST PKI, not Intel: verify with root.der",
+ "program_id": "C9xYekpdFkqZ5mZq2NMiNcDiK9poV9nVLaJSj99drP6f",
+ "notary": "9yQN5iYQLQFxcKwXQRGxr5WaxJLzpEnyfQES7iMJcXWT",
+ "now_secs": 1796169600,
+ "measurement": "ab46a5fe262a540190c615a96aa8988384323a1e8ec0f6e6bf4549aa240aec05",
+ "compose_hash": "422ca3be29870f2581c7c24c3b8470a2c2078c681347a65aba7a498e73ff2167",
+ "mrtd": "d6b1b80d808b4ff5937e7980fc436243c3106e83148be65804ff7bffcf7147bea586452e5d18090d16bc4bdacaef34cb",
+ "tcb_status": "UpToDate"
+}

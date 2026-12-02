@@ -1,0 +1,25 @@
+{
+  "name": "@apostille/witness",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Apostille witness: fetches every batch, recomputes it, checks the notary's TDX/SNP attestation, cosigns on chain with a sample proof, vouches for notaries.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "apostille-witness": "./bin/witness.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "fixtures": "node scripts/make-fixtures.mjs"
+  },
+  "dependencies": {
+    "@phala/dcap-qvl": "0.6.6"
+  },
+  "devDependencies": {
+    "@peculiar/x509": "1.14.3",
+    "reflect-metadata": "0.2.2"
+  }
+}

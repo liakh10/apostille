@@ -1,0 +1,13 @@
+{
+ "note": "TEST PKI, not AMD: pin ark.der",
+ "program_id": "C9xYekpdFkqZ5mZq2NMiNcDiK9poV9nVLaJSj99drP6f",
+ "notary": "9yQN5iYQLQFxcKwXQRGxr5WaxJLzpEnyfQES7iMJcXWT",
+ "ark_sha256": "c4ecaf8400f0adf263e0d8460c092e5bdbc769f20d3cb251fbc21e3da26af1eb",
+ "measurement": "8067d4c8fd363436aceed0ecc35137329892d3a87b4d66552c03c5add3506a96",
+ "reported_tcb": {
+  "bootloader": 4,
+  "tee": 0,
+  "snp": 22,
+  "microcode": 213
+ }
+}

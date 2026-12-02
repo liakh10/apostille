@@ -1,0 +1,109 @@
+/* CONTRACT §3 bytes as the log side reads them: the APOSTILLE-1 receipt (borsh), its leaf, the promise, the signed head,
+   plus §5–§7 derived values (cosign sample, epoch leaf, measurement digest, report_data). The program owns the final
+   order; `test/vectors.test.mjs` re-checks every function here against `program/test/vectors.json` when it exists. */
+import { concat, sha256, u8, u16le, u32le, u64le, enc, dec, equal, edVerify32, b58, fromB58 } from './bytes.mjs';
+
+export const TAG = {
+  LEAF: 'APOSTILLE-1', PROMISE: 'APOSTILLE-PROMISE-1', HEAD: 'APOSTILLE-HEAD-1', NOTARY: 'APOSTILLE-NOTARY-1',
+  COSIGN: 'APOSTILLE-COSIGN-1', EPOCH: 'APOSTILLE-EPOCH-1', MEASURE: 'APOSTILLE-MEASURE-1',
+};
+export const FLAG = { STREAMED: 1, SALTED: 2, PUBLISHED: 4, GRADE_SHIFT: 3, GRADE_MASK: 0b11000, UPSTREAM_ERROR: 32, EXEMPT: 64, X402: 128 };
+export const gradeOf = flags => (flags & FLAG.GRADE_MASK) >> FLAG.GRADE_SHIFT; // 0 B, 1 A, 2 A+
+export const GRADE_NAME = ['B', 'A', 'A+'];
+
+const FIELDS = [
+  ['version', 'u8'], ['notary', 'pk'], ['batch_seq', 'u64'], ['leaf_index', 'u32'], ['provider_id', 'u16'], ['endpoint_id', 'u16'],
+  ['model_requested', 'str64'], ['model_reported', 'str64'], ['request_commit', 'b32'], ['response_commit', 'b32'],
+  ['usage_in', 'u32'], ['usage_out', 'u32'], ['provider_request_id_hash', 'b32'], ['tls_spki_hash', 'b32'],
+  ['after_blockhash', 'b32'], ['after_slot', 'u64'], ['t_start_ms', 'u64'], ['t_end_ms', 'u64'], ['tab', 'pk'], ['flags', 'u16'],
+];
+export const RECEIPT_FIELDS = FIELDS.map(f => f[0]);
+
+/** borsh(Receipt). Byte fields take Uint8Array; u64 take bigint|number|decimal string. */
+export function encodeReceipt(r) {
+  const parts = [];
+  for (const [k, t] of FIELDS) {
+    const v = r[k];
+    if (v === undefined || v === null) throw new Error(`receipt field ${k} missing`);
+    switch (t) {
+      case 'u8': parts.push(u8(v)); break;
+      case 'u16': parts.push(u16le(v)); break;
+      case 'u32': parts.push(u32le(v)); break;
+      case 'u64': parts.push(u64le(BigInt(v))); break;
+      case 'pk': case 'b32': if (v.length !== 32) throw new Error(`${k} must be 32 bytes`); parts.push(Uint8Array.from(v)); break;
+      case 'str64': { const b = typeof v === 'string' ? enc.encode(v) : v; if (b.length > 64) throw new Error(`${k} over 64 bytes`); parts.push(u8(b.length), b); break; }
+    }
+  }
+  return concat(...parts);
+}
+
+/** strict decode: the whole buffer must be one receipt */
+export function decodeReceipt(b) {
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let o = 0;
+  const need = n => { if (o + n > b.length) throw new Error('receipt truncated'); };
+  const r = {};
+  for (const [k, t] of FIELDS) {
+    switch (t) {
+      case 'u8': need(1); r[k] = b[o]; o += 1; break;
+      case 'u16': need(2); r[k] = dv.getUint16(o, true); o += 2; break;
+      case 'u32': need(4); r[k] = dv.getUint32(o, true); o += 4; break;
+      case 'u64': need(8); r[k] = dv.getBigUint64(o, true); o += 8; break;
+      case 'pk': case 'b32': need(32); r[k] = b.slice(o, o + 32); o += 32; break;
+      case 'str64': { need(1); const n = b[o]; o += 1; if (n > 64) throw new Error(`${k} over 64 bytes`); need(n); r[k] = dec.decode(b.slice(o, o + n)); o += n; break; }
+    }
+  }
+  if (o !== b.length) throw new Error(`receipt has ${b.length - o} trailing bytes`);
+  if (r.version !== 1) throw new Error(`receipt version ${r.version}`);
+  return r;
+}
+
+export const leafOf = receiptBytes => sha256(Uint8Array.of(0), TAG.LEAF, receiptBytes);
+export const promiseMsg = (seq, index, leaf) => concat(enc.encode(TAG.PROMISE), u64le(seq), u32le(index), leaf);
+export const verifyPromise = (notary, seq, index, leaf, sig) => edVerify32(notary, promiseMsg(seq, index, leaf), sig);
+
+/** APOSTILLE-HEAD-1 ‖ program_id ‖ notary ‖ u64 seq ‖ u32 size ‖ root ‖ u64 first_after_slot ‖ u64 last_after_slot */
+export const headMsg = (programId, notary, h) =>
+  concat(enc.encode(TAG.HEAD), programId, notary, u64le(h.seq), u32le(h.size), h.root, u64le(h.first_after_slot), u64le(h.last_after_slot));
+export const verifyHead = (programId, notary, h) => edVerify32(notary, headMsg(programId, notary, h), h.head_sig);
+
+/** CONTRACT §7: the sample a witness proves it holds */
+export function sampleIndex(root, witness, size) {
+  if (!(size >= 1)) throw new Error('empty batch');
+  const d = sha256(TAG.COSIGN, root, witness);
+  const v = (d[0] | (d[1] << 8) | (d[2] << 16) | (d[3] << 24)) >>> 0;
+  return v % size;
+}
+
+/** CONTRACT §6: the epoch tree's leaf for one batch */
+export const epochLeaf = (seq, size, root) => sha256(Uint8Array.of(0), TAG.EPOCH, u64le(seq), u32le(size), root);
+
+/** CONTRACT §5 */
+export const reportData = (programId, notary) => concat(sha256(TAG.NOTARY, programId, notary), new Uint8Array(32));
+export const PLATFORM = { none: 0, tdx: 1, snp: 2 };
+export function measurementDigest(platform, body) {
+  const p = typeof platform === 'string' ? PLATFORM[platform] : platform;
+  if (p === 1 && body.length !== 48 * 4 + 32) throw new Error('TDX measurement body is MRTD ‖ RTMR0..2 ‖ compose_hash (224 bytes)');
+  if (p === 2 && body.length !== 48 + 32) throw new Error('SNP measurement body is MEASUREMENT ‖ HOST_DATA (80 bytes)');
+  return sha256(TAG.MEASURE, Uint8Array.of(p), body);
+}
+
+/** a receipt as JSON for APIs: bytes hex, u64 decimal strings, keys base58 */
+export function receiptView(r) {
+  const o = {};
+  for (const [k, t] of FIELDS) {
+    const v = r[k];
+    o[k] = t === 'pk' ? b58(v) : t === 'b32' ? Buffer.from(v).toString('hex') : typeof v === 'bigint' ? v.toString() : v;
+  }
+  o.grade = GRADE_NAME[gradeOf(r.flags)] ?? '?';
+  return o;
+}
+export function receiptFromView(o) {
+  const r = {};
+  for (const [k, t] of FIELDS) {
+    const v = o[k];
+    r[k] = t === 'pk' ? fromB58(v, 32) : t === 'b32' ? Uint8Array.from(Buffer.from(v, 'hex')) : t === 'u64' ? BigInt(v) : v;
+  }
+  return r;
+}
+export { equal };

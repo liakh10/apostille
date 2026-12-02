@@ -1,0 +1,51 @@
+[
+ {
+  "imr": 0,
+  "event_type": 2147483649,
+  "digest": "52c20a6f7f43271e6489d0a1e243b576ac7ef37245f667bf66f0616409824bec4eeb3542c5e0799f242315b9c3df28fe",
+  "event": "",
+  "event_payload": ""
+ },
+ {
+  "imr": 3,
+  "event_type": 134217729,
+  "digest": "f9974020ef507068183313d0ca808e0d1ca9b2d1ad0c61f5784e7157c362c06536f5ddacdad4451693f48fcc72fff624",
+  "event": "system-preparing",
+  "event_payload": ""
+ },
+ {
+  "imr": 3,
+  "event_type": 134217729,
+  "digest": "e0a424ead8d3e4b3a92a6fbe5e2e496a0e4296a84c60fb21db035d98e0f7ea7d55d2c06886371c645160dd2f021b8c5d",
+  "event": "app-id",
+  "event_payload": "dcf53ca5c6abb54484e33ea9ee5088184a9d797e"
+ },
+ {
+  "imr": 3,
+  "event_type": 134217729,
+  "digest": "fef108398354cf9feeb79671b07aa3ffe9a5fcad7190086a30474224d62497e09e50c7d1274245a4c6448963a2ff7ccb",
+  "event": "compose-hash",
+  "event_payload": "422ca3be29870f2581c7c24c3b8470a2c2078c681347a65aba7a498e73ff2167"
+ },
+ {
+  "imr": 3,
+  "event_type": 134217729,
+  "digest": "48c9e7a1122456ada52b269765ebff3658cc65ee689866044225949c88fa097553c45bc67367763c0e7895b65c908e4f",
+  "event": "instance-id",
+  "event_payload": "cbbd6c10b0ca1dc8b8546fc5a3116d9880718269"
+ },
+ {
+  "imr": 3,
+  "event_type": 134217729,
+  "digest": "98bd7e6bd3952720b65027fd494834045d06b4a714bf737a06b874638b3ea00ff402f7f583e3e3b05e921c8570433ac6",
+  "event": "boot-mr-done",
+  "event_payload": ""
+ },
+ {
+  "imr": 3,
+  "event_type": 134217729,
+  "digest": "d62c0ed383e17b15d97457bb4a42d97a5215ee416420bdf111d36f0a366e0845d07a6932b85693e320bcbf03d6df7271",
+  "event": "key-provider",
+  "event_payload": "7b226e616d65223a226b6d73227d"
+ }
+]
