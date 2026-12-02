@@ -107,11 +107,21 @@ export class Chain {
       } catch (e) {
         last = e;
         const msg = String(e.message || e);
-        if (e.chainErr || /custom program error|Error Code|already in use|insufficient/i.test(msg + JSON.stringify(e.logs || ''))) throw annotate(e);
+        if (e.chainErr || /custom program error|Error Code|already in use|insufficient/i.test(msg + JSON.stringify(e.logs || ''))) throw this.named(annotate(e));
         await new Promise(r => setTimeout(r, 400 * (t + 1)));
       }
     }
-    throw annotate(last);
+    throw this.named(annotate(last));
+  }
+
+  /** the program's error name for a failed transaction (from the logs, or the custom code through the IDL) */
+  named(e) {
+    if (!e.code) {
+      const n = e.chainErr?.InstructionError?.[1]?.Custom ?? Number.parseInt(/custom program error: (0x[0-9a-f]+)/i.exec(String(e.message))?.[1] ?? 'NaN');
+      const hit = Number.isFinite(n) && (this.coder.idl.errors || []).find(x => x.code === n);
+      if (hit) { e.code = hit.name; e.message = `${hit.name}: ${e.message}`; }
+    }
+    return e;
   }
 
   /* ---- the instructions this part sends ---- */

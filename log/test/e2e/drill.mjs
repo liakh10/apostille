@@ -20,6 +20,7 @@ import { SimNotary } from '../../lib/sim.mjs';
 import { Batcher, EpochCrank } from '../../lib/batcher.mjs';
 import { LogService } from '../../lib/server.mjs';
 import { assess, prove } from '../../lib/prove.mjs';
+import { DrillKit, DRILL_PARAMS } from '../../lib/drillkit.mjs';
 import { readBatch, splitReceipts } from '../../lib/batch.mjs';
 import { headMsg, leafOf, batchLeaf } from '../../lib/receipt.mjs';
 import { verifyInclusion, root as mroot } from '../../lib/merkle.mjs';
@@ -49,64 +50,23 @@ const consumerCoder = new IdlCoder(consumerIdl);
 const data = path.join(run, 'data');
 fs.rmSync(data, { recursive: true, force: true });
 fs.mkdirSync(data, { recursive: true });
-const store = new DirStore(path.join(data, 'log'));
-const keyFile = name => {
-  const f = path.join(run, 'keys', `${name}.json`);
-  if (!fs.existsSync(f)) { fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 }); fs.writeFileSync(f, JSON.stringify([...Keypair.generate().secretKey]), { mode: 0o600 }); }
-  return keypairFromFile(f);
-};
-const admin = keypairFromFile(path.join(run, 'authority.json'));
-const K = Object.fromEntries(['ops', 'user', 'prover', 'crank', 'w1', 'w2', 'w1owner', 'H', 'Q', 'L'].map(n => [n, keyFile(n)]));
-const simKey = kp => signer(kp.secretKey);
-
-async function airdrop(pub, sol) {
-  const sig = await conn.requestAirdrop(pub, sol * LAMPORTS_PER_SOL);
-  await conn.confirmTransaction(sig, 'confirmed');
-}
-async function waitSlot(target) { for (;;) { const s = BigInt(await chain.slot()); if (s >= BigInt(target)) return s; await sleep(150); } }
-const balance = pub => conn.getBalance(pub, 'confirmed');
+const kit = new DrillKit({ rpc: RPC, run, idl, storeDir: path.join(data, 'log') });
+const store = kit.store;
+const admin = kit.admin;
+const K = { ...kit.K, H: kit.key('H'), Q: kit.key('Q'), L: kit.key('L') };
+const simKey = kp => kit.simKey(kp);
+const waitSlot = t => kit.waitSlot(t);
+const balance = pub => kit.balance(pub);
 const expectFail = async (f, code) => { try { await f(); } catch (e) { const m = `${e.code || ''} ${e.message} ${(e.logs || []).join(' ')}`; if (code && !m.includes(code)) throw new Error(`expected ${code}, got ${m.slice(0, 300)}`); return m; } throw new Error(`expected a failure${code ? ` (${code})` : ''}`); };
 
 async function setup() {
-  for (const k of [admin, K.ops, K.user, K.prover, K.crank, K.w1, K.w2]) await airdrop(k.publicKey, 50);
-  const programData = PublicKey.findProgramAddressSync([program.toBuffer()], new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111'))[0];
-  await chain.send([chain.ix('init_config', {}, { admin: admin.publicKey, config: chain.configPda, witness_pool: chain.poolPda(1), fidelity: chain.poolPda(2), treasury: chain.poolPda(3), program_data: programData, system_program: SystemProgram.programId })], [admin]);
-  const cfg = await chain.config();
-  const p = { ...cfg.params, max_merge_slots: 40n, cosign_window: 40n, epoch_batches: 2, notary_delay: 2n, measurement_delay: 2n, batch_slots: 8n, close_delay: 10n };
-  await chain.send([chain.ix('set_params', { params: p }, { admin: admin.publicKey, config: chain.configPda })], [admin]);
+  const p = await kit.ensureConfig();
+  for (const [k, v] of Object.entries(DRILL_PARAMS)) assert.equal(String(p[k]), String(v), `param ${k}`);
   step('config', { program: program.toBase58(), admin: admin.publicKey.toBase58(), witness_bond: String(p.witness_bond), fee_per_call: String(p.fee_per_call) });
   return p;
 }
-
-const LOG_SPACE = 8 + 64 + 16 * 88 + 8 * 80; // quick build: 16-batch ring, 8-entry cosign ring
-async function addNotary(kp) {
-  const log = Keypair.generate();
-  const rent = await conn.getMinimumBalanceForRentExemption(LOG_SPACE);
-  await chain.send([
-    SystemProgram.createAccount({ fromPubkey: admin.publicKey, newAccountPubkey: log.publicKey, lamports: rent, space: LOG_SPACE, programId: program }),
-    chain.ix('propose_notary', { key: kp.publicKey, grade: 0, measurement: new Uint8Array(32), quote_hash: new Uint8Array(32), ops_payer: K.ops.publicKey },
-      { admin: admin.publicKey, config: chain.configPda, notary: chain.notaryPda(kp.publicKey), batch_log: log.publicKey, measurement: null, system_program: SystemProgram.programId }),
-  ], [admin, log]);
-  const n = await chain.notary(kp.publicKey);
-  await waitSlot(BigInt(n.activate_after_slot));
-  await chain.send([chain.ix('activate_notary', {}, { config: chain.configPda, notary: chain.notaryPda(kp.publicKey), measurement: null })], [admin]);
-  return log.publicKey;
-}
-
-/** a tab the user opens and the notary settles (signed settle message through the Ed25519 precompile): the notary's bond fills */
-async function bond(kp, id, calls) {
-  const tab = chain.tabPda(K.user.publicKey, id);
-  await chain.send([chain.ix('open_tab', { id: BigInt(id), deposit: BigInt(LAMPORTS_PER_SOL), session_key_hash: new Uint8Array(32), daily_cap: BigInt(LAMPORTS_PER_SOL), min_grade: 0 },
-    { owner: K.user.publicKey, config: chain.configPda, tab, system_program: SystemProgram.programId })], [K.user]);
-  const t = await chain.decoded('Tab', tab);
-  const meter = randomBytes(32);
-  const msg = concat(enc.encode('APOSTILLE-SETTLE-1'), program.toBytes(), tab.toBytes(), u64le(t.opened_slot), u64le(calls), u64le(0), u64le(calls * 100), u64le(calls * 40), meter);
-  const sig = simKey(kp).sign(msg);
-  await chain.send([Chain.ed25519(kp.publicKey.toBytes(), msg, sig), chain.ix('settle', { paid_calls: BigInt(calls), exempt_calls: 0n, tokens_in: BigInt(calls * 100), tokens_out: BigInt(calls * 40), meter_root: meter },
-    { config: chain.configPda, notary: chain.notaryPda(kp.publicKey), tab, witness_pool: chain.poolPda(1), fidelity: chain.poolPda(2), treasury: chain.poolPda(3), instructions: new PublicKey('Sysvar1nstructions1111111111111111111111111') })], [K.ops]);
-  const n = await chain.notary(kp.publicKey);
-  return { bond: n.bond, ops_earned: n.ops_earned };
-}
+const addNotary = kp => kit.addNotary(kp);
+const bond = (kp, _id, calls) => kit.bond(kp, calls);
 
 async function simulateReturn(ixs, payer) {
   const { blockhash } = await conn.getLatestBlockhash('confirmed');
@@ -133,7 +93,7 @@ async function main() {
   const H = new SimNotary({ store, programId: program.toBytes(), key: simKey(K.H) });
   let slot = BigInt(await chain.slot());
   const written = [];
-  for (let s = 0n; s < 4n; s++) written.push(await H.writeBatch(s, [5, 9, 16, 3][Number(s)], { afterSlot: slot - 3n }));
+  for (let s = 0n; s < 4n; s++) written.push(await H.writeBatch(s, [5, 9, 16, 3][Number(s)], { afterSlot: slot - 12n }));
   const batcher = new Batcher({ chain, store, notary: K.H.publicKey.toBase58(), payer: K.ops, statusFile: path.join(data, 'batcher-H.json') });
   const posted = await batcher.step();
   assert.equal(posted.length, 4);
@@ -200,7 +160,7 @@ async function main() {
 
   // ---- drill 1: omission. H promises leaf L at (4, 2), posts a batch holding another leaf there ----
   slot = BigInt(await chain.slot());
-  const w4 = await H.writeBatch(4n, 6, { afterSlot: slot - 2n, mutate: (i, r) => (i === 2 ? { ...r, usage_out: r.usage_out + 1 } : null) });
+  const w4 = await H.writeBatch(4n, 6, { afterSlot: slot - 12n, mutate: (i, r) => (i === 2 ? { ...r, usage_out: r.usage_out + 1 } : null) });
   const p4 = await batcher.step();
   assert.equal(p4.length, 1, 'the batch is internally consistent: the batcher and the witnesses cannot see the omission');
   const promised = w4.promised[2];
@@ -225,7 +185,7 @@ async function main() {
   // ---- drill 2: equivocation. Q publishes a signed head for seq 0 and posts another root for the same seq ----
   const Q = new SimNotary({ store, programId: program.toBytes(), key: simKey(K.Q) });
   slot = BigInt(await chain.slot());
-  const wq = await Q.writeBatch(0n, 4, { afterSlot: slot - 2n });
+  const wq = await Q.writeBatch(0n, 4, { afterSlot: slot - 12n });
   const other = Q.signHead({ ...wq.head, root: randomBytes(32) });
   await chain.send(chain.postBatchIxs({ payer: K.ops.publicKey, notary: K.Q.publicKey.toBase58(), head: other, headMessage: headMsg(program.toBytes(), K.Q.publicKey.toBytes(), other), batchLog: logs.Q }), [K.ops]);
   const ownerBefore = await balance(K.w1owner.publicKey);
