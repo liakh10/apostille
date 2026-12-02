@@ -153,9 +153,9 @@ test('AP-12: a settle signed for a closed tab does not bill the tab reopened und
   assert.equal(replay.code, 'WrongMessage', `refused for another reason: ${replay.code || replay.err}`);
 });
 
-test('AP-26: back-to-back full batches cannot pay the cosign share more than once per batch_slots window', async () => {
+test('AP-26: one owner\'s witnesses cosigning back-to-back full batches earn no more than the witness share this notary settled', async () => {
   const N = await W.newNotary();
-  await W.send([transferIx(W.admin, W.pool(1), 5_000_000_000)], [W.admin]);
+  await W.send([transferIx(W.admin, W.pool(1), 5_000_000_000)], [W.admin]); // a full pool this notary never paid into
   const owner = await W.kp(1);
   const wits = [];
   for (let i = 0; i < 3; i++) {
@@ -163,23 +163,22 @@ test('AP-26: back-to-back full batches cannot pay the cosign share more than onc
     ok(await W.try([C.ix('register_witness', { owner: owner.publicKey, bond: BigInt((await W.config()).params.witness_bond) }, { key: k.publicKey, config: C.configPda, witness: C.witnessPda(k.publicKey), system_program: web3.SystemProgram.programId })], [k]), 'register witness');
     wits.push(k);
   }
-  const free0 = await W.lamports(W.pool(1));
+  const before = new Map();
+  for (const k of wits) before.set(k.publicKey.toBase58(), 0n);
   const s = await W.slot();
-  let paid = 0n;
   for (let seq = 0; seq < 3; seq++) {
     const rc = W.receipts(N, seq, params.max_leaves, { afterSlot: s });
     const p = await W.post(N, seq, rc);
-    if (!p.res.ok) break; // a refused back-to-back post is the secure outcome
+    if (!p.res.ok) break;
     for (const k of wits) {
       const i = B.sampleIndex(p.root, k.publicKey, rc.length);
-      const r = await W.try([C.ix('cosign', { seq: BigInt(seq), receipt: rc[i], proof: B.inclusionProof(i, p.leaves) }, { key: k.publicKey, config: C.configPda, witness: C.witnessPda(k.publicKey), notary: N.pda, batch_log: N.batchLog, witness_pool: W.pool(1) })], [k]);
-      ok(r, `cosign ${seq}`);
+      await W.try([C.ix('cosign', { seq: BigInt(seq), receipt: rc[i], proof: B.inclusionProof(i, p.leaves) }, { key: k.publicKey, config: C.configPda, witness: C.witnessPda(k.publicKey), notary: N.pda, batch_log: N.batchLog, witness_pool: W.pool(1) })], [k]);
     }
   }
-  for (const k of wits) paid += BigInt((await C.witness(k.publicKey)).earned);
-  const onePass = (BigInt(free0) * BigInt(params.cosign_bps) / 10_000n) * BigInt(wits.length);
-  const slots = (await W.slot()) - s;
-  assert.ok(paid <= onePass * 11n / 10n || slots >= Number(params.batch_slots), `one owner's witnesses took ${paid} lamports in ${slots} slots (one batch window pays at most ~${onePass})`);
+  let paid = 0n, cosigns = 0;
+  for (const k of wits) { const w = await C.witness(k.publicKey); paid += BigInt(w.earned); cosigns += Number(w.cosigns); }
+  assert.ok(cosigns >= 3, `only ${cosigns} cosigns landed: the scenario did not run`);
+  assert.equal(paid, 0n, `witnesses of one owner took ${paid} lamports from batches of a notary that settled nothing`);
 });
 
 test('AP-04: verify returns the registered grade and refuses a Grade B notary\'s leaf whose flags claim Grade A', async () => {

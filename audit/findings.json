@@ -1,7 +1,7 @@
 {
  "format": "apostille-audit-findings-1",
  "updated": "2026-12-02",
- "round": 4,
+ "round": 5,
  "severity_scale": {
   "Critical": "funds or receipt truth broken by an outsider, no preconditions",
   "High": "funds, fund integrity or receipt truth broken with a realistic precondition, or a stated trust point false",
@@ -31,7 +31,8 @@
    "history": [
     "2026-12-02 r0 opened",
     "2026-12-02 r3 SDK half green; gateway waits for program bytes",
-    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-01 + SDK r0 AP-01"
+    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-01 + SDK r0 AP-01",
+    "2026-12-02 r5 re-verified on the program's own quick build ee59a8e (no patch), audit/chain green twice"
    ],
    "progress": {
     "program": "open: bytes.rs promise_msg is still seq||index||leaf (63 bytes)",
@@ -60,7 +61,8 @@
    "history": [
     "2026-12-02 r0 opened",
     "2026-12-02 r2 program read: still open",
-    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-02"
+    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-02",
+    "2026-12-02 r5 re-verified on the program's own quick build ee59a8e (no patch), audit/chain green twice"
    ],
    "progress": {
     "program": "open: prove_late deadline = after_slot + max_merge_slots",
@@ -89,7 +91,8 @@
    "history": [
     "2026-12-02 r0 opened",
     "2026-12-02 r2 program half fixed in working tree",
-    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-03 (future promise provable); post_batch and verify slot checks by code; witness checks the range (149fc7b)"
+    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-03 (future promise provable); post_batch and verify slot checks by code; witness checks the range (149fc7b)",
+    "2026-12-02 r5 re-verified on the program's own quick build ee59a8e (no patch), audit/chain green twice"
    ],
    "progress": {
     "program": "fixed in code: post_batch requires last_after_slot <= slot; prove_late faults after_slot > now; verify requires after_slot <= posted_slot. Witness half open",
@@ -119,7 +122,8 @@
     "2026-12-02 r0 opened",
     "2026-12-02 r1 devx half fixed (49b67a7): offline grade unverified, registeredGrade wins",
     "2026-12-02 r2 program half fixed in working tree",
-    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-04 + SDK r0 AP-04"
+    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-04 + SDK r0 AP-04",
+    "2026-12-02 r5 re-verified on the program's own quick build ee59a8e (no patch), audit/chain green twice"
    ],
    "progress": {
     "devx": "fixed in 49b67a7, proof green",
@@ -299,7 +303,8 @@
    "fix": "1) Tab.min_grade set by the owner at open (default A): a Grade B notary settles only tabs that opted in. 2) The tab names the notaries it allows (or one notary per tab, AP-12). 3) meter_root = Merkle root of the leaf hashes billed since the last settle, the list published; prove_overbill pays from the notary bond (AP-14) when an entry is not in a posted batch of that notary, appears twice, or count x fee < settled delta. Launch minimum: 1) plus published meter lists checked by witnesses.",
    "history": [
     "2026-12-02 r0 opened",
-    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-11"
+    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-11",
+    "2026-12-02 r5 re-verified on the program's own quick build ee59a8e (no patch), audit/chain green twice"
    ]
   },
   {
@@ -322,7 +327,8 @@
     "2026-12-02 r0 opened",
     "2026-12-02 r2 program: per-notary meters",
     "2026-12-02 r3 gateway half confirmed in 1e9cd07 (meter keyed by tab only)",
-    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-12 (settle bound to the tab generation; gateway meter per generation a96396e)"
+    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-12 (settle bound to the tab generation; gateway meter per generation a96396e)",
+    "2026-12-02 r5 re-verified on the program's own quick build ee59a8e (no patch), audit/chain green twice"
    ],
    "progress": {
     "program": "half: meters per (tab, notary) on the tab; open: no generation, a reopened tab id restarts meters at 0 while the gateway meter may continue",
@@ -373,7 +379,8 @@
    "history": [
     "2026-12-02 r0 opened",
     "2026-12-02 r1 lead default reviewed: does not close self-drain (fresh notary B=U=0; B,U return to a self-prover); closing rule proposed",
-    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-14 (bond+income into the fund, bounty <= forfeited)"
+    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-14 (bond+income into the fund, bounty <= forfeited)",
+    "2026-12-02 r5 re-verified on the program's own quick build ee59a8e (no patch), audit/chain green twice"
    ],
    "analysis": "Lead's default (12-02): bond accrues from the notary's ops share with an unbonding window; a fault pays from the bond first, the Fidelity Fund pays only the remainder (capped per fault, vested); after a fault the unwithdrawn ops income and the bond go to the payout. Worst case: it does not close self-drain. (1) A fresh notary has bond B = 0 and unwithdrawn income U = 0, so the fund pays the whole bounty min(F*bps, cap). (2) In a self-fault the prover is the operator, so B and U 'going to the payout' return to the operator: they are not a cost, and the fault even skips the unbonding window. Net gain per self-fault = min(F*bps, cap) - 0 from the fund, repeatable every activation delay. Example F = 5 SOL, bps 1000, cap 1 SOL, a new Grade B notary every 9,000 slots: 0.5 SOL first fault, the fund decays by 10% per fault, about 92% of it gone after 24 faults (one day); vesting only spreads the same total. Closing rule: on a fault B and U move INTO the Fidelity Fund (never to the prover); bounty = min(cap, F*bps, B + U) paid from the fund. Then fund delta per fault = B + U - bounty >= 0, so no fault, self-made or not, can shrink the fund; a fresh notary's fault pays nothing (the fault still kills the notary, which is the protection). Fuzz invariant: fidelity_after >= fidelity_before for every prove_*. Optional: a global per-epoch cap on bounties."
   },
@@ -398,7 +405,8 @@
    "history": [
     "2026-12-02 r0 opened",
     "2026-12-02 r1 lead default reviewed: slash rule lets the operator slash honest witnesses via a self-made omission; per-owner cap needs identity",
-    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-15 (young witnesses cannot vouch). Residual stated, not a finding: quorum security = bond capital (vouch_quorum_bond, weight cap per witness, not per owner); 'witnessed' means witnessed by bonded keys of unknown owners; genesis witness required at launch (disclosed)"
+    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-15 (young witnesses cannot vouch). Residual stated, not a finding: quorum security = bond capital (vouch_quorum_bond, weight cap per witness, not per owner); 'witnessed' means witnessed by bonded keys of unknown owners; genesis witness required at launch (disclosed)",
+    "2026-12-02 r5 re-verified on the program's own quick build ee59a8e (no patch), audit/chain green twice"
    ],
    "analysis": "Lead's default (12-02): witness bond + age before voting, bond-weighted quorum with a per-owner cap, Grade A vouches only from old bonded witnesses, launch quorum must include one of the launch set (disclosed), slash a witness that cosigned a batch with a proven fault. Findings on it: (1) 'per owner' has no identity behind it; owners are free keys, so the only Sybil cost is the bond: quorum security = capital needed for quorum_bond, which must be stated as that. (2) The launch-set rule makes our witnesses a required member of every quorum: it strengthens the operator, it is not independence; fine if disclosed and time-limited by slots. (3) The slash rule is exploitable: an omission fault is invisible to witnesses (the omitted promise is not in the published data; the substituted leaf has a valid promise), so the operator can promise L to its own wallet, publish L', let independent witnesses cosign correctly, then prove omission and slash the honest witnesses. Slash only for what a witness's checks could catch: a cosign whose sample does not match published leaves is impossible by construction, so in practice slash nothing for omission/late; slash for equivocation only if the witness cosigned a root other than the on-chain one (impossible) - i.e. drop witness slashing, or limit it to cosigning a batch whose published leaves.bin (hash bound in the cosign) differs from the root. (4) Still needed from r0: verify returns the cosigner set, not only a count, so programs can require named witnesses."
   },
@@ -606,7 +614,8 @@
    "fix": "Keep fault proofs open on a faulted notary: a later proof pays no new bounty (or a small one from what is left of the bond) but sets fault_seq = min(fault_seq, seq) and records the kind; verify and cosign use the minimum. Simpler alternative: equivocation and late faults set fault_seq to the lowest seq not yet fully witnessed, or verify fails for every leaf of a faulted notary unless the consumer opts in (then notary_faulted is the signal).",
    "history": [
     "2026-12-02 r2 opened (program working tree (uncommitted, read 12-02))",
-    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-24 (proofs stay open, fault_seq = min, verify FaultedBatch)"
+    "2026-12-02 r4 verified on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: chain AP-24 (proofs stay open, fault_seq = min, verify FaultedBatch)",
+    "2026-12-02 r5 re-verified on the program's own quick build ee59a8e (no patch), audit/chain green twice"
    ]
   },
   {
@@ -647,14 +656,15 @@
    "proof": [
     "chain AP-26"
    ],
-   "status": "open",
+   "status": "verified",
    "round": 2,
    "where": "lib.rs cosign: credit = cosign_bps x free(witness_pool) for the first cosign_k cosigners of every batch; post_batch has no minimum interval",
    "problem": "The operator posts 1-leaf batches (its own receipts) every slot and cosigns each with its own witnesses: k x cosign_bps of the pool per slot moves to its witnesses. Independent witnesses' share of the 15% split goes to whoever posts and cosigns most batches, i.e. the operator. Earnings already credited stay safe (owed), the pool's future does not.",
    "fix": "Pay per cosigned leaf, not per batch: credit = min(cosign_bps x free, size x fee x witness_bps / cosign_k), or accrue the pool per epoch and split by cosigned leaves; enforce post_batch spacing (slot >= last_posted + batch_slots unless size == max_leaves); bond-weighted rules from AP-15 also apply to pay.",
    "history": [
     "2026-12-02 r2 opened (program working tree (uncommitted, read 12-02))",
-    "2026-12-02 r4 still open on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: size scaling does not help, the notary chooses the size; one owner took 44,820,752 lamports in 12 slots vs ~15,003,495 for one batch window"
+    "2026-12-02 r4 still open on the audit chain (program 8774b38 quick build + the one-line AP-30 patch, scratch only), green twice: size scaling does not help, the notary chooses the size; one owner took 44,820,752 lamports in 12 slots vs ~15,003,495 for one batch window",
+    "2026-12-02 r5 verified on ee59a8e: witness pay is a per-batch budget from the witness share the notary settled; 3 witnesses of one owner cosigning 3 back-to-back full batches of a notary that settled nothing earned 0 (cosigns landed), green twice"
    ]
   },
   {
@@ -725,13 +735,14 @@
    "proof": [
     "chain setup (init_config) on the unpatched quick build"
    ],
-   "status": "open",
+   "status": "verified",
    "round": 4,
    "where": "program/programs/apostille/src/state.rs Params::launch() epoch_batches = 576; check() allows MIN_EPOCH..=RING/2 (512 launch, 8 quick)",
    "problem": "The program cannot be initialised: init_config reverts at state.rs:218 (proven on the audit chain with target/quick at 8774b38). Not a security hole, but no launch and no chain test passes until fixed.",
    "fix": "Launch epoch_batches <= 512 (or RING 2048 and keep 576); a quick-build launch value; an init test in program/test.",
    "history": [
-    "2026-12-02 r4 opened"
+    "2026-12-02 r4 opened",
+    "2026-12-02 r5 verified: init_config passes on ee59a8e (epoch_batches 512 launch, 4 quick); audit/chain setup runs on it twice"
    ]
   },
   {
