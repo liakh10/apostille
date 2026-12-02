@@ -143,6 +143,22 @@ test("recipe: Solana Agent Kit plugin (seal + verify actions)", async () => {
   assert.throws(() => seal.schema.parse({}));
 });
 
+test("MCP seal_call and verify_receipt against the real gateway", async () => {
+  const { handleMessage, localBackend } = await import("../../mcp/core.js");
+  const { memorySource } = await import("../../api/v1/_source.js");
+  const backend = await localBackend(memorySource({}), { gateway: g.url, tabToken: token, programId: PROGRAM_ID, site: "https://apostille.test", providerKeys: { anthropic: DUMMY.ANTHROPIC_API_KEY } });
+  const call = async (name, args) => (await handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, backend)).result;
+  const r = await call("seal_call", { model: "claude-haiku-5-5", prompt: "Is 7919 prime?", max_tokens: 16 });
+  assert.equal(r.isError, false, r.content[0].text);
+  assert.match(r.content[0].text, /Sealed by Apostille: receipt \w+ · https:\/\/apostille\.test\/r\//);
+  assert.match(r.structuredContent.salt, /^[0-9a-f]{64}$/);
+  assert.ok(!JSON.stringify(r).includes(DUMMY.ANTHROPIC_API_KEY));
+  await checkId(r.structuredContent.id, "mcp-seal_call");
+  const bundle = await client.fromGateway(r.structuredContent.id);
+  const v = await call("verify_receipt", { bundle });
+  assert.match(v.content[0].text, /^VALID: signed by the notary \(promise\)/);
+});
+
 test("after the batch closes every recipe's receipt is inside the notary's signed head", async () => {
   assert.ok(sealed.length >= 10, `only ${sealed.length} sealed calls`);
   rpc.setSlot(5000 + 400); // past batch_slots: the open batch closes on the next tick

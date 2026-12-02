@@ -20,3 +20,7 @@ first as a promise, then, after the batch closes, inside the notary's signed hea
 
 Setup: `npm install` (Node 20; ai 6.x, openai 6.x, @langchain/openai 1.5.x are the newest lines that support Node 20) and
 `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`. The Python recipes are skipped when `.venv` is missing.
+
+Live (paid, not in `npm test`): `APOSTILLE_LIVE=1 node live.mjs` runs the Anthropic JS and Python recipes through a local gateway with the
+real upstream and the lab budget guard (cheapest exact model, ledger `_x/flagship3/MODEL_LEDGER.tsv`, agent `devx`). 2026-12-02: 3 real
+claude-haiku-5-5 calls, each receipt verified to the signed head, $0.000076.
