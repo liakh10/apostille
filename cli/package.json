@@ -1,0 +1,10 @@
+{
+  "name": "apostille",
+  "version": "0.1.0",
+  "description": "Apostille CLI: verify AI-call receipts, wrap any command so its AI calls are sealed, make tab tokens.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "bin": { "apostille": "./apostille.js" },
+  "scripts": { "test": "node --test test/" },
+  "engines": { "node": ">=20" }
+}

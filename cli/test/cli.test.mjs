@@ -1,0 +1,95 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import * as sdk from "../../sdk/dist/index.js";
+import { makeWorld, startApi, PROGRAM_ID } from "../../api/v1/_test/fixtures.mjs";
+
+const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "apostille.js");
+let w, api, tmp;
+const run = (args, env = {}) =>
+  new Promise((resolve) => {
+    execFile(process.execPath, [bin, ...args], { env: { PATH: process.env.PATH, HOME: tmp, APOSTILLE_API: api.url, ...env } }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr }));
+  });
+
+before(async () => {
+  w = await makeWorld();
+  api = await startApi(w);
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "apostille-cli-"));
+});
+after(async () => {
+  await api.close();
+  w.cleanup();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test("verify by id, by file, with a reveal, and a tampered file", async () => {
+  let r = await run(["verify", w.ids[0]]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /^ok +receipt encodes/m);
+  assert.match(r.stdout, /VALID · level included · chain status witnessed/);
+  const rv = w.reveals[w.ids[0]];
+  fs.writeFileSync(path.join(tmp, "req.json"), JSON.stringify(rv.request));
+  fs.writeFileSync(path.join(tmp, "res.json"), JSON.stringify(rv.response));
+  r = await run(["verify", w.ids[0], "--salt", rv.salt, "--request", path.join(tmp, "req.json"), "--response", path.join(tmp, "res.json"), "--json"]);
+  const j = JSON.parse(r.stdout);
+  assert.equal(j.ok, true);
+  assert.equal(j.checks.filter((c) => c.name.includes("commit")).length, 2);
+  const bundle = JSON.parse((await run(["receipt", w.ids[3]])).stdout);
+  fs.writeFileSync(path.join(tmp, "b.json"), JSON.stringify(bundle));
+  assert.equal((await run(["verify", path.join(tmp, "b.json")])).code, 0);
+  bundle.receipt.model_reported = "something-else";
+  fs.writeFileSync(path.join(tmp, "bad.json"), JSON.stringify(bundle));
+  r = await run(["verify", path.join(tmp, "bad.json")]);
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /INVALID/);
+  r = await run(["verify", "missing-id"]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /no receipt/);
+});
+
+test("wrap sets the env for the child and passes its exit code; env prints exports", async () => {
+  const token = "TOKEN123";
+  let r = await run(["wrap", "--gateway", "http://127.0.0.1:5891", "--tab", token, "--", process.execPath, "-e", "console.log(JSON.stringify({a:process.env.ANTHROPIC_BASE_URL,h:process.env.ANTHROPIC_CUSTOM_HEADERS,o:process.env.OPENAI_BASE_URL,k:process.env.ANTHROPIC_API_KEY||null}));process.exit(3)"], { ANTHROPIC_API_KEY: "keep-me" });
+  assert.equal(r.code, 3);
+  assert.deepEqual(JSON.parse(r.stdout), { a: "http://127.0.0.1:5891/anthropic", h: "Apostille-Tab: TOKEN123", o: "http://127.0.0.1:5891/t/TOKEN123/openai/v1", k: "keep-me" });
+  r = await run(["env"], { APOSTILLE_GATEWAY: "http://g" });
+  assert.match(r.stdout, /^export APOSTILLE_GATEWAY='http:\/\/g'$/m);
+  assert.match(r.stdout, /^export ANTHROPIC_BASE_URL='http:\/\/g\/anthropic'$/m);
+  assert.equal((await run(["env"])).code, 2);
+  assert.equal((await run(["wrap", "--gateway", "http://g"])).code, 2);
+});
+
+test("tab session (chmod 600, secret never printed), token, show", async () => {
+  const file = path.join(tmp, "s", "session.json");
+  let r = await run(["tab", "session", "--out", file]);
+  assert.equal(r.code, 0, r.stderr);
+  const info = JSON.parse(r.stdout);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  const secret = Uint8Array.from(JSON.parse(fs.readFileSync(file, "utf8")));
+  assert.ok(!r.stdout.includes(sdk.toHex(secret.subarray(0, 32))) && !r.stdout.includes(JSON.stringify(Array.from(secret.subarray(0, 8))).slice(1, -1)));
+  assert.equal(info.session_key_hash, await sdk.sessionKeyHash(info.session_pubkey));
+  assert.equal((await run(["tab", "session", "--out", file])).code, 2, "never overwrites a key");
+  r = await run(["tab", "token", "--tab", w.tab, "--expires", "9000", "--session", file], { APOSTILLE_PROGRAM_ID: PROGRAM_ID });
+  assert.equal(r.code, 0, r.stderr);
+  const tok = r.stdout.trim();
+  const v = await sdk.verifyTabToken(tok, { programId: PROGRAM_ID, sessionKeyHash: info.session_key_hash });
+  assert.equal(v.ok, true);
+  assert.equal(v.tab, w.tab);
+  assert.equal((await run(["tab", "token", "--tab", w.tab, "--expires", "9000", "--session", file])).code, 2, "audience required");
+  r = await run(["tab", "show", w.tab]);
+  assert.equal(JSON.parse(r.stdout).remaining_lamports, "850000");
+  const t2 = await sdk.makeTabToken({ programId: PROGRAM_ID, tab: w.tab, expiresSlot: 1, sessionSecretKey: w.session.seed });
+  r = await run(["tab", "show"], { APOSTILLE_TAB: t2 });
+  assert.equal(JSON.parse(r.stdout).address, w.tab);
+});
+
+test("stats, census, help, unknown command", async () => {
+  assert.equal(JSON.parse((await run(["stats"])).stdout).calls_logged, 8);
+  assert.ok(JSON.parse((await run(["census", "--window", "all"])).stdout).rows.length > 0);
+  assert.match((await run(["help"])).stdout, /apostille verify/);
+  assert.equal((await run(["frobnicate"])).code, 2);
+});
