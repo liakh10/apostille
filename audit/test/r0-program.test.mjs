@@ -21,3 +21,6 @@ todo('AP-21', 'two heads with one root and different sizes are equivocation');
 todo('P1', 'an Ed25519 precompile instruction whose offsets point into another instruction is refused by every prove_* and cosign');
 todo('P2', 'prove_omission with a valid proof of the promised leaf at another index does not fault');
 todo('C1-C2', 'the example consumer refuses return data set by a program other than apostille');
+todo('AP-24', 'after a self-proven late fault at seq 10, the omission at seq 3 is still provable and verify of the substituted leaf at seq 3 fails');
+todo('AP-25', 'program, gateway, SDK and verifier produce the same head, promise, batch leaf and epoch root for program/test/vectors.json');
+todo('AP-26', 'one owner posting 1-leaf batches every slot and cosigning with its own witnesses cannot take more than its leaves\' share of the pool');

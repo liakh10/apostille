@@ -1,7 +1,7 @@
 {
  "format": "apostille-audit-findings-1",
  "updated": "2026-12-02",
- "round": 1,
+ "round": 2,
  "severity_scale": {
   "Critical": "funds or receipt truth broken by an outsider, no preconditions",
   "High": "funds, fund integrity or receipt truth broken with a realistic precondition, or a stated trust point false",
@@ -29,7 +29,10 @@
    "fix": "promise = sign('APOSTILLE-PROMISE-1' || program_id || notary || u64 seq || u32 index || leaf || u64 issue_slot). The gateway refuses a key file registered under another program id (key file names carry the program id).",
    "history": [
     "2026-12-02 r0 opened"
-   ]
+   ],
+   "progress": {
+    "program": "open: bytes.rs promise_msg is still seq||index||leaf (63 bytes)"
+   }
   },
   {
    "id": "AP-02",
@@ -48,8 +51,12 @@
    "problem": "after_slot is the slot of a blockhash taken before the request goes upstream; the promise signs the leaf, which contains response_commit and t_end_ms, so it exists only after the last byte. 600 slots is about 4 minutes. Extended thinking, long outputs and OpenAI Responses background calls run longer: the deadline passes before the promise is signed, and the next prove_late faults an honest notary and pays the bounty.",
    "fix": "issue_slot (slot of the notary's latest blockhash when it signs, after the last byte) in the promise and the receipt; deadline = issue_slot + max_merge_slots; witnesses check after_slot <= issue_slot <= batch slot. Gateway assigns the leaf index at signing, not at the first byte (Apostille-Id can still be early; it is not the index).",
    "history": [
-    "2026-12-02 r0 opened"
-   ]
+    "2026-12-02 r0 opened",
+    "2026-12-02 r2 program read: still open"
+   ],
+   "progress": {
+    "program": "open: prove_late deadline = after_slot + max_merge_slots"
+   }
   },
   {
    "id": "AP-03",
@@ -69,8 +76,12 @@
    "problem": "after_slot (and issue_slot) is notary-chosen. after_slot = now + 10^6 makes prove_late unprovable for a million slots and claims a window that never existed.",
    "fix": "post_batch rejects last_after_slot > clock.slot; prove_late also faults a promise whose slot > clock.slot + tolerance at proof time (the signature over a future slot exists now); verify rejects after_slot > batch slot; witnesses refuse a batch with a leaf outside [first_after_slot, last_after_slot].",
    "history": [
-    "2026-12-02 r0 opened"
-   ]
+    "2026-12-02 r0 opened",
+    "2026-12-02 r2 program half fixed in working tree"
+   ],
+   "progress": {
+    "program": "fixed in code: post_batch requires last_after_slot <= slot; prove_late faults after_slot > now; verify requires after_slot <= posted_slot. Witness half open"
+   }
   },
   {
    "id": "AP-04",
@@ -92,11 +103,12 @@
    "fix": "verify returns the grade of the Notary account (and the measurement status) and fails when the flag grade is above the registered grade. SDK: offline grade is 'claimed' / 'unverified' until a chain check confirms the registered grade; the receipt page shows the registered grade only.",
    "history": [
     "2026-12-02 r0 opened",
-    "2026-12-02 r1 devx half fixed (49b67a7): offline grade unverified, registeredGrade wins"
+    "2026-12-02 r1 devx half fixed (49b67a7): offline grade unverified, registeredGrade wins",
+    "2026-12-02 r2 program half fixed in working tree"
    ],
    "progress": {
     "devx": "fixed in 49b67a7, proof green",
-    "program": "open: verify must return the Notary account grade"
+    "program": "fixed in code: verify requires grade bits <= Notary.grade and returns Notary.grade"
    }
   },
   {
@@ -116,8 +128,12 @@
    "problem": "An omission fault is about batch seq posted before the fault: the notary put L' where it promised L. After prove_omission, verify(L') still passes because seq's batch slot is before the fault slot: the leaf the program just proved to be a substitution stays valid for every CPI consumer. Equivocation proves the key signed two roots; earlier batches by the same key are equally suspect.",
    "fix": "A fault voids the faulted seq (flag in the BatchLog entry and in the epoch leaf, AP-06). Equivocation voids every batch from the earliest equivocated seq, or verify returns faulted + fault_slot; default verify fails for any leaf of a faulted notary unless the consumer opts in.",
    "history": [
-    "2026-12-02 r0 opened"
-   ]
+    "2026-12-02 r0 opened",
+    "2026-12-02 r2 program: fault_seq rule"
+   ],
+   "progress": {
+    "program": "mostly fixed: fault_seq voids the faulted seq and later (omission/late at seq N rejects batch N), verify returns notary_faulted; but see AP-24 (first fault wins)"
+   }
   },
   {
    "id": "AP-06",
@@ -143,7 +159,7 @@
    ],
    "progress": {
     "devx": "fixed in 49b67a7, proof green",
-    "program": "open: fold_epoch must use the same epoch leaf; slot, cosigns, void still missing (AP-05)"
+    "program": "program folds batch_leaf = sha256(0x00||\"APOSTILLE-BATCH-1\"||seq||size||root||posted_slot||cosigns u8): binds slot and cosigns (good) but differs from verifier/SDK \"APOSTILLE-EPOCH-1\"||seq||size||root (AP-25)"
    }
   },
   {
@@ -162,8 +178,12 @@
    "problem": "The notary controls the posting rate (max_leaves triggers early posts, nothing stops tiny batches), so the ring can wrap before anyone folds; those roots are gone.",
    "fix": "post_batch fails if the ring slot it would overwrite is not folded; fold ranges deterministic ([576k, 576(k+1)) or the slot rule).",
    "history": [
-    "2026-12-02 r0 opened"
-   ]
+    "2026-12-02 r0 opened",
+    "2026-12-02 r2 program fixed in working tree"
+   ],
+   "progress": {
+    "program": "fixed in code: post_batch refuses to overwrite an entry whose epoch is not folded (FoldFirst)"
+   }
   },
   {
    "id": "AP-08",
@@ -274,8 +294,12 @@
    "problem": "Two notaries share one cumulative: undercharge or double charge. A tab closed and reopened with the same id starts from settled = 0, so an old cumulative is valid again.",
    "fix": "Meter per (tab, notary) (TabMeter PDA) or one notary per tab; a generation counter in the Tab that settle names.",
    "history": [
-    "2026-12-02 r0 opened"
-   ]
+    "2026-12-02 r0 opened",
+    "2026-12-02 r2 program: per-notary meters"
+   ],
+   "progress": {
+    "program": "half: meters per (tab, notary) on the tab; open: no generation, a reopened tab id restarts meters at 0 while the gateway meter may continue"
+   }
   },
   {
    "id": "AP-13",
@@ -293,8 +317,12 @@
    "problem": "The same tokens move between tabs or wallets and refresh each in turn (one transaction); a borrowed bag does the same; the exemption outlives the sale. pump.fun mints may be Token-2022; an account with the same layout under another owner program must be refused.",
    "fix": "ExemptClaim PDA keyed by the token account (one tab per bag per window), window <= one day of slots, token account owner == tab owner, account program in {SPL Token, Token-2022}, mint == root mint, decimals from the mint, initialised and not frozen.",
    "history": [
-    "2026-12-02 r0 opened"
-   ]
+    "2026-12-02 r0 opened",
+    "2026-12-02 r2 program: token checks good"
+   ],
+   "progress": {
+    "program": "half: token_view checks owner program (SPL/Token-2022), initialized not frozen, mint, owner, amount with mint decimals; open: one bag refreshes any number of tabs"
+   }
   },
   {
    "id": "AP-14",
@@ -443,8 +471,12 @@
    "problem": "Per-pool floor leaves a remainder with no defined recipient. Settled fees arrive per tab, rewards are per batch: no defined link, which is where sum(earned) > pool bugs live.",
    "fix": "Remainder to one named pool; a reward index per epoch (pool inflow / valid cosigns) with checked math so sum(earned) <= pool.",
    "history": [
-    "2026-12-02 r0 opened"
-   ]
+    "2026-12-02 r0 opened",
+    "2026-12-02 r2 program: split fixed"
+   ],
+   "progress": {
+    "program": "half: remainder to treasury (split); witness credit = cosign_bps of free pool, reserved as owed, so sum(earned) <= pool. See AP-26"
+   }
   },
   {
    "id": "AP-21",
@@ -463,7 +495,10 @@
    "fix": "Fault when the two signed heads differ in any field, or one differs from the on-chain entry in any field.",
    "history": [
     "2026-12-02 r0 opened"
-   ]
+   ],
+   "progress": {
+    "program": "half: (size, root) compared; head message has no after range (AP-25)"
+   }
   },
   {
    "id": "AP-22",
@@ -504,6 +539,67 @@
    "fix": "Refuse any number whose value is integral and |n| > 2^53-1 regardless of notation, or refuse literals with more than 17 significant digits.",
    "history": [
     "2026-12-02 r1 opened"
+   ]
+  },
+  {
+   "id": "AP-24",
+   "severity": "High",
+   "title": "First fault wins: a notary pre-empts an omission proof with a fault at a later seq and its substituted leaf keeps verifying",
+   "owner": [
+    "program"
+   ],
+   "proof": [
+    "r2-program AP-24 (todo)"
+   ],
+   "status": "open",
+   "round": 2,
+   "where": "lib.rs faultable() refuses any proof once status = FAULTED; fault() sets fault_seq once; verify/cosign reject only batch_seq >= fault_seq",
+   "problem": "A notary that put L' where it promised L at seq 3 sees the omission proof coming (or just acts first). It proves a fault against itself at seq 10 (equivocation costs one extra signature; a late promise is easy to make), so fault_seq = 10. The omission at seq 3 can no longer be proven (AlreadyFaulted), and verify keeps accepting L' at seq 3 for every CPI consumer, now and forever. With the AP-14 rule the cost is the notary's bond; the forged leaf may be worth far more to the consumer it fools.",
+   "fix": "Keep fault proofs open on a faulted notary: a later proof pays no new bounty (or a small one from what is left of the bond) but sets fault_seq = min(fault_seq, seq) and records the kind; verify and cosign use the minimum. Simpler alternative: equivocation and late faults set fault_seq to the lowest seq not yet fully witnessed, or verify fails for every leaf of a faulted notary unless the consumer opts in (then notary_faulted is the signal).",
+   "history": [
+    "2026-12-02 r2 opened (program working tree (uncommitted, read 12-02))"
+   ]
+  },
+  {
+   "id": "AP-25",
+   "severity": "Medium",
+   "title": "Byte interop: head, epoch/batch leaf and promise differ between program, gateway, SDK and verifier",
+   "owner": [
+    "program",
+    "gateway",
+    "verifier",
+    "devx"
+   ],
+   "proof": [
+    "r2-vectors AP-25 (todo: one vectors.json run by every part)"
+   ],
+   "status": "open",
+   "round": 2,
+   "where": "program bytes.rs head_msg (124 bytes, no after range), batch_leaf ('APOSTILLE-BATCH-1' + posted_slot + cosigns); gateway receipt.mjs headMessage (140 bytes with first/last_after_slot); SDK epochLeaf ('APOSTILLE-EPOCH-1' || seq || size || root)",
+   "problem": "The gateway signs 140-byte heads; the program checks 124-byte heads, so prove_equivocation can never be fed a real head: equivocation is unprovable in practice. The program folds batch leaves the SDK cannot rebuild, so offline epoch proofs fail. Security-relevant because fault proofs and offline verification silently stop working, not because of a forgery.",
+   "fix": "One table in CONTRACT §3/§6 frozen by the program agent; program/test/vectors.json carries head, promise, batch leaf, epoch root and sample index; gateway, SDK, verifier and audit run those vectors in CI. The program's batch leaf (with posted_slot and cosigns) is the better one: SDK and verifier should adopt it; the head should carry the after range the gateway signs (so the program can check every post_batch argument) or the gateway drops it.",
+   "history": [
+    "2026-12-02 r2 opened (program working tree (uncommitted, read 12-02))"
+   ]
+  },
+  {
+   "id": "AP-26",
+   "severity": "Medium",
+   "title": "Witness pool captured through batch frequency: pay per cosign is a share of the pool, unrelated to leaves or fees",
+   "owner": [
+    "program",
+    "lead"
+   ],
+   "proof": [
+    "r2-program AP-26 (todo)"
+   ],
+   "status": "open",
+   "round": 2,
+   "where": "lib.rs cosign: credit = cosign_bps x free(witness_pool) for the first cosign_k cosigners of every batch; post_batch has no minimum interval",
+   "problem": "The operator posts 1-leaf batches (its own receipts) every slot and cosigns each with its own witnesses: k x cosign_bps of the pool per slot moves to its witnesses. Independent witnesses' share of the 15% split goes to whoever posts and cosigns most batches, i.e. the operator. Earnings already credited stay safe (owed), the pool's future does not.",
+   "fix": "Pay per cosigned leaf, not per batch: credit = min(cosign_bps x free, size x fee x witness_bps / cosign_k), or accrue the pool per epoch and split by cosigned leaves; enforce post_batch spacing (slot >= last_posted + batch_slots unless size == max_leaves); bond-weighted rules from AP-15 also apply to pay.",
+   "history": [
+    "2026-12-02 r2 opened (program working tree (uncommitted, read 12-02))"
    ]
   }
  ]
