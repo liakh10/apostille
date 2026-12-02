@@ -32,7 +32,8 @@ test('log service: proofs by id and by leaf, epoch paths from the indexer state,
   st.epochs[`${key.address}/0`] = { notary: key.address, n: '0', root: hex(mroot(eleaves)), first_seq: '0', last_seq: '1', count: 2 };
   const stateFile = path.join(dir, 'state.json');
   fs.writeFileSync(stateFile, JSON.stringify(st));
-  const svc = new LogService({ store, programId: PROGRAM, domain: DOMAIN, indexerFile: stateFile });
+  st.domain = b58(DOMAIN); fs.writeFileSync(stateFile, JSON.stringify(st));
+  const svc = new LogService({ store, programId: PROGRAM, indexerFile: stateFile }); // the domain comes from the indexer state (base58)
 
   const b1 = written[1];
   const id = b58((await readBatch(store, key.address, 1n)).idsRaw.slice(16 * 4, 16 * 5));

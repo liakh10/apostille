@@ -4,7 +4,7 @@
    by the poller after the events; they never invent entries the events did not name. */
 
 import { signersNext } from '../../log/lib/receipt.mjs';
-import { fromB58, fromHex, hex } from '../../log/lib/bytes.mjs';
+import { fromB58, fromHex, hex, b58 } from '../../log/lib/bytes.mjs';
 
 const str = v => (typeof v === 'bigint' ? v.toString() : v);
 const num = v => (typeof v === 'bigint' ? Number(v) : v);
@@ -119,7 +119,8 @@ export function apply(s, ev, ctx) {
 export function mergeAccounts(s, { config, pools, notaries = {}, witnesses = {}, tabs = {}, slot }) {
   if (slot) s.slot = slot;
   if (config) {
-    if (config.domain) s.domain = hexOf(config.domain);
+    // base58 genesis hash (Config.domain), what api/v1 reads (INDEXER_SHAPE) to check tab tokens and answer /v1
+    if (config.domain) s.domain = b58(Uint8Array.from(config.domain));
     const c = config.counters || {};
     Object.assign(s.config, {
       calls_paid: num(c.calls_paid ?? 0), calls_exempt: num(c.calls_exempt ?? 0), tokens_in: num(c.tokens_in ?? 0), tokens_out: num(c.tokens_out ?? 0),

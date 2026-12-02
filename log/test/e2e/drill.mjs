@@ -126,6 +126,7 @@ async function main() {
   const indexer = new Indexer({ chain, stateFile: path.join(data, 'indexer-state.json') });
   await indexer.poll();
   const st = indexer.state;
+  assert.equal(st.domain, await chain.read(c => c.getGenesisHash()), 'indexer state.domain = base58 genesis hash (api/v1 reads it)');
   const ringNow = await chain.batchLog(logs.H);
   for (let s = 0; s < 4; s++) {
     const b = st.batches[`${K.H.publicKey.toBase58()}/${s}`];

@@ -28,7 +28,7 @@ export class LogService {
   domainNow() {
     if (this.domain) return this.domain;
     const d = this.indexer()?.domain;
-    return d ? fromHex(d, 32) : null;
+    return d ? (/^[0-9a-f]{64}$/.test(d) ? fromHex(d, 32) : fromB58(d, 32)) : null;
   }
 
   indexer() {

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyState, apply, mergeAccounts } from '../lib/fold.mjs';
+import { b58 } from '../../log/lib/bytes.mjs';
 
 const N = 'Notary1111111111111111111111111111111111111', W1 = 'Wit1111111111111111111111111111111111111111', W2 = 'Wit2222222222222222222222222222222222222222';
 test('fold: a notary\'s life, batches with cosigner sets, epochs, a fault, CPI callers, tabs', () => {
@@ -30,7 +31,8 @@ test('fold: a notary\'s life, batches with cosigner sets, epochs, a fault, CPI c
   assert.equal(s.faults[0].kind, 'omission'); assert.equal(s.faults[0].bounty, '3');
   assert.equal(s.tabs.Tab1.settled, '200');
   assert.equal(s.witnesses.find(w => w.pubkey === W2).cosigns, 2);
-  mergeAccounts(s, { slot: 99, config: { counters: { calls_paid: 4n, batches: 1n }, params: { witness_quorum: 3, fee_per_call: 50000n } }, pools: { fidelity: 40 }, notaries: { [N]: { grade: 0, status: 3, measurement: new Uint8Array(32), next_seq: 1n, fault_seq: 0n } } });
-  assert.equal(s.config.calls_paid, 4); assert.equal(s.config.witness_quorum, 3); assert.equal(s.pools.fidelity, 40); assert.equal(s.slot, 99);
+  const genesis = new Uint8Array(32).fill(7);
+  mergeAccounts(s, { slot: 99, config: { domain: genesis, counters: { calls_paid: 4n, batches: 1n }, params: { witness_quorum: 3, fee_per_call: 50000n } }, pools: { fidelity: 40 }, notaries: { [N]: { grade: 0, status: 3, measurement: new Uint8Array(32), next_seq: 1n, fault_seq: 0n } } });
+  assert.equal(s.domain, b58(genesis), 'domain = base58 of Config.domain'); assert.equal(s.config.calls_paid, 4); assert.equal(s.config.witness_quorum, 3); assert.equal(s.pools.fidelity, 40); assert.equal(s.slot, 99);
   assert.doesNotThrow(() => JSON.stringify(s));
 });
