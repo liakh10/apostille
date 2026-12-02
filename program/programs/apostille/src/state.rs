@@ -105,8 +105,8 @@ pub struct Params {
     /// Lamports one settle may move from one tab.
     pub max_settle: u64,
     pub close_delay: u64,
-    /// A batch every `batch_slots` or at `max_leaves`: post_batch refuses a batch sooner than `batch_slots` after the notary's previous
-    /// one unless it is full (AP-26: no stream of tiny batches).
+    /// Informational for the gateway: a batch every `batch_slots` or at `max_leaves` (A2-01: not enforced on chain; tiny batches earn
+    /// witnesses nothing extra since the AP-26 budget comes from settled fees).
     pub batch_slots: u64,
     pub max_leaves: u32,
     /// Snapshotted into a notary at `propose_notary`.
@@ -134,6 +134,8 @@ pub struct Params {
     pub bond_target: u64,
     /// Slots after `retire_notary` before its bond can be withdrawn.
     pub unbond_slots: u64,
+    /// A2-07: a retired notary settles only this many slots after retiring; then its meter slots can be freed (`free_meter`).
+    pub retire_settle_slots: u64,
     /// AP-15: the least bond a witness registers with.
     pub witness_bond: u64,
     /// Slots between a witness's `request_leave` and its bond coming back.
@@ -177,6 +179,7 @@ impl Params {
             fault_cap: 10 * LAMPORTS,
             bond_target: 2 * LAMPORTS,
             unbond_slots: 432_000,
+            retire_settle_slots: 9_000,
             witness_bond: LAMPORTS / 10,
             witness_unbond: 216_000,
             vouch_min_bond: LAMPORTS / 10,
@@ -221,6 +224,7 @@ impl Params {
             && self.fault_cap <= 100 * LAMPORTS
             && (LAMPORTS / 10..=100 * LAMPORTS).contains(&self.bond_target)
             && (MIN_NOTICE..=3_024_000).contains(&self.unbond_slots)
+            && (MIN_WINDOW..=216_000).contains(&self.retire_settle_slots)
             && (LAMPORTS / 100..=10 * LAMPORTS).contains(&self.witness_bond)
             && (MIN_NOTICE..=3_024_000).contains(&self.witness_unbond)
             && self.vouch_min_bond >= self.witness_bond
@@ -271,6 +275,8 @@ pub struct Config {
     /// $APOSTILLE (zero until `set_root_mint`, which runs once).
     pub root_mint: Pubkey,
     pub root_decimals: u8,
+    /// A2-09: the cluster's genesis hash, inside every signed promise, head and settle message.
+    pub domain: [u8; 32],
     pub params: Params,
     pub counters: Counters,
     pub live: Live,
@@ -620,6 +626,8 @@ pub struct Settled {
     pub calls: u64,
     pub amount: u64,
     pub exempt: u64,
+    /// A2-02/03: exempt calls not admitted (no fresh holder record on this tab, or over today's quota): dropped, never blocking.
+    pub exempt_dropped: u64,
     pub tokens_in: u64,
     pub tokens_out: u64,
     pub unsettled_calls: u64,

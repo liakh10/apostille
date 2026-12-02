@@ -28,7 +28,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { web3, here, SITE, flag, has, home, sleep, t, sol, guard, pickUrl, isLocal, connOf, loadKey, pubOf, makeAp, makeSender, solOps, authorityOf } from './ops.mjs';
+import { web3, here, SITE, flag, has, home, sleep, t, sol, guard, pickUrl, isLocal, connOf, loadKey, pubOf, makeAp, makeSender, solOps, authorityOf, bs58 } from './ops.mjs';
 guard();
 const require = createRequire(import.meta.url);
 const P = require('@pump-fun/pump-sdk');
@@ -128,12 +128,13 @@ let c = await readConfig();
 if (!c) {
   if (DRY) console.log('  init_config would run (admin = dev = this wallet, the launch parameters)');
   else {
-    await send([await m.initConfig().accountsPartial({ admin: dev, config: K.config, witnessPool: K.pool(1), fidelity: K.pool(2), treasury: K.pool(3), programData: K.programData }).instruction()], 'init_config: admin and dev = this wallet, the launch parameters', { units: 200_000 });
+    await send([await m.initConfig([...bs58.decode(await conn.getGenesisHash())]).accountsPartial({ admin: dev, config: K.config, witnessPool: K.pool(1), fidelity: K.pool(2), treasury: K.pool(3), programData: K.programData }).instruction()], 'init_config: admin and dev = this wallet, the launch parameters, domain = this cluster\'s genesis hash', { units: 200_000 });
     c = await readConfig();
   }
 }
 if (c) {
   if (!c.admin.equals(dev)) { console.log(`  the admin is ${c.admin.toBase58()}, not this wallet: stopped\n`); process.exit(1); }
+  if (!Buffer.from(c.domain).equals(Buffer.from(bs58.decode(await conn.getGenesisHash())))) { console.log('  the config\'s domain is not this cluster\'s genesis hash: stopped\n'); process.exit(1); }
   console.log(`  config: fee ${sol(c.params.feePerCall)} SOL per call, split ${c.params.opsBps}/${c.params.witnessBps}/${c.params.fidelityBps}/${c.params.treasuryBps}, epochs of ${c.params.epochBatches} batches, genesis rule ${c.genesisRequired ? 'on' : 'off'}`);
 }
 

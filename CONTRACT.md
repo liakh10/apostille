@@ -34,9 +34,9 @@ Program id (local and planned mainnet): `3JxefZgJaz6XTuzcZ9qvBQbBnBDTVWsebvtgANr
 | tag | length | used for |
 |---|---|---|
 | `APOSTILLE-1` | 11 | receipt leaf |
-| `APOSTILLE-PROMISE-1` | 19 | promise message |
-| `APOSTILLE-HEAD-1` | 16 | signed batch head = what `post_batch` posts |
-| `APOSTILLE-SETTLE-1` | 18 | the notary's signed meter = what `settle` applies |
+| `APOSTILLE-PROMISE-2` | 19 | promise message (v2: + cluster domain, A2-09) |
+| `APOSTILLE-HEAD-2` | 16 | signed batch head = what `post_batch` posts (v2: + domain) |
+| `APOSTILLE-SETTLE-2` | 18 | the notary's signed meter = what `settle` applies (v2: + domain) |
 | `APOSTILLE-BATCH-2` | 17 | batch leaf folded into an epoch (v2 commits the cosigner set, FZ-04) |
 | `APOSTILLE-COSIGN-2` | 18 | cosign sample index (v2: seeded by a slot hash after the post, AP-16) |
 | `APOSTILLE-NOTARY-1` | 18 | attestation report_data binding |
@@ -75,7 +75,7 @@ after the epoch of its old batch is folded (`FoldFirst`); epochs ≤ RING/2 batc
 The IDL is the list (args, accounts, errors, events). Rules that are not visible in it:
 - **Params** (`Config.params`, launch values / hard caps): fee_per_call 50,000 / ≤ 5,000,000 · split 5500/1500/2000/1000 bps (sum 10,000,
   fidelity ≥ 1,000, witness ≥ 500, treasury ≤ 2,000) · exempt_quota 2,000 / ≤ 100,000 · holder_min 1,000,000 whole tokens · exempt_slots,
-  day_slots 216,000 · tab deposit 0.001..100 SOL (cap 1,000) · max_settle 1 SOL · close_delay 9,000 · batch_slots 150 (a non-full batch sooner than this after the previous is refused, `TooSoon`) · max_leaves 4,096 /
+  day_slots 216,000 · tab deposit 0.001..100 SOL (cap 1,000) · max_settle 1 SOL · close_delay 9,000 · batch_slots 150 (for the gateway; not enforced on chain, A2-01) · max_leaves 4,096 /
   ≤ 16,384 · max_merge_slots 600 · cosign_delay 2 (1..32) · cosign_window 450 (≤ 480, inside SlotHashes) · cosign_k 7 · witness_quorum 3 · epoch_batches 512 (64..RING/2, AP-30) ·
   measurement_delay 216,000 · notary_delay 9,000 (floors 9,000) · vouch_quorum 2 · fault_bps 1,000 (≤ 2,500) · fault_cap 10 SOL (0.1..100) ·
   bond_target 2 SOL · unbond_slots 432,000 · witness_bond 0.1 SOL · witness_unbond 216,000 · vouch_min_bond 0.1 SOL · vouch_age 432,000 ·
@@ -91,6 +91,9 @@ The IDL is the list (args, accounts, errors, events). Rules that are not visible
   `min(fault_cap, fund_before·fault_bps, forfeited)` is paid from the fund: the fund never shrinks on a fault; a notary with nothing to
   forfeit yields no bounty.
 - **Fidelity Fund:** it pays every proven fault while the program runs (the bounty rule above). Nothing else is promised about it.
+- **Retired notaries** (A2-07): settle only within retire_settle_slots (9,000) after retire_notary; their witness share (and the
+  accrual unassigned at retirement) goes to the treasury. `free_meter` (permissionless) frees a tab's meter slot of a faulted notary, or
+  of a retired one after that window (A2-05). Admin closing (`close_notary`) needs no unbond wait (disclosed, A2-13).
 - **Witness pay** (AP-26): the witness share of every settle accrues to the settling notary (`Notary.witness_accrued`); each batch it
   posts takes all of it as the batch's budget (cosign entry); each of the first cosign_k cosigners earns budget / cosign_k. A batch posted
   with nothing settled since pays witnesses 0; the unearned rest returns to the notary's accrual when the cosign entry is reused.
@@ -117,10 +120,12 @@ flags: bit0 streamed · bit1 salted · bit2 published · bits3-4 grade claimed (
 Decoders refuse: version ≠ 1, a string > 64 bytes, trailing bytes, reserved bits, grade 3.
 ```
 leaf        = sha256(0x00 ‖ "APOSTILLE-1" ‖ receipt)                                                       (RFC 6962 leaf)
-promise msg = "APOSTILLE-PROMISE-1" ‖ program_id ‖ notary ‖ u64 batch_seq ‖ u32 leaf_index ‖ leaf ‖ u64 issue_slot        135 B
-head msg    = "APOSTILLE-HEAD-1" ‖ program_id ‖ notary ‖ u64 seq ‖ u32 size ‖ root ‖ u64 first_after_slot ‖ u64 last_after_slot  140 B
-settle msg  = "APOSTILLE-SETTLE-1" ‖ program_id ‖ tab ‖ u64 generation (= Tab.opened_slot) ‖ u64 paid_calls ‖ u64 exempt_calls ‖
-              u64 tokens_in ‖ u64 tokens_out ‖ meter_root                                                              154 B
+promise msg = "APOSTILLE-PROMISE-2" ‖ program_id ‖ domain ‖ notary ‖ u64 batch_seq ‖ u32 leaf_index ‖ leaf ‖ u64 issue_slot  167 B
+head msg    = "APOSTILLE-HEAD-2" ‖ program_id ‖ domain ‖ notary ‖ u64 seq ‖ u32 size ‖ root ‖ u64 first_after_slot ‖
+              u64 last_after_slot                                                                                     172 B
+settle msg  = "APOSTILLE-SETTLE-2" ‖ program_id ‖ domain ‖ tab ‖ u64 generation (= Tab.opened_slot) ‖ u64 paid_calls ‖
+              u64 exempt_calls ‖ u64 tokens_in ‖ u64 tokens_out ‖ meter_root                                          186 B
+domain      = Config.domain = the cluster's genesis hash (32 bytes), set by init_config (A2-09); vectors use mainnet-beta's
 batch leaf  = sha256(0x00 ‖ "APOSTILLE-BATCH-2" ‖ u64 seq ‖ u32 size ‖ root ‖ u64 posted_slot ‖ u8 cosigns ‖ signers_hash)
 signers_hash: h0 = 32 zero bytes, h(i+1) = sha256(h(i) ‖ witness_pubkey(i)) in cosign order (kept per batch in the ring)
 sample      = u32_le(sha256("APOSTILLE-COSIGN-2" ‖ seed ‖ root ‖ witness_pubkey)[0..4]) mod size
@@ -219,14 +224,15 @@ AP-10 (what the response commit covers), AP-28 (no open relay), AP-29 (streams s
 - `Tab` holds lamports = rent + deposit − settled, always. `min_grade` (0..2) chosen at open: only notaries of that grade or above settle
   it. A settle applies the notary's signed cumulative meter (per notary, up to 4 notaries per tab): paid calls are charged
   `min(tab.fee, config fee)` each, as many as fit in min(deposit − settled, daily_cap − spent_today, max_settle); the rest stays for a
-  later settle. Exempt calls need the owner's `Holder` account (remaining account 0) pointing at this tab and refreshed within a day; the
-  quota is per owner per day (AP-13). A replayed message moves nothing; a reopened tab has a new generation (AP-12).
+  later settle. Exempt calls are admitted when the owner's `Holder` account (remaining account 0) points at this tab and was refreshed
+  within a day, up to the owner's daily quota (clamped, AP-13/A2-03); the rest are dropped (event `exempt_dropped`) and never block
+  the paid part or the meter (A2-02). A replayed message moves nothing; a reopened tab has a new generation (AP-12).
 - Split of a settled amount: ops = ⌊a·5500/10⁴⌋ to the settling notary's account (bond until bond_target, then ops earnings drawn by
   its ops payer), witnesses ⌊a·1500/10⁴⌋, Fidelity Fund ⌊a·2000/10⁴⌋, treasury the rest. Vectors: `fee_splits`.
 - `request_close` → `close_tab` after close_delay (permissionless; a final settle may land in the window); everything left to the owner.
 - Known issue AP-13 (residual, disclosed): the exemption checks the balance at `refresh_exempt` only; one bag moved between wallets can
   refresh several owners within exempt_slots. Bounded by the per-owner daily quota and exempt_slots; a snapshot rule is phase 1.5.
-- `refresh_exempt`: the owner's token account of the root mint (SPL Token or Token-2022, mint/owner/amount read by hand) with ≥ holder_min
+- `refresh_exempt` is signed by the tab owner (A2-02): the owner's token account of the root mint (SPL Token or Token-2022, mint/owner/amount read by hand) with ≥ holder_min
   whole tokens points the owner's one `Holder` at a tab until now + exempt_slots.
 
 Changes:
@@ -243,3 +249,6 @@ Changes:
   proofs take an `OldBatch` (root, size, posted_slot, cosigns, signers_hash, epoch path) + the Epoch account for a batch out of the ring;
   BatchLog 106,056 B. AP-34 example bounty checks the answer (staged response + expected verdict).
 - 2026-12-02 · program · §2: the Fidelity Fund line (pays every proven fault while the program runs), per the lead's decision on closing.
+- 2026-12-02 · program · audit2: A2-09 domain in promise/head/settle (tags -2, 167/172/186 B), init_config(domain); A2-01/A2-11 no on-chain
+  batch spacing; A2-02/03 exempt never blocks paid, clamped quota, owner-signed refresh_exempt; A2-05 free_meter; A2-07 retired settle
+  window + witness share to treasury; A2-12 example consumer: temperature 0 + exact verdict field; A2-13 disclosed.

@@ -7,12 +7,12 @@ use anchor_lang::prelude::*;
 use crate::errors::ApostilleError;
 
 pub const TAG_LEAF: &[u8] = b"APOSTILLE-1";
-pub const TAG_PROMISE: &[u8] = b"APOSTILLE-PROMISE-1";
-pub const TAG_HEAD: &[u8] = b"APOSTILLE-HEAD-1";
+pub const TAG_PROMISE: &[u8] = b"APOSTILLE-PROMISE-2";
+pub const TAG_HEAD: &[u8] = b"APOSTILLE-HEAD-2";
 pub const TAG_NOTARY: &[u8] = b"APOSTILLE-NOTARY-1";
 pub const TAG_COSIGN: &[u8] = b"APOSTILLE-COSIGN-2";
 pub const TAG_BATCH: &[u8] = b"APOSTILLE-BATCH-2";
-pub const TAG_SETTLE: &[u8] = b"APOSTILLE-SETTLE-1";
+pub const TAG_SETTLE: &[u8] = b"APOSTILLE-SETTLE-2";
 
 pub const RECEIPT_VERSION: u8 = 1;
 pub const MODEL_MAX: usize = 64;
@@ -22,9 +22,11 @@ pub const RECEIPT_MAX: usize = RECEIPT_FIXED + 2 * MODEL_MAX;
 /// Merkle proofs are at most this many hashes (trees of up to 2^32 leaves).
 pub const PROOF_MAX: usize = 32;
 
-pub const PROMISE_LEN: usize = 19 + 32 + 32 + 8 + 4 + 32 + 8;
-pub const HEAD_LEN: usize = 16 + 32 + 32 + 8 + 4 + 32 + 8 + 8;
-pub const SETTLE_LEN: usize = 18 + 32 + 32 + 8 + 8 * 4 + 32;
+/// A2-09: every signed message carries the cluster `domain` (Config.domain, the cluster's genesis hash set at init_config) right after
+/// the program id, so a message signed for one cluster never counts on another.
+pub const PROMISE_LEN: usize = 19 + 32 + 32 + 32 + 8 + 4 + 32 + 8;
+pub const HEAD_LEN: usize = 16 + 32 + 32 + 32 + 8 + 4 + 32 + 8 + 8;
+pub const SETTLE_LEN: usize = 18 + 32 + 32 + 32 + 8 + 8 * 4 + 32;
 
 /// flags (u16): bit 0 streamed, 1 salted, 2 published, 3-4 grade (0 B, 1 A, 2 A+), 5 upstream_error, 6 exempt (holder quota),
 /// 7 x402 (paid per call, no tab); bits 8-15 reserved and zero in version 1.
@@ -220,49 +222,67 @@ impl Streamer {
     }
 }
 
-/// promise message (135 bytes) = "APOSTILLE-PROMISE-1" || program_id || notary || batch_seq u64 || leaf_index u32 || leaf ||
+/// promise message (167 bytes) = "APOSTILLE-PROMISE-2" || program_id || domain || notary || batch_seq u64 || leaf_index u32 || leaf ||
 /// issue_slot u64. The notary signs it when the leaf is final; the batch is due by issue_slot + max_merge_slots.
-pub fn promise_msg(program: &Pubkey, notary: &Pubkey, seq: u64, index: u32, leaf: &[u8; 32], issue_slot: u64) -> [u8; PROMISE_LEN] {
+pub fn promise_msg(program: &Pubkey, domain: &[u8; 32], notary: &Pubkey, seq: u64, index: u32, leaf: &[u8; 32], issue_slot: u64) -> [u8; PROMISE_LEN] {
     let mut m = [0u8; PROMISE_LEN];
-    m[..19].copy_from_slice(TAG_PROMISE);
-    m[19..51].copy_from_slice(program.as_ref());
-    m[51..83].copy_from_slice(notary.as_ref());
-    m[83..91].copy_from_slice(&seq.to_le_bytes());
-    m[91..95].copy_from_slice(&index.to_le_bytes());
-    m[95..127].copy_from_slice(leaf);
-    m[127..135].copy_from_slice(&issue_slot.to_le_bytes());
+    let mut w = W { m: &mut m, at: 0 };
+    w.put(TAG_PROMISE);
+    w.put(program.as_ref());
+    w.put(domain);
+    w.put(notary.as_ref());
+    w.put(&seq.to_le_bytes());
+    w.put(&index.to_le_bytes());
+    w.put(leaf);
+    w.put(&issue_slot.to_le_bytes());
     m
 }
 
-/// head message (140 bytes) = "APOSTILLE-HEAD-1" || program_id || notary || batch_seq u64 || size u32 || root || first_after_slot u64
-/// || last_after_slot u64. `post_batch` posts exactly a signed head (the Ed25519 instruction right before it).
-pub fn head_msg(program: &Pubkey, notary: &Pubkey, seq: u64, size: u32, root: &[u8; 32], first_after: u64, last_after: u64) -> [u8; HEAD_LEN] {
-    let mut m = [0u8; HEAD_LEN];
-    m[..16].copy_from_slice(TAG_HEAD);
-    m[16..48].copy_from_slice(program.as_ref());
-    m[48..80].copy_from_slice(notary.as_ref());
-    m[80..88].copy_from_slice(&seq.to_le_bytes());
-    m[88..92].copy_from_slice(&size.to_le_bytes());
-    m[92..124].copy_from_slice(root);
-    m[124..132].copy_from_slice(&first_after.to_le_bytes());
-    m[132..140].copy_from_slice(&last_after.to_le_bytes());
-    m
-}
-
-/// settle message (154 bytes) = "APOSTILLE-SETTLE-1" || program_id || tab || tab generation (its opened_slot) u64 || paid_calls u64
-/// || exempt_calls u64 || tokens_in u64 || tokens_out u64 || meter_root. Cumulative counts: a replay moves nothing; the generation
-/// keeps a closed-and-reopened tab at the same address from old messages.
+/// head message (172 bytes) = "APOSTILLE-HEAD-2" || program_id || domain || notary || batch_seq u64 || size u32 || root ||
+/// first_after_slot u64 || last_after_slot u64. `post_batch` posts exactly a signed head (the Ed25519 instruction right before it).
 #[allow(clippy::too_many_arguments)]
-pub fn settle_msg(program: &Pubkey, tab: &Pubkey, generation: u64, paid: u64, exempt: u64, tin: u64, tout: u64, meter_root: &[u8; 32]) -> [u8; SETTLE_LEN] {
-    let mut m = [0u8; SETTLE_LEN];
-    m[..18].copy_from_slice(TAG_SETTLE);
-    m[18..50].copy_from_slice(program.as_ref());
-    m[50..82].copy_from_slice(tab.as_ref());
-    for (k, v) in [generation, paid, exempt, tin, tout].iter().enumerate() {
-        m[82 + 8 * k..90 + 8 * k].copy_from_slice(&v.to_le_bytes());
-    }
-    m[122..154].copy_from_slice(meter_root);
+pub fn head_msg(program: &Pubkey, domain: &[u8; 32], notary: &Pubkey, seq: u64, size: u32, root: &[u8; 32], first_after: u64, last_after: u64) -> [u8; HEAD_LEN] {
+    let mut m = [0u8; HEAD_LEN];
+    let mut w = W { m: &mut m, at: 0 };
+    w.put(TAG_HEAD);
+    w.put(program.as_ref());
+    w.put(domain);
+    w.put(notary.as_ref());
+    w.put(&seq.to_le_bytes());
+    w.put(&size.to_le_bytes());
+    w.put(root);
+    w.put(&first_after.to_le_bytes());
+    w.put(&last_after.to_le_bytes());
     m
+}
+
+/// settle message (186 bytes) = "APOSTILLE-SETTLE-2" || program_id || domain || tab || tab generation (its opened_slot) u64 ||
+/// paid_calls u64 || exempt_calls u64 || tokens_in u64 || tokens_out u64 || meter_root. Cumulative counts: a replay moves nothing; the
+/// generation keeps a closed-and-reopened tab at the same address from old messages.
+#[allow(clippy::too_many_arguments)]
+pub fn settle_msg(program: &Pubkey, domain: &[u8; 32], tab: &Pubkey, generation: u64, paid: u64, exempt: u64, tin: u64, tout: u64, meter_root: &[u8; 32]) -> [u8; SETTLE_LEN] {
+    let mut m = [0u8; SETTLE_LEN];
+    let mut w = W { m: &mut m, at: 0 };
+    w.put(TAG_SETTLE);
+    w.put(program.as_ref());
+    w.put(domain);
+    w.put(tab.as_ref());
+    for v in [generation, paid, exempt, tin, tout] {
+        w.put(&v.to_le_bytes());
+    }
+    w.put(meter_root);
+    m
+}
+
+struct W<'a> {
+    m: &'a mut [u8],
+    at: usize,
+}
+impl W<'_> {
+    fn put(&mut self, b: &[u8]) {
+        self.m[self.at..self.at + b.len()].copy_from_slice(b);
+        self.at += b.len();
+    }
 }
 
 /// The batch leaf an epoch folds: sha256(0x00 || "APOSTILLE-BATCH-2" || seq u64 || size u32 || root || posted_slot u64 || cosigns u8

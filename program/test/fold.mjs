@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import * as A from '../lib/bytes.mjs';
-import { web3, makeAp, makeSender, loadKey, sleep } from '../ops.mjs';
+import { web3, makeAp, makeSender, loadKey, sleep, bs58 } from '../ops.mjs';
 const require = createRequire(import.meta.url);
 const { BN } = require('@coral-xyz/anchor');
 const { Connection, Keypair } = web3;
@@ -19,7 +19,8 @@ await conn.confirmTransaction(await conn.requestAirdrop(admin.publicKey, 100e9),
 const ap = makeAp(conn, admin.publicKey), { K, PID, m } = ap;
 const send = makeSender(conn, admin.publicKey, { local: true, signer: admin, quiet: true });
 const slot = () => conn.getSlot('confirmed');
-await send([await m.initConfig().accountsPartial({ admin: admin.publicKey, config: K.config, witnessPool: K.pool(1), fidelity: K.pool(2), treasury: K.pool(3), programData: K.programData }).instruction()], 'init');
+const DOMAIN = Buffer.from(bs58.decode(await conn.getGenesisHash()));
+await send([await m.initConfig([...DOMAIN]).accountsPartial({ admin: admin.publicKey, config: K.config, witnessPool: K.pool(1), fidelity: K.pool(2), treasury: K.pool(3), programData: K.programData }).instruction()], 'init');
 const c = await ap.fetch('config', K.config);
 await send([await m.setParams({ ...c.params, batchSlots: new BN(1), notaryDelay: new BN(2), cosignWindow: new BN(3), cosignDelay: new BN(1) }).accountsPartial({ admin: admin.publicKey, config: K.config }).instruction()], 'params');
 const nk = Keypair.generate(), log = Keypair.generate();
@@ -33,7 +34,7 @@ for (let s = 0; s < E; s++) {
   const leaves = receipts.map(A.leafHash), root = A.merkleRoot(leaves);
   batches.push({ receipts, leaves, root });
   while ((await slot()) <= last) await sleep(50);
-  const ps = await send([ap.ed25519(nk, A.headMsg(PID, nk.publicKey, s, 2, root, 1, 1)), await m.postBatch(new BN(s), [...root], 2, new BN(1), new BN(1)).accountsPartial({ payer: admin.publicKey, config: K.config, notary: K.notary(nk.publicKey), batchLog: log.publicKey, instructions: K.instructions }).instruction()], 'post ' + s);
+  const ps = await send([ap.ed25519(nk, A.headMsg(PID, DOMAIN, nk.publicKey, s, 2, root, 1, 1)), await m.postBatch(new BN(s), [...root], 2, new BN(1), new BN(1)).accountsPartial({ payer: admin.publicKey, config: K.config, notary: K.notary(nk.publicKey), batchLog: log.publicKey, instructions: K.instructions }).instruction()], 'post ' + s);
   last = (await conn.getSignatureStatuses([ps])).value[0].slot;
   if (s % 64 === 63) console.log(`  posted ${s + 1}/${E}`);
 }

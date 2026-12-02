@@ -120,12 +120,14 @@ pub mod apostille {
     /* ---------------- governance ---------------- */
 
     /// The program's upgrade authority makes the config (launch parameters, CONTRACT §2) and the four pools; it becomes admin and dev.
-    pub fn init_config(ctx: Context<InitConfig>) -> Result<()> {
+    /// `domain`: the cluster's genesis hash (A2-09: every signed message carries it, so none counts on another cluster).
+    pub fn init_config(ctx: Context<InitConfig>, domain: [u8; 32]) -> Result<()> {
         let auth = ext::upgrade_authority(&ctx.accounts.program_data, &crate::ID)?;
         require!(auth == Some(ctx.accounts.admin.key()), E::NotUpgradeAuthority);
         let c = &mut ctx.accounts.config;
         c.admin = ctx.accounts.admin.key();
         c.dev = ctx.accounts.admin.key();
+        c.domain = domain;
         c.params = Params::launch();
         c.params.check()?;
         c.bump = ctx.bumps.config;
@@ -298,12 +300,18 @@ pub mod apostille {
         Ok(())
     }
 
-    /// No more batches or settles from this notary; its posted batches keep verifying, its promises stay provable.
+    /// No more batches from this notary; its final settles only within `retire_settle_slots` (A2-07); its unassigned witness accrual
+    /// goes to the treasury (no batch of it will ever carry a budget). Its posted batches keep verifying, its promises stay provable.
     pub fn retire_notary(ctx: Context<AdminNotary>) -> Result<()> {
         let n = &mut ctx.accounts.notary;
         require!(n.status == N_PROPOSED || n.status == N_ACTIVE, E::NotaryState);
         n.status = N_RETIRED;
         n.retired_slot = now()?;
+        let acc = n.witness_accrued;
+        n.witness_accrued = 0;
+        ext::shift(&ctx.accounts.witness_pool.to_account_info(), &ctx.accounts.treasury.to_account_info(), acc)?;
+        ctx.accounts.witness_pool.outflow += acc;
+        ctx.accounts.treasury.inflow += acc;
         emit!(NotaryEvent { notary: n.key, index: n.index, action: 3, grade: n.grade, measurement: n.measurement, witness: Pubkey::default(), slot: now()? });
         Ok(())
     }
@@ -473,11 +481,10 @@ pub mod apostille {
         require!(!c.closing, E::Closing);
         let n = &mut ctx.accounts.notary;
         require!(n.status == N_ACTIVE, E::NotaryState);
-        ext::signed(&ctx.accounts.instructions, 1, &n.key, &head_msg(&crate::ID, &n.key, seq, size, &root, first_after_slot, last_after_slot))?;
+        ext::signed(&ctx.accounts.instructions, 1, &n.key, &head_msg(&crate::ID, &c.domain, &n.key, seq, size, &root, first_after_slot, last_after_slot))?;
         require!(seq == n.next_seq, E::BadSeq);
         require!(size >= 1 && size <= c.params.max_leaves, E::BadSize);
         require!(first_after_slot <= last_after_slot && last_after_slot <= slot, E::BadAfterRange);
-        require!(n.next_seq == 0 || size == c.params.max_leaves || slot >= n.last_post_slot + c.params.batch_slots, E::TooSoon);
         let info = ctx.accounts.batch_log.to_account_info();
         log::check(&info, &n.key)?;
         let mut d = info.try_borrow_mut_data()?;
@@ -552,7 +559,7 @@ pub mod apostille {
     pub fn prove_omission(ctx: Context<ProveFault>, seq: u64, index: u32, leaf: [u8; 32], issue_slot: u64, other: [u8; 32], proof: Vec<[u8; 32]>, old: Option<OldBatch>) -> Result<()> {
         faultable(&ctx.accounts.notary, seq)?;
         let key = ctx.accounts.notary.key;
-        ext::signed(&ctx.accounts.instructions, 1, &key, &promise_msg(&crate::ID, &key, seq, index, &leaf, issue_slot))?;
+        ext::signed(&ctx.accounts.instructions, 1, &key, &promise_msg(&crate::ID, &ctx.accounts.config.domain, &key, seq, index, &leaf, issue_slot))?;
         let e = batch_on_chain(&ctx.accounts.notary, &ctx.accounts.batch_log.to_account_info(), ctx.accounts.epoch.as_ref(), seq, old)?.ok_or(E::NotInRing)?;
         if index < e.size {
             require!(root_from_proof(index as u64, e.size as u64, &other, &proof) == Some(e.root), E::BadProof);
@@ -569,7 +576,7 @@ pub mod apostille {
         let slot = now()?;
         faultable(&ctx.accounts.notary, seq)?;
         let key = ctx.accounts.notary.key;
-        ext::signed(&ctx.accounts.instructions, 1, &key, &promise_msg(&crate::ID, &key, seq, index, &leaf, issue_slot))?;
+        ext::signed(&ctx.accounts.instructions, 1, &key, &promise_msg(&crate::ID, &ctx.accounts.config.domain, &key, seq, index, &leaf, issue_slot))?;
         let deadline = issue_slot.saturating_add(ctx.accounts.notary.max_merge_slots);
         let late = if issue_slot > slot {
             true
@@ -590,7 +597,8 @@ pub mod apostille {
         faultable(&ctx.accounts.notary, seq)?;
         let key = ctx.accounts.notary.key;
         let ix = &ctx.accounts.instructions;
-        let msg = |h: &Head| head_msg(&crate::ID, &key, seq, h.size, &h.root, h.first_after_slot, h.last_after_slot);
+        let domain = ctx.accounts.config.domain;
+        let msg = |h: &Head| head_msg(&crate::ID, &domain, &key, seq, h.size, &h.root, h.first_after_slot, h.last_after_slot);
         let (size, root) = match b {
             Some(b) => {
                 ext::signed(ix, 2, &key, &msg(&a))?;
@@ -742,9 +750,9 @@ pub mod apostille {
         Ok(())
     }
 
-    /// Permissionless: the tab owner's token account of the root mint holding at least `holder_min` whole tokens points the owner's
-    /// one exemption (`["holder", owner]`, AP-13: one bag, one quota) at this tab until now + `exempt_slots`. The token account is
-    /// passed explicitly (no account scans). The caller pays the holder account's rent the first time (back at close).
+    /// The tab owner (signer, A2-02: nobody else re-points it) shows its token account of the root mint holding at least
+    /// `holder_min` whole tokens: the owner's one exemption (`["holder", owner]`, AP-13: one bag, one quota) points at this tab until
+    /// now + `exempt_slots`. The token account is passed explicitly (no account scans). The owner pays the record's rent the first time.
     pub fn refresh_exempt(ctx: Context<RefreshExempt>) -> Result<()> {
         let slot = now()?;
         let c = &ctx.accounts.config;
@@ -772,12 +780,13 @@ pub mod apostille {
     pub fn settle<'info>(ctx: Context<'info, Settle<'info>>, paid_calls: u64, exempt_calls: u64, tokens_in: u64, tokens_out: u64, meter_root: [u8; 32]) -> Result<()> {
         let slot = now()?;
         let n = &ctx.accounts.notary;
-        require!(n.status == N_ACTIVE || n.status == N_RETIRED, E::NotaryState);
         let p = ctx.accounts.config.params;
+        let retired = n.status == N_RETIRED;
+        require!(n.status == N_ACTIVE || (retired && slot <= n.retired_slot + p.retire_settle_slots), E::NotaryState);
         let t = &mut ctx.accounts.tab;
         require!(n.grade >= t.min_grade, E::BadGrade);
         let tab_key = t.key();
-        ext::signed(&ctx.accounts.instructions, 1, &n.key, &settle_msg(&crate::ID, &tab_key, t.opened_slot, paid_calls, exempt_calls, tokens_in, tokens_out, &meter_root))?;
+        ext::signed(&ctx.accounts.instructions, 1, &n.key, &settle_msg(&crate::ID, &ctx.accounts.config.domain, &tab_key, t.opened_slot, paid_calls, exempt_calls, tokens_in, tokens_out, &meter_root))?;
         let tag = n.index as u32 + 1;
         let i = t.meters.iter().position(|m| m.notary == tag).or_else(|| t.meters.iter().position(|m| m.notary == 0)).ok_or(E::MeterFull)?;
         let mut m = t.meters[i];
@@ -791,19 +800,25 @@ pub mod apostille {
             t.day = day;
             t.spent_today = 0;
         }
+        // A2-02/03: exempt calls never block the paid part; those not admitted (no fresh holder record on this tab, or over today's
+        // quota, which is clamped) are dropped
+        let mut exempt_ok = 0u64;
         if d_exempt > 0 {
-            let hi = ctx.remaining_accounts.first().ok_or(E::NotExempt)?;
-            require!(hi.is_writable, E::NotExempt);
-            let mut h = Account::<Holder>::try_from(hi).map_err(|_| E::NotExempt)?;
-            require!(h.owner == t.owner && h.tab == tab_key, E::NotExempt);
-            require!(h.until_slot.saturating_add(p.day_slots) >= slot, E::NotExempt);
-            if h.day != day {
-                h.day = day;
-                h.used_today = 0;
+            if let Some(hi) = ctx.remaining_accounts.first() {
+                if hi.is_writable && hi.owner == &crate::ID {
+                    if let Ok(mut h) = Account::<Holder>::try_from(hi) {
+                        if h.owner == t.owner && h.tab == tab_key && h.until_slot.saturating_add(p.day_slots) >= slot {
+                            if h.day != day {
+                                h.day = day;
+                                h.used_today = 0;
+                            }
+                            exempt_ok = d_exempt.min((p.exempt_quota as u64).saturating_sub(h.used_today as u64));
+                            h.used_today += exempt_ok as u32;
+                            h.exit(&crate::ID)?;
+                        }
+                    }
+                }
             }
-            require!(h.used_today as u64 + d_exempt <= p.exempt_quota as u64, E::ExemptQuota);
-            h.used_today += d_exempt as u32;
-            h.exit(&crate::ID)?;
         }
         let fee = t.fee.min(p.fee_per_call);
         let calls = if fee == 0 {
@@ -821,7 +836,12 @@ pub mod apostille {
         t.meters[i] = m;
         t.settled += amount;
         t.spent_today += amount;
-        let parts = split(amount, &p);
+        let mut parts = split(amount, &p);
+        if retired {
+            // A2-07: no batch of a retired notary will carry a witness budget: its witness share goes to the treasury
+            parts[3] += parts[1];
+            parts[1] = 0;
+        }
         let tab_info = t.to_account_info();
         let a = ctx.accounts;
         for (pool, part) in [(&mut a.witness_pool, parts[1]), (&mut a.fidelity, parts[2]), (&mut a.treasury, parts[3])] {
@@ -839,11 +859,24 @@ pub mod apostille {
         }
         let k = &mut a.config.counters;
         k.calls_paid += calls;
-        k.calls_exempt += d_exempt;
+        k.calls_exempt += exempt_ok;
         k.tokens_in += d_in;
         k.tokens_out += d_out;
         k.fees_settled += amount;
-        emit!(Settled { tab: a.tab.key(), notary: a.notary.key, calls, amount, exempt: d_exempt, tokens_in: d_in, tokens_out: d_out, unsettled_calls: d_paid - calls, meter_root });
+        emit!(Settled { tab: a.tab.key(), notary: a.notary.key, calls, amount, exempt: exempt_ok, exempt_dropped: d_exempt - exempt_ok, tokens_in: d_in, tokens_out: d_out, unsettled_calls: d_paid - calls, meter_root });
+        Ok(())
+    }
+
+    /// Permissionless (A2-05): frees a tab's meter slot held by a faulted notary, or by a retired one after `retire_settle_slots`.
+    pub fn free_meter(ctx: Context<FreeMeter>) -> Result<()> {
+        let slot = now()?;
+        let n = &ctx.accounts.notary;
+        let p = ctx.accounts.config.params;
+        require!(n.status == N_FAULTED || (n.status == N_RETIRED && slot > n.retired_slot + p.retire_settle_slots), E::NotaryState);
+        let t = &mut ctx.accounts.tab;
+        let tag = n.index as u32 + 1;
+        let i = t.meters.iter().position(|m| m.notary == tag).ok_or(E::NothingToMove)?;
+        t.meters[i] = Meter::default();
         Ok(())
     }
 
@@ -1081,6 +1114,10 @@ pub struct AdminNotary<'info> {
     pub config: Box<Account<'info, Config>>,
     #[account(mut, seeds = [NOTARY_SEED, notary.key.as_ref()], bump = notary.bump)]
     pub notary: Box<Account<'info, Notary>>,
+    #[account(mut, seeds = [POOL_SEED, &[POOL_WITNESS]], bump = witness_pool.bump)]
+    pub witness_pool: Account<'info, Pool>,
+    #[account(mut, seeds = [POOL_SEED, &[POOL_TREASURY]], bump = treasury.bump)]
+    pub treasury: Account<'info, Pool>,
 }
 
 #[derive(Accounts)]
@@ -1263,7 +1300,7 @@ pub struct OwnerTab<'info> {
 
 #[derive(Accounts)]
 pub struct RefreshExempt<'info> {
-    #[account(mut)]
+    #[account(mut, address = tab.owner @ E::NotTabOwner)]
     pub payer: Signer<'info>,
     #[account(mut, seeds = [CONFIG_SEED], bump = config.bump)]
     pub config: Box<Account<'info, Config>>,
@@ -1292,6 +1329,16 @@ pub struct Settle<'info> {
     pub treasury: Box<Account<'info, Pool>>,
     /// CHECK: the instructions sysvar (address checked in `ext::signed`)
     pub instructions: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
+pub struct FreeMeter<'info> {
+    #[account(seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(seeds = [NOTARY_SEED, notary.key.as_ref()], bump = notary.bump)]
+    pub notary: Box<Account<'info, Notary>>,
+    #[account(mut, seeds = [TAB_SEED, tab.owner.as_ref(), &tab.id.to_le_bytes()], bump = tab.bump)]
+    pub tab: Box<Account<'info, Tab>>,
 }
 
 #[derive(Accounts)]

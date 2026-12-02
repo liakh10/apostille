@@ -5,9 +5,12 @@
 //! counts). `claim` CPIs `apostille::verify` with the receipt and its proof; the payout moves only if Apostille's return data, read
 //! straight from the runtime and checked to come from the Apostille program itself, meets the policy, and only to the claimer who
 //! signs and whose own Apostille tab paid for the sealed call (AP-31: a receipt seen in flight cannot be claimed by someone else).
-//! The answer's content counts too (AP-34): the claimer stages the canonical response it received (`stage_open`, `stage_write`, up to
-//! 10,000 bytes) and reveals the call's salt; `claim` recomputes response_commit = sha256("APOSTILLE-RESP-1" || salt || response) and
-//! requires the bounty's expected verdict bytes inside the response. A sealed "no" does not pay.
+//! The answer's content counts too (AP-34, A2-12): the claimer stages the canonical request and response of the call (`stage_open`,
+//! `stage_write`, up to 10,000 bytes together) and reveals the call's salt; `claim` recomputes both commits
+//! (sha256("APOSTILLE-REQ-1" || salt || request), sha256("APOSTILLE-RESP-1" || salt || response)), requires `"temperature":0` in the
+//! request (no resampling until a yes) and the response's first text field to be exactly the verdict (a parsed field, not a
+//! substring: "I will not say YES" does not match). A sealed "no" does not pay. Limitation of an example: a claimer who asks the same
+//! question again still gets a new receipt; with temperature 0 the answer repeats.
 //! `check` runs the same CPI without money and logs what came back (the lab uses it).
 //!
 //! Copy this pattern: never trust return data without checking its program id (Anchor's `Return::get` does not), and pass the
@@ -20,6 +23,22 @@ use apostille::state::{EpochProof, VerifyResult};
 pub const STAGE_MAX: u32 = 10_000;
 pub const VERDICT_MAX: usize = 32;
 pub const TAG_RESP: &[u8] = b"APOSTILLE-RESP-1";
+pub const TAG_REQ: &[u8] = b"APOSTILLE-REQ-1";
+
+/// `"key":value` present as a JSON member: the quoted key not preceded by a backslash, followed by `,` or `}` after the value.
+fn has_member(json: &[u8], member: &[u8]) -> bool {
+    json.windows(member.len() + 1)
+        .enumerate()
+        .any(|(i, w)| &w[..member.len()] == member && (w[member.len()] == b',' || w[member.len()] == b'}') && (i == 0 || json[i - 1] != b'\\'))
+}
+
+/// The value of the first `"text":"…"` member, exactly (no escape sequence allowed in a verdict).
+fn first_text(json: &[u8]) -> Option<&[u8]> {
+    let key = b"\"text\":\"";
+    let at = json.windows(key.len()).position(|w| w == key)? + key.len();
+    let end = json[at..].iter().position(|&c| c == b'"' || c == b'\\')?;
+    (json[at + end] == b'"').then(|| &json[at..at + end])
+}
 
 declare_id!("HEP4psQTmkaLoG4DRwcnFAGHET5y4Teeni21u2FoWxYz");
 
@@ -83,11 +102,12 @@ pub mod consumer {
         Ok(())
     }
 
-    /// A staging account for the canonical response the claimer received (its rent comes back at claim).
-    pub fn stage_open(ctx: Context<StageOpen>, len: u32) -> Result<()> {
-        require!(len >= 1 && len <= STAGE_MAX, ConsumerError::BadStage);
+    /// A staging account for the canonical request and response of the call (request first; its rent comes back at claim).
+    pub fn stage_open(ctx: Context<StageOpen>, len: u32, request_len: u32) -> Result<()> {
+        require!(len >= 1 && len <= STAGE_MAX && request_len < len, ConsumerError::BadStage);
         let st = &mut ctx.accounts.stage;
         st.owner = ctx.accounts.claimer.key();
+        st.request_len = request_len;
         st.data = vec![0u8; len as usize];
         Ok(())
     }
@@ -123,10 +143,11 @@ pub mod consumer {
             && b.request_commit == r.request_commit;
         require!(ok, ConsumerError::Policy);
         require!(r.tab == a.tab.key() && a.tab.owner == a.claimer.key(), ConsumerError::NotClaimersTab);
-        let resp = &a.stage.data;
+        let (req, resp) = a.stage.data.split_at(a.stage.request_len as usize);
+        require!(solana_sha256_hasher::hashv(&[TAG_REQ, &salt, req]).to_bytes() == r.request_commit, ConsumerError::WrongResponse);
         require!(solana_sha256_hasher::hashv(&[TAG_RESP, &salt, resp]).to_bytes() == r.response_commit, ConsumerError::WrongResponse);
-        let v = &b.verdict[..b.verdict_len as usize];
-        require!(resp.windows(v.len()).any(|w| w == v), ConsumerError::NoVerdict);
+        require!(has_member(req, b"\"temperature\":0"), ConsumerError::Policy);
+        require!(first_text(resp) == Some(&b.verdict[..b.verdict_len as usize]), ConsumerError::NoVerdict);
         msg!("sealed answer accepted: leaf {:?} batch {} grade {} witnesses {}", &r.leaf[..8], r.batch_seq, r.grade, r.witnesses);
         let pay = b.lamports;
         let bi = a.bounty.to_account_info();
@@ -172,6 +193,7 @@ pub struct Bounty {
 #[account]
 pub struct Stage {
     pub owner: Pubkey,
+    pub request_len: u32,
     pub data: Vec<u8>,
 }
 
@@ -197,13 +219,13 @@ pub struct OpenBounty<'info> {
 }
 
 #[derive(Accounts)]
-#[instruction(len: u32)]
+#[instruction(len: u32, request_len: u32)]
 pub struct StageOpen<'info> {
     #[account(mut)]
     pub claimer: Signer<'info>,
     /// CHECK: the bounty this stage is for (a seed only)
     pub bounty: UncheckedAccount<'info>,
-    #[account(init, payer = claimer, space = 8 + 32 + 4 + len as usize, seeds = [b"stage", claimer.key().as_ref(), bounty.key().as_ref()], bump)]
+    #[account(init, payer = claimer, space = 8 + 32 + 4 + 4 + len as usize, seeds = [b"stage", claimer.key().as_ref(), bounty.key().as_ref()], bump)]
     pub stage: Account<'info, Stage>,
     pub system_program: Program<'info, System>,
 }
