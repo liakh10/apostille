@@ -156,7 +156,9 @@ two live captures `gateway/test/vectors/live-anthropic-{buffered,stream}.json` (
   Credentials (authorization, x-api-key, x-goog-api-key, api-key, cookie, query `key`) never enter a commit, a log line or a file.
 - **response_commit** = sha256("APOSTILLE-RESP-1" ‖ salt[32] ‖ JCS(ResponseEnvelope)), ResponseEnvelope = `{v:1, status, body}`, or
   `{v:1, status, body_b64}` when the answer is not strict JSON, plus `error` (the stream's error event, verbatim) and `incomplete: true`
-  (no terminal event, a cut stream, or a dropped hostile index) when they apply. A compressed answer is committed decoded.
+  (no terminal event, a cut stream, or a dropped hostile index) when they apply. Terminal events: Anthropic `message_stop`; chat a
+  non-null `finish_reason` or `[DONE]` (a stream that lost only `[DONE]` is complete: its content is whole); Responses
+  `response.completed|incomplete|failed`; Google a `finishReason`. A compressed answer is committed decoded.
 - **What response_commit covers (AP-10):** the parsed answer, never the raw bytes on the wire; for a stream, the events assembled
   into the provider's non-streaming shape. Two streams that differ only in chunking, SSE comments, pings or whitespace commit alike; the
   receipt view says so (`response_commit_covers`).
@@ -210,7 +212,7 @@ two live captures `gateway/test/vectors/live-anthropic-{buffered,stream}.json` (
   gateway submits it and a TransferChecked of the actual fee; refused or unsealed calls move nothing. Leaf flag bit7, tab zero.
 
 Changes (gateway): 2026-12-02 · gateway · §4, §5 gateway half, §8 gateway half written from the code (`gateway/src/`), vectors above;
-AP-10 (what the response commit covers), AP-28 (no open relay), AP-29 (streams sealed only in the trailer).
+AP-10 (what the response commit covers), AP-28 (no open relay), AP-29 (streams sealed only in the trailer); terminal events named (fuzz note).
 
 ## §8 Tabs and settle (on-chain half)
 - `Tab` holds lamports = rent + deposit − settled, always. `min_grade` (0..2) chosen at open: only notaries of that grade or above settle

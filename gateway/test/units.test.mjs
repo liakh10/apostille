@@ -307,3 +307,14 @@ test('chain tab source: Tab and Holder decoded from account bytes (IDL layout), 
   await src.get(b58encode(tab));
   assert.equal(reads, 2, 'cached');
 });
+
+test('FZ-02: verifyProof refuses negative, fractional and out-of-range indexes', () => {
+  const L = Array.from({ length: 8 }, (_, i) => R.sha256(Buffer.from([0]), Buffer.from('l' + i)));
+  const rt = root(L);
+  const p = proof(L, 7);
+  assert.ok(verifyProof(L[7], 7, 8, p, rt));
+  for (const i of [-1, -9, 7.5, 8, NaN, '7', 2 ** 53]) assert.equal(verifyProof(L[7], i, 8, p, rt), false, String(i));
+  assert.equal(verifyProof(L[0], -1, 1, [], L[0]), false, 'a 1-leaf tree at index -1');
+  assert.equal(verifyProof(L[0], 0, 1, [], L[0]), true);
+  assert.equal(verifyProof(L[7], 7, 8, [...p, ...Array(30).fill(rt)], rt), false, 'paths longer than 32');
+});

@@ -34,7 +34,10 @@ export function proof(leaves, m) {
 
 /** RFC 9162 §2.1.3.2 verification. */
 export function verifyProof(leaf, index, size, path, expectedRoot) {
-  if (index >= size) return false;
+  // fuzz FZ-02: index and size are non-negative safe integers with index < size, and a path has at most 32 hashes (the program's
+  // PROOF_MAX); a negative index would otherwise alias another position (i mod n) in the bit arithmetic below
+  if (!Number.isSafeInteger(index) || !Number.isSafeInteger(size) || index < 0 || size < 1 || index >= size) return false;
+  if (!Array.isArray(path) || path.length > 32) return false;
   let fn = index, sn = size - 1, r = Buffer.from(leaf);
   for (const p of path) {
     if (sn === 0) return false;
