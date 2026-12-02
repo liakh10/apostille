@@ -1,7 +1,7 @@
 {
  "format": "apostille-audit-findings-1",
  "updated": "2026-12-02",
- "round": 2,
+ "round": 3,
  "severity_scale": {
   "Critical": "funds or receipt truth broken by an outsider, no preconditions",
   "High": "funds, fund integrity or receipt truth broken with a realistic precondition, or a stated trust point false",
@@ -31,7 +31,9 @@
     "2026-12-02 r0 opened"
    ],
    "progress": {
-    "program": "open: bytes.rs promise_msg is still seq||index||leaf (63 bytes)"
+    "program": "open: bytes.rs promise_msg is still seq||index||leaf (63 bytes)",
+    "gateway": "fixed in 1e9cd07: promise = tag||program_id||notary||seq||index||leaf||issue_slot",
+    "verifier": "witness checks the same message (log/lib/receipt.mjs promiseMsg)"
    }
   },
   {
@@ -55,7 +57,9 @@
     "2026-12-02 r2 program read: still open"
    ],
    "progress": {
-    "program": "open: prove_late deadline = after_slot + max_merge_slots"
+    "program": "open: prove_late deadline = after_slot + max_merge_slots",
+    "gateway": "fixed in 1e9cd07: index at finalize, issue_slot signed in the promise",
+    "verifier": "witness checks after_slot <= issue_slot <= landing slot (ISSUE_RANGE)"
    }
   },
   {
@@ -80,7 +84,8 @@
     "2026-12-02 r2 program half fixed in working tree"
    ],
    "progress": {
-    "program": "fixed in code: post_batch requires last_after_slot <= slot; prove_late faults after_slot > now; verify requires after_slot <= posted_slot. Witness half open"
+    "program": "fixed in code: post_batch requires last_after_slot <= slot; prove_late faults after_slot > now; verify requires after_slot <= posted_slot. Witness half open",
+    "verifier": "witness checks the after range against the head and the landing slot"
    }
   },
   {
@@ -209,7 +214,7 @@
    ],
    "progress": {
     "devx": "fixed in 49b67a7, proof green",
-    "gateway": "parser refuses dup keys, unsafe ints, lone surrogates (json.mjs); open: send upstream exactly the committed bytes, test with an upstream mock; AP-23 exponent form"
+    "gateway": "accepted as fixed: strict parser (dup keys, unsafe ints incl. exponent form, surrogates) + envelope with semantic headers and query; raw bytes forwarded, commit is the strict parse = what any provider parser reads"
    }
   },
   {
@@ -235,7 +240,7 @@
    ],
    "progress": {
     "devx": "fixed in 49b67a7, proof green",
-    "gateway": "open: gateway commit() is still sha256(salt || JCS) without REQ/RESP tags; SDK and gateway now disagree"
+    "gateway": "fixed in 1e9cd07: REQ/RESP tags, salt 32 bytes"
    }
   },
   {
@@ -295,10 +300,12 @@
    "fix": "Meter per (tab, notary) (TabMeter PDA) or one notary per tab; a generation counter in the Tab that settle names.",
    "history": [
     "2026-12-02 r0 opened",
-    "2026-12-02 r2 program: per-notary meters"
+    "2026-12-02 r2 program: per-notary meters",
+    "2026-12-02 r3 gateway half confirmed in 1e9cd07 (meter keyed by tab only)"
    ],
    "progress": {
-    "program": "half: meters per (tab, notary) on the tab; open: no generation, a reopened tab id restarts meters at 0 while the gateway meter may continue"
+    "program": "half: meters per (tab, notary) on the tab; open: no generation, a reopened tab id restarts meters at 0 while the gateway meter may continue",
+    "gateway": "confirmed: gateway Meter state is keyed by tab address only and persists across a close and reopen of the same PDA: a reopened tab is refused (deposit - old cumulative) or billed the old calls again at the next settle"
    }
   },
   {
@@ -411,7 +418,7 @@
    ],
    "progress": {
     "devx": "fixed in 49b67a7, proof green",
-    "gateway": "open: front must not log /t/* paths; gateway must check the program-id audience"
+    "gateway": "fixed in 1e9cd07: token signs program id; access log carries no path or query. Front (Vercel/Cloudflare) log rule still to check at deploy"
    }
   },
   {
@@ -444,14 +451,15 @@
    "proof": [
     "r0-sdk AP-19"
    ],
-   "status": "fixed",
+   "status": "verified",
    "round": 0,
    "where": "SDK verifyBundle",
    "problem": "Anyone can wrap a genuine promise in a one-leaf 'batch' (root = leaf) with no head signature and get level 'included'; a page showing 'in batch N' would say what was never checked.",
    "fix": "'included' only if the head signature verified (program id known) or the root equals a pinned / on-chain root; else stay 'promised' with a proof_consistent check.",
    "history": [
     "2026-12-02 r0 opened",
-    "2026-12-02 r1 fixed by devx 49b67a7 (included needs a signed head or pinned root); verify after two green runs"
+    "2026-12-02 r1 fixed by devx 49b67a7 (included needs a signed head or pinned root); verify after two green runs",
+    "2026-12-02 r3 verified: green in every run since 49b67a7"
    ]
   },
   {
@@ -511,14 +519,18 @@
     "r1-gateway AP-22a",
     "r1-gateway AP-22b"
    ],
-   "status": "open",
+   "status": "verified",
    "round": 1,
    "where": "gateway/src/canon.mjs AnthropicAssembler (content[d.index]), same pattern in the other assemblers' index handling",
    "problem": "A content_block_delta with index '__proto__' resolves content['__proto__'] to Array.prototype and mergeDelta writes Array.prototype.text (proven). index 'length' makes finish() throw; a numeric index like 4e8 makes Array.from allocate a huge array. The stream comes from an allow-listed provider (or whatever OpenRouter relays); a crashed notary loses in-flight leaves whose promises may be out, which turns into prove_late against us.",
    "fix": "Accept an index only if Number.isInteger(i) && 0 <= i < 4096 (and per choice/candidate indices alike), store blocks in a Map, drop the event otherwise and set incomplete; same for ChatAssembler tool_calls index and Google candidate index.",
    "history": [
-    "2026-12-02 r1 opened"
-   ]
+    "2026-12-02 r1 opened",
+    "2026-12-02 r3 verified: proof tests green twice against 1e9cd07 (+ SDK 3ccacef for AP-23)"
+   ],
+   "progress": {
+    "gateway": "fixed in 1e9cd07 (okIndex on blocks, choices, tool calls, candidates); extra proof AP-22c green"
+   }
   },
   {
    "id": "AP-23",
@@ -532,14 +544,15 @@
     "r1-gateway AP-23",
     "r1-gateway AP-23 (SDK half)"
    ],
-   "status": "open",
+   "status": "verified",
    "round": 1,
    "where": "gateway/src/json.mjs number(), SDK canonical.ts",
    "problem": "The safe-integer check runs only when the literal has no '.' or exponent. 12345678901234567890e0 and ...891e0 both parse to one double and share one commit; an arbitrary-precision provider parser would see two values.",
    "fix": "Refuse any number whose value is integral and |n| > 2^53-1 regardless of notation, or refuse literals with more than 17 significant digits.",
    "history": [
     "2026-12-02 r1 opened",
-    "2026-12-02 r2 SDK half fixed (3ccacef); gateway json.mjs still open"
+    "2026-12-02 r2 SDK half fixed (3ccacef); gateway json.mjs still open",
+    "2026-12-02 r3 verified: proof tests green twice against 1e9cd07 (+ SDK 3ccacef for AP-23)"
    ],
    "progress": {
     "devx": "fixed in 3ccacef, proof green x2"
@@ -608,6 +621,63 @@
    "fix": "Pay per cosigned leaf, not per batch: credit = min(cosign_bps x free, size x fee x witness_bps / cosign_k), or accrue the pool per epoch and split by cosigned leaves; enforce post_batch spacing (slot >= last_posted + batch_slots unless size == max_leaves); bond-weighted rules from AP-15 also apply to pay.",
    "history": [
     "2026-12-02 r2 opened (program working tree (uncommitted, read 12-02))"
+   ]
+  },
+  {
+   "id": "AP-27",
+   "severity": "Medium",
+   "title": "SEV-SNP check has no minimum TCB: a report from firmware with known breaks passes as Grade A",
+   "owner": [
+    "verifier"
+   ],
+   "proof": [
+    "r3-witness AP-27 (todo: fixture report with an old reported TCB)"
+   ],
+   "status": "open",
+   "round": 3,
+   "where": "witness/lib/attest/snp.mjs verifySnp",
+   "problem": "TDX has a TCB status policy (UpToDate, SWHardeningNeeded); SNP checks VCEK SPLs equal the report's REPORTED_TCB but never compares them to a minimum, so a chip on firmware with published attacks verifies and gets vouched.",
+   "fix": "A pinned minimum per field (bootloader, tee, snp, microcode) in roots/amd.json, refuse below it (SNP_TCB_MIN); also check CURRENT_TCB >= REPORTED_TCB and the policy's minimum ABI.",
+   "history": [
+    "2026-12-02 r3 opened"
+   ]
+  },
+  {
+   "id": "AP-28",
+   "severity": "Low",
+   "title": "Passthrough needs no tab: the gateway is an unauthenticated relay to the providers",
+   "owner": [
+    "gateway"
+   ],
+   "proof": [
+    "r3-gateway AP-28 (todo)"
+   ],
+   "status": "open",
+   "round": 3,
+   "where": "gateway/src/server.mjs handle(): Apostille-Passthrough or an unsealed route goes upstream before any tab check",
+   "problem": "Anyone can relay provider traffic through our egress IPs with their own keys (hide their origin, burn our capacity, get our IPs rate-limited or blocked by a provider, which takes sealed calls down too).",
+   "fix": "Require a tab token (or x402) for passthrough too, or rate-limit it per client hard; keep the unsealed helper routes (models, count_tokens) free but rate-limited.",
+   "history": [
+    "2026-12-02 r3 opened"
+   ]
+  },
+  {
+   "id": "AP-29",
+   "severity": "Low",
+   "title": "A streamed answer is labelled Apostille-Sealed: yes before it is sealed",
+   "owner": [
+    "gateway"
+   ],
+   "proof": [
+    "r3-gateway AP-29 (todo)"
+   ],
+   "status": "open",
+   "round": 3,
+   "where": "gateway/src/server.mjs streamed path: base headers (apostille-sealed: yes) are written with the first byte; a seal failure only shows in trailers",
+   "problem": "Trust point 6 says never an unsealed answer labelled sealed. Clients rarely read trailers; if finalize fails (log append error, disk full) the caller holds a stream labelled sealed with no receipt.",
+   "fix": "Send apostille-sealed: pending on streams; the trailer (and /r/:id) carries sealed or seal_failed; SDK/recipes read the receipt, not the header.",
+   "history": [
+    "2026-12-02 r3 opened"
    ]
   }
  ]

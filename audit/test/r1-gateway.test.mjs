@@ -54,3 +54,16 @@ test('AP-23 (SDK half): the SDK refuses exponent-form integers beyond 2^53 when 
   } catch { return; }
   assert.notEqual(ca, cb, 'two different decimal values, one commit');
 });
+
+test('AP-22c: chat choice / tool call and Google candidate indexes cannot reach a prototype either', opt, () => {
+  const before = Object.getOwnPropertyNames(Object.prototype).length;
+  const c = canon.assembler('chat.completions');
+  c.event({ data: JSON.stringify({ id: 'x', choices: [{ index: '__proto__', delta: { content: 'p' } }] }) });
+  c.event({ data: JSON.stringify({ id: 'x', choices: [{ index: 0, delta: { tool_calls: [{ index: '__proto__', function: { name: 'p' } }] } }] }) });
+  assert.doesNotThrow(() => c.finish());
+  const g = canon.assembler('google.generateContent');
+  g.event({ data: JSON.stringify({ candidates: [{ index: 'constructor', content: { parts: [{ text: 'p' }] } }] }) });
+  assert.doesNotThrow(() => g.finish());
+  assert.equal(Object.getOwnPropertyNames(Object.prototype).length, before);
+  assert.equal([].content, undefined);
+});

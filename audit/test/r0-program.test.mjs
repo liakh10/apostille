@@ -24,3 +24,6 @@ todo('C1-C2', 'the example consumer refuses return data set by a program other t
 todo('AP-24', 'after a self-proven late fault at seq 10, the omission at seq 3 is still provable and verify of the substituted leaf at seq 3 fails');
 todo('AP-25', 'program, gateway, SDK and verifier produce the same head, promise, batch leaf and epoch root for program/test/vectors.json');
 todo('AP-26', 'one owner posting 1-leaf batches every slot and cosigning with its own witnesses cannot take more than its leaves\' share of the pool');
+todo('AP-27', 'an SNP report whose reported TCB is below the pinned minimum is refused');
+todo('AP-28', 'passthrough without a tab token or payment is refused (or rate limited)');
+todo('AP-29', 'a streamed answer carries apostille-sealed: pending until the trailer says sealed');
