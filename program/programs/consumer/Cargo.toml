@@ -12,6 +12,7 @@ name = "consumer"
 [features]
 default = []
 quick = ["apostille/quick"]
+bench = ["apostille/bench"]
 cpi = ["no-entrypoint"]
 no-entrypoint = []
 no-log-ix-name = []

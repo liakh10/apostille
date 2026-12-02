@@ -78,7 +78,8 @@ export type Consumer = {
     {
       "name": "claim",
       "docs": [
-        "Pays the escrow to `claimer` when the sealed answer meets the policy; the bounty account's rent goes back to its creator."
+        "Pays the escrow to `claimer` when the sealed answer meets the policy and its staged response (with the revealed `salt`)",
+        "carries the verdict; the bounty's rent goes back to its creator, the stage's to the claimer."
       ],
       "discriminator": [
         62,
@@ -126,6 +127,32 @@ export type Consumer = {
                 "kind": "account",
                 "path": "bounty.id",
                 "account": "bounty"
+              }
+            ]
+          }
+        },
+        {
+          "name": "stage",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  103,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "claimer"
+              },
+              {
+                "kind": "account",
+                "path": "bounty"
               }
             ]
           }
@@ -180,11 +207,23 @@ export type Consumer = {
               }
             }
           }
+        },
+        {
+          "name": "salt",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
         }
       ]
     },
     {
       "name": "openBounty",
+      "docs": [
+        "`verdict`: the bytes the answer must contain (1..=32, e.g. `VERDICT: YES`), matched in the canonical response."
+      ],
       "discriminator": [
         70,
         22,
@@ -265,8 +304,107 @@ export type Consumer = {
           }
         },
         {
+          "name": "verdict",
+          "type": "bytes"
+        },
+        {
           "name": "lamports",
           "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "stageOpen",
+      "docs": [
+        "A staging account for the canonical response the claimer received (its rent comes back at claim)."
+      ],
+      "discriminator": [
+        41,
+        9,
+        126,
+        139,
+        3,
+        148,
+        177,
+        177
+      ],
+      "accounts": [
+        {
+          "name": "claimer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "bounty"
+        },
+        {
+          "name": "stage",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  103,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "claimer"
+              },
+              {
+                "kind": "account",
+                "path": "bounty"
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "len",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "stageWrite",
+      "discriminator": [
+        223,
+        105,
+        21,
+        216,
+        20,
+        119,
+        242,
+        211
+      ],
+      "accounts": [
+        {
+          "name": "claimer",
+          "signer": true
+        },
+        {
+          "name": "stage",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "offset",
+          "type": "u32"
+        },
+        {
+          "name": "bytes",
+          "type": "bytes"
         }
       ]
     }
@@ -283,6 +421,19 @@ export type Consumer = {
         69,
         242,
         234
+      ]
+    },
+    {
+      "name": "stage",
+      "discriminator": [
+        128,
+        95,
+        240,
+        157,
+        209,
+        159,
+        69,
+        179
       ]
     }
   ],
@@ -316,6 +467,21 @@ export type Consumer = {
       "code": 6002,
       "name": "notClaimersTab",
       "msg": "the sealed call was not paid from the claimer's own tab"
+    },
+    {
+      "code": 6003,
+      "name": "wrongResponse",
+      "msg": "the staged response does not match the receipt's response commit"
+    },
+    {
+      "code": 6004,
+      "name": "noVerdict",
+      "msg": "the response does not carry the expected verdict"
+    },
+    {
+      "code": 6005,
+      "name": "badStage",
+      "msg": "stage size or write out of range"
     }
   ],
   "types": [
@@ -357,6 +523,19 @@ export type Consumer = {
                 32
               ]
             }
+          },
+          {
+            "name": "verdict",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "verdictLen",
+            "type": "u8"
           },
           {
             "name": "lamports",
@@ -483,6 +662,22 @@ export type Consumer = {
           {
             "name": "tokensOut",
             "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "stage",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "data",
+            "type": "bytes"
           }
         ]
       }

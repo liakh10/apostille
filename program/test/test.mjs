@@ -376,7 +376,9 @@ await send(admin, [await foldIx(nB.publicKey, logB, 3)], 'fold 3');
 // evict 5..11 by posting 21..27 after folding epoch 4 (16..19) when ready
 await waitSlots(16);
 await send(admin, [await foldIx(nB.publicKey, logB, 4)], 'fold 4');
-for (let s = 21; s <= 27; s++) await post(nB, logB, s, mkBatch(nB.publicKey, s, 2, () => ({ after: 2, tab: s === 27 ? tab0 : null })));
+const SALT = H('the call salt'), RESP_YES = Buffer.from('{"content":[{"text":"VERDICT: YES, the claim holds","type":"text"}],"v":1}'), RESP_NO = Buffer.from('{"content":[{"text":"VERDICT: NO","type":"text"}],"v":1}');
+const respCommit = r => A.sha256('APOSTILLE-RESP-1', SALT, r);
+for (let s = 21; s <= 27; s++) await post(nB, logB, s, mkBatch(nB.publicKey, s, 2, i => (s === 27 ? { after: 2, tab: tab0, fields: { request_commit: H('req 27 0'), response_commit: respCommit(i === 0 ? RESP_YES : RESP_NO) } } : { after: 2 })));
 L = await ap.batchLog(logB);
 ok(!L.find(9) && L.find(12), 'batches 5..11 left the ring');
 {
@@ -396,21 +398,35 @@ ok(!L.find(9) && L.find(12), 'batches 5..11 left the ring');
 section('consumer bounty');
 {
   const creator = await fresh(5);
-  const modelHash = [...H(Buffer.from('claude-haiku-5-5-20261015'))], task = [...H('req 27 0')];
+  const modelHash = [...H(Buffer.from('claude-haiku-5-5-20261015'))], task = [...H('req 27 0')], verdict = [...Buffer.from('VERDICT: YES')];
   const bountyAddr = id => PublicKey.findProgramAddressSync([Buffer.from('bounty'), creator.publicKey.toBuffer(), new BN(id).toArrayLike(Buffer, 'le', 8)], C)[0];
-  const openB = async (id, mh, rc) => cons.m.openBounty(new BN(id), mh, 0, 0, rc, new BN(SOL / 2)).accountsPartial({ creator: creator.publicKey, bounty: bountyAddr(id) }).instruction();
+  const stageAddr = (who, id) => PublicKey.findProgramAddressSync([Buffer.from('stage'), who.publicKey.toBuffer(), bountyAddr(id).toBuffer()], C)[0];
+  const openB = async (id, mh, rc) => cons.m.openBounty(new BN(id), mh, 0, 0, rc, Buffer.from(verdict), new BN(SOL / 2)).accountsPartial({ creator: creator.publicKey, bounty: bountyAddr(id) }).instruction();
   await send(creator, [await openB(0, modelHash, task)], 'bounty 0');
   await send(creator, [await openB(1, [...H('gpt-6')], task)], 'bounty 1');
   await send(creator, [await openB(2, modelHash, [...H('another question')])], 'bounty 2');
   const b = batches.get(`${nB.publicKey.toBase58()}/27`);
-  const claimIx = async (id, claimer, apostille = PID) => cons.m.claim(Buffer.from(b.receipts[0]), proofOf(b, 0).map(p => [...p]), null).accountsPartial({ claimer: claimer.publicKey, tab: tab0, bounty: bountyAddr(id), creator: creator.publicKey, apostille, config: K.config, notary: K.notary(nB.publicKey), batchLog: logB, epoch: null }).instruction();
-  await refused(send(owner, [await claimIx(1, owner)], 'policy'), 'Policy', 'consumer: a sealed answer from another model does not pay');
-  await refused(send(owner, [await claimIx(2, owner)], 'task'), 'Policy', 'consumer: a sealed answer to another question (request_commit) does not pay');
-  await refused(send(other, [await claimIx(0, other)], 'steal'), 'NotClaimersTab', 'consumer: a receipt seen in flight cannot be claimed by someone else: the call was not paid from their tab (AP-31)');
-  await refused(send(owner, [await claimIx(0, owner, Keypair.generate().publicKey)], 'spoof'), 'InvalidProgramId', 'consumer: a fake Apostille program id is refused by the CPI account check');
+  const stage = async (who, id, bytes) => {
+    await send(who, [await cons.m.stageOpen(bytes.length).accountsPartial({ claimer: who.publicKey, bounty: bountyAddr(id), stage: stageAddr(who, id) }).instruction()], 'stage open');
+    for (let o = 0; o < bytes.length; o += 600) await send(who, [await cons.m.stageWrite(o, bytes.subarray(o, o + 600)).accountsPartial({ claimer: who.publicKey, stage: stageAddr(who, id) }).instruction()], 'stage write');
+  };
+  const claimIx = async (id, claimer, i, salt, apostille = PID) => cons.m.claim(Buffer.from(b.receipts[i]), proofOf(b, i).map(p => [...p]), null, [...salt]).accountsPartial({ claimer: claimer.publicKey, tab: tab0, bounty: bountyAddr(id), stage: stageAddr(claimer, id), creator: creator.publicKey, apostille, config: K.config, notary: K.notary(nB.publicKey), batchLog: logB, epoch: null }).instruction();
+  for (const id of [0, 1, 2]) await stage(owner, id, RESP_YES);
+  await refused(send(owner, [await claimIx(1, owner, 0, SALT)], 'policy'), 'Policy', 'consumer: a sealed answer from another model does not pay');
+  await refused(send(owner, [await claimIx(2, owner, 0, SALT)], 'task'), 'Policy', 'consumer: a sealed answer to another question (request_commit) does not pay');
+  await refused(send(owner, [await claimIx(0, owner, 0, H('wrong salt'))], 'salt'), 'WrongResponse', 'consumer: the staged response must open the receipt\'s response commit (salt revealed)');
+  await refused(send(owner, [await claimIx(0, owner, 1, SALT)], 'no'), 'WrongResponse', 'consumer: a receipt whose response is "no" does not open with the staged "yes"');
+  const owner3 = await fresh(5);
+  await stage(owner3, 0, RESP_YES);
+  await refused(send(owner3, [await claimIx(0, owner3, 0, SALT)], 'steal'), 'NotClaimersTab', 'consumer: a receipt seen in flight cannot be claimed by someone else: the call was not paid from their tab (AP-31)');
+  await refused(send(owner, [await claimIx(0, owner, 0, SALT, Keypair.generate().publicKey)], 'spoof'), 'InvalidProgramId', 'consumer: a fake Apostille program id is refused by the CPI account check');
+  // AP-34: the sealed "no": stage it under a fresh bounty and claim with the receipt that commits to it
+  await send(creator, [await openB(3, modelHash, task)], 'bounty 3');
+  await stage(owner, 3, RESP_NO);
+  await refused(send(owner, [await claimIx(3, owner, 1, SALT)], 'verdict'), 'NoVerdict', 'consumer: a sealed answer "VERDICT: NO" does not pay (AP-34)');
   const o0 = await lam(owner.publicKey);
-  await send(owner, [await claimIx(0, owner)], 'claim');
-  ok((await lam(owner.publicKey)) - o0 === BigInt(SOL / 2) - 5000n && !(await conn.getAccountInfo(bountyAddr(0))), 'consumer: the claimer whose tab paid the sealed call gets 0.5 SOL by CPI verify; the bounty closes');
+  await send(owner, [await claimIx(0, owner, 0, SALT)], 'claim');
+  ok((await lam(owner.publicKey)) - o0 > BigInt(SOL / 2) - 10_000n && !(await conn.getAccountInfo(bountyAddr(0))) && !(await conn.getAccountInfo(stageAddr(owner, 0))), 'consumer: the sealed "VERDICT: YES" from the claimer\'s own tab pays 0.5 SOL by CPI verify; bounty and stage close');
 }
 
 /* ---------------- the vectors on chain ---------------- */

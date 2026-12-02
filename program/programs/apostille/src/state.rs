@@ -23,13 +23,14 @@ pub const POOL_FIDELITY: u8 = 2;
 pub const POOL_TREASURY: u8 = 3;
 
 /// The BatchLog ring (last batches of a notary, one-hop verify) and the cosign ring (who cosigned the most recent batches).
-#[cfg(not(feature = "quick"))]
+/// (`bench`: the quick floors with the launch ring, for measuring fold_epoch at launch size: test/fold.mjs)
+#[cfg(any(not(feature = "quick"), feature = "bench"))]
 pub const RING: usize = 1024;
-#[cfg(feature = "quick")]
+#[cfg(all(feature = "quick", not(feature = "bench")))]
 pub const RING: usize = 16;
-#[cfg(not(feature = "quick"))]
+#[cfg(any(not(feature = "quick"), feature = "bench"))]
 pub const CRING: usize = 64;
-#[cfg(feature = "quick")]
+#[cfg(all(feature = "quick", not(feature = "bench")))]
 pub const CRING: usize = 8;
 pub const ENTRY_LEN: usize = 88;
 pub const CENTRY_LEN: usize = 120;
@@ -57,9 +58,9 @@ pub const MIN_EPOCH: u32 = 64;
 #[cfg(feature = "quick")]
 pub const MIN_EPOCH: u32 = 2;
 /// Batches per epoch at init (AP-30: at most RING / 2 so a ring slot is folded before it is reused).
-#[cfg(not(feature = "quick"))]
+#[cfg(any(not(feature = "quick"), feature = "bench"))]
 pub const EPOCH_AT_INIT: u32 = 512;
-#[cfg(feature = "quick")]
+#[cfg(all(feature = "quick", not(feature = "bench")))]
 pub const EPOCH_AT_INIT: u32 = 4;
 
 /// Notary status.
