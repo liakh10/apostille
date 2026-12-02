@@ -8,9 +8,10 @@ import { verifySnp } from './snp.mjs';
 
 const here = new URL('../../roots/', import.meta.url);
 /** AMD ARK pins (SHA-256 of the DER); filled from AMD KDS by the launch step, see roots/README.md */
-export function amdPins() {
-  try { return JSON.parse(fs.readFileSync(new URL('amd.json', here), 'utf8')).ark_sha256 || []; } catch { return []; }
-}
+const amd = () => { try { return JSON.parse(fs.readFileSync(new URL('amd.json', here), 'utf8')); } catch { return {}; } };
+export const amdPins = () => amd().ark_sha256 || [];
+/** AP-27: minimum reported TCB per product (Milan, Genoa, …) */
+export const amdMinTcb = () => amd().min_tcb || {};
 
 export async function readAttestation(store, notary) {
   const nb = typeof notary === 'string' ? notary : b58(notary);
@@ -35,7 +36,7 @@ export function verifyAttestation(o) {
     const c = o.collateral || {};
     const certs = { vcek: c.vcek_der_hex && Buffer.from(c.vcek_der_hex, 'hex'), ask: c.ask_der_hex && Buffer.from(c.ask_der_hex, 'hex'), ark: c.ark_der_hex && Buffer.from(c.ark_der_hex, 'hex') };
     if (!certs.vcek || !certs.ask || !certs.ark) return { ok: false, platform: 'snp', problems: [...problems, { code: 'NO_COLLATERAL', detail: 'collateral.json needs vcek_der_hex, ask_der_hex, ark_der_hex' }] };
-    r = verifySnp({ report: o.quote, certs, arkPins: o.arkPins ?? amdPins(), programId: o.programId, notary: o.notary, expectedMeasurement: o.expectedMeasurement });
+    r = verifySnp({ report: o.quote, certs, arkPins: o.arkPins ?? amdPins(), minTcb: o.minTcb ?? amdMinTcb(), programId: o.programId, notary: o.notary, expectedMeasurement: o.expectedMeasurement });
   }
   r.problems.unshift(...problems);
   r.ok = r.problems.length === 0;

@@ -36,7 +36,7 @@ export class LogService {
     const st = this.indexer();
     const grade = st?.notaries?.find(n => n.pubkey === notary)?.grade;
     const c = checkBatch({ programId: this.programId, notary, seq: BigInt(seq), batch: b, notaryInfo: grade === null || grade === undefined ? null : { grade } });
-    const v = { notary, seq: String(seq), head: headJson(b.head), ok: c.ok, problems: c.problems, leaves: c.leaves, receipts: b.receiptsRaw ? safeSplit(b.receiptsRaw) : [], promises: b.promisesRaw, ids: c.ids };
+    const v = { notary, seq: String(seq), head: headJson(b.head), ok: c.ok, problems: c.problems, leaves: c.leaves, receipts: b.receiptsRaw ? safeSplit(b.receiptsRaw) : [], promises: b.promisesRaw, issue: c.issue, ids: c.ids };
     this.checked.set(k, v);
     if (this.checked.size > this.maxCache) this.checked.delete(this.checked.keys().next().value);
     return v;
@@ -71,7 +71,8 @@ export class LogService {
     const receipt = b.receipts[i];
     const out = {
       id, notary: loc.notary, seq: loc.seq, index: i, leaf: hex(b.leaves[i]), receipt_hex: hex(receipt), receipt: receiptView(decodeReceipt(receipt)),
-      promise_sig: b.promises ? hex(b.promises.slice(64 * i, 64 * i + 64)) : null, promise_msg: hex(promiseMsg(BigInt(loc.seq), i, b.leaves[i])),
+      promise_sig: b.promises ? hex(b.promises.slice(64 * i, 64 * i + 64)) : null, issue_slot: b.issue?.[i]?.toString() ?? null,
+      promise_msg: b.issue?.[i] !== undefined ? hex(promiseMsg(this.programId, fromB58(loc.notary, 32), BigInt(loc.seq), i, b.leaves[i], b.issue[i])) : null,
       head: b.head, checks: { ok: b.ok, problems: b.problems }, proof: null, batch: null, epoch: null,
     };
     if (b.ok) out.proof = { index: i, size: b.leaves.length, path: inclusionPath(b.leaves, i).map(hex) };

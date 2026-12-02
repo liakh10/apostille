@@ -116,10 +116,20 @@ export class Chain {
 
   /* ---- the instructions this part sends ---- */
 
-  /** the notary signs post_batch (program: PostBatch.key is a Signer); `notarySigner` is a web3 Keypair-like {publicKey, secretKey} */
-  postBatchIx({ notary, seq, root, size, first_after_slot, last_after_slot, batchLog }) {
-    return this.ix('post_batch', { seq: BigInt(seq), root: Uint8Array.from(root), size, first_after_slot: BigInt(first_after_slot), last_after_slot: BigInt(last_after_slot) },
-      { key: pk(notary), config: this.configPda, notary: this.notaryPda(notary), batch_log: pk(batchLog) });
+  /** does post_batch take the signed head through the Ed25519 precompile (no notary signature on the transaction)? */
+  get postBatchByHead() {
+    const ix = this.coder.ix.get('post_batch');
+    return !!ix && JSON.stringify(ix.accounts).includes('"instructions"');
+  }
+  get postBatchNeedsNotary() {
+    const ix = this.coder.ix.get('post_batch');
+    return !!ix?.accounts?.find(a => a.name === 'key' && a.signer);
+  }
+  /** post_batch for a closed head (+ its Ed25519 instruction when the program authenticates the head that way) */
+  postBatchIxs({ payer, notary, head, headMessage, batchLog }) {
+    const ix = this.ix('post_batch', { seq: BigInt(head.seq), root: Uint8Array.from(head.root), size: head.size, first_after_slot: BigInt(head.first_after_slot), last_after_slot: BigInt(head.last_after_slot) },
+      { key: pk(notary), payer: payer ? pk(payer) : pk(notary), config: this.configPda, notary: this.notaryPda(notary), batch_log: pk(batchLog), instructions: INSTRUCTIONS_SYSVAR });
+    return this.postBatchByHead ? [Chain.ed25519(pk(notary).toBytes(), headMessage, head.head_sig), ix] : [ix];
   }
   foldEpochIx({ payer, notary, n, batchLog }) {
     return this.ix('fold_epoch', { n: BigInt(n) }, { payer: pk(payer), config: this.configPda, notary: this.notaryPda(notary), batch_log: pk(batchLog), epoch: this.epochPda(notary, n), system_program: SystemProgram.programId });

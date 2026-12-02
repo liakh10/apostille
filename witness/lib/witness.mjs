@@ -45,6 +45,10 @@ export class Witness {
   /** CONTRACT §5: the quote on the store is the recorded one, it verifies, it binds this notary, it measures the registered build */
   async checkAttestation(notaryKey, n) {
     const att = await readAttestation(this.store, notaryKey);
+    if (att.platform === 'tdx' && att.quote && !att.collateral) {
+      // the CVM has no PCCS egress: the witness fetches the collateral itself (Intel PCS or a PCCS it trusts; signatures are checked anyway)
+      try { att.collateral = await this.fetchCollateral(att.quote); } catch (e) { this.finding({ notary: notaryKey, code: 'COLLATERAL_FETCH', detail: e.message }); }
+    }
     const r = verifyAttestation({ ...att, programId: this.chain.program.toBytes(), notary: fromB58(notaryKey, 32), quoteHash: Uint8Array.from(Buffer.from(n.quote_hash)),
       expectedMeasurement: Uint8Array.from(Buffer.from(n.measurement)), nowSecs: this.attest.nowSecs, intelRoot: this.attest.intelRoot, arkPins: this.attest.arkPins, tcbOk: this.attest.tcbOk });
     if (r.ok) {
@@ -55,6 +59,12 @@ export class Witness {
     }
     this.state.attestations[notaryKey] = { ok: r.ok, platform: r.platform, status: r.status ?? null, problems: r.problems, measurement: r.measurement ? hex(r.measurement) : null, slot: this.slot };
     return r;
+  }
+
+  async fetchCollateral(quote) {
+    const dcap = (await import('@phala/dcap-qvl')).default;
+    const url = this.attest.pccsUrl || process.env.APOSTILLE_PCCS_URL || dcap.PHALA_PCCS_URL;
+    return dcap.getCollateral(url, Buffer.from(quote));
   }
 
   async step() {

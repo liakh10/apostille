@@ -13,12 +13,12 @@ test('idl coder: instruction data = discriminator ‖ borsh args, accounts in ID
   const root = randomBytes(32);
   const notary = b58(randomBytes(32)), log = b58(randomBytes(32));
   const ch = new Chain({ rpc: 'http://127.0.0.1:1', idl });
-  const ix = ch.postBatchIx({ notary, seq: 7n, root, size: 9, first_after_slot: 100n, last_after_slot: 120n, batchLog: log });
+  const ixs = ch.postBatchIxs({ notary, payer: notary, head: { seq: 7n, root, size: 9, first_after_slot: 100n, last_after_slot: 120n, head_sig: randomBytes(64) }, headMessage: randomBytes(140), batchLog: log });
+  const ix = ixs.at(-1);
   const disc = sha256('global:post_batch').slice(0, 8);
   assert.deepEqual(new Uint8Array(ix.data), concat(disc, u64le(7), root, u32le(9), u64le(100), u64le(120)));
-  assert.deepEqual(ix.keys.map(k => [k.isSigner, k.isWritable]), [[true, false], [false, true], [false, true], [false, true]]);
-  assert.equal(ix.keys[0].pubkey.toBase58(), notary);
-  assert.equal(ix.keys[2].pubkey.toBase58(), ch.notaryPda(notary).toBase58());
+  assert.equal(ixs.length, ch.postBatchByHead ? 2 : 1);
+  assert.ok(ix.keys.some(k => k.pubkey.toBase58() === ch.notaryPda(notary).toBase58() && k.isWritable));
   // every instruction the verifier part sends encodes
   ch.cosignIx({ witness: notary, notary, seq: 1n, receipt: randomBytes(300), proof: [randomBytes(32)], batchLog: log });
   ch.foldEpochIx({ payer: notary, notary, n: 0n, batchLog: log });

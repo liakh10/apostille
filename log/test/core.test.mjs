@@ -115,6 +115,11 @@ test('batch: a good batch checks clean, every tamper is named', async () => {
   assert.ok(codes(() => ({ head: { ...b.head, head_sig: randomBytes(64) } })).includes('HEAD_SIG'));
   assert.ok(codes(() => ({ head: { ...b.head, root: randomBytes(32) } })).includes('HEAD_SIG'));
   assert.ok(codes(() => ({ receiptsRaw: null })).includes('DATA_MISSING'));
+  assert.ok(codes(() => ({ issueRaw: null })).includes('DATA_MISSING'));
+  const iss = Buffer.from(b.issueRaw); iss[8 * 3] ^= 1;
+  assert.deepEqual(codes(() => ({ issueRaw: new Uint8Array(iss) })), ['PROMISE_SIG']);
+  // issued after the batch landed: impossible for an honest notary
+  assert.ok(checkBatch({ programId: PROGRAM, notary: key.address, seq: 4n, batch: b, onchain: { seq: 4n, root: head.root, size: 37, slot: 501n } }).problems.some(p => p.code === 'ISSUE_RANGE'));
   assert.ok(codes(() => ({ leavesRaw: b.leavesRaw.slice(32) })).includes('LEAVES_MISMATCH'));
   assert.ok(checkBatch({ programId: PROGRAM, notary: key.address, seq: 4n, batch: b, notaryInfo: { grade: 1 } }).problems.every(p => p.code === 'GRADE'));
   assert.ok(checkBatch({ programId: randomBytes(32), notary: key.address, seq: 4n, batch: b }).problems.some(p => p.code === 'HEAD_SIG'));

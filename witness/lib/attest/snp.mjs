@@ -38,7 +38,11 @@ const spl = (ext, oid) => { const e = ext.get(oid); if (!e) throw new Error(`VCE
 /**
  * @param certs {vcek, ask, ark} DER bytes; arkPins: hex SHA-256 of trusted ARK DERs
  */
-export function verifySnp({ report, certs, arkPins, programId, notary, expectedMeasurement = null, allowDebug = false }) {
+/**
+ * minTcb: {<product name>: {bootloader, tee, snp, microcode}} (AP-27): the reported TCB must be at least this, per component;
+ * a product without an entry fails closed (NO_TCB_POLICY).
+ */
+export function verifySnp({ report, certs, arkPins, minTcb = {}, programId, notary, expectedMeasurement = null, allowDebug = false }) {
   const problems = [];
   const out = { ok: false, platform: 'snp', problems, measurement: null };
   let r;
@@ -58,6 +62,13 @@ export function verifySnp({ report, certs, arkPins, programId, notary, expectedM
     const ext = certExtensions(vcek.raw);
     const want = { bl: r.reportedTcb.bootloader, tee: r.reportedTcb.tee, snp: r.reportedTcb.snp, ucode: r.reportedTcb.microcode };
     for (const k of Object.keys(want)) if (spl(ext, OID[k]) !== want[k]) problems.push({ code: 'VCEK_TCB', detail: `VCEK ${k} SPL ${spl(ext, OID[k])} differs from the report's reported TCB ${want[k]}` });
+    const prodTlv = ext.get(OID.product)?.value;
+    const product = prodTlv ? Buffer.from(readTlv(prodTlv, 0).value).toString('latin1') : null;
+    out.product = product;
+    const family = product?.split('-')[0];
+    const min = minTcb[product] || minTcb[family];
+    if (!min) problems.push({ code: 'NO_TCB_POLICY', detail: `no minimum TCB pinned for ${product ?? 'an unnamed product'}` });
+    else for (const k of ['bootloader', 'tee', 'snp', 'microcode']) if (r.reportedTcb[k] < (min[k] ?? 0)) problems.push({ code: 'TCB_LOW', detail: `${k} SPL ${r.reportedTcb[k]} below the pinned minimum ${min[k]}` });
     const hw = ext.get(OID.hwid)?.value;
     const hwid = hw && hw.length === 66 && hw[0] === 0x04 ? hw.subarray(2) : hw;
     if (!hwid || !equal(Uint8Array.from(hwid), r.chipId)) problems.push({ code: 'VCEK_HWID', detail: 'the VCEK is for another chip' });

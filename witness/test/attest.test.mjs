@@ -13,7 +13,7 @@ const T = js('tdx/meta.json'), S = js('snp/meta.json');
 const tdxBase = () => ({ platform: 'tdx', quote: rd('tdx/quote.bin'), collateral: js('tdx/collateral.json'), eventLog: js('tdx/event_log.json'),
   programId: fromB58(T.program_id), notary: fromB58(T.notary), expectedMeasurement: fromHex(T.measurement), nowSecs: T.now_secs, intelRoot: rd('tdx/root.der') });
 const snpBase = () => ({ platform: 'snp', quote: rd('snp/report.bin'), collateral: { vcek_der_hex: Buffer.from(rd('snp/vcek.der')).toString('hex'), ask_der_hex: Buffer.from(rd('snp/ask.der')).toString('hex'), ark_der_hex: Buffer.from(rd('snp/ark.der')).toString('hex') },
-  arkPins: [S.ark_sha256], programId: fromB58(S.program_id), notary: fromB58(S.notary), expectedMeasurement: fromHex(S.measurement) });
+  arkPins: [S.ark_sha256], minTcb: { Milan: { bootloader: 4, tee: 0, snp: 22, microcode: 213 } }, programId: fromB58(S.program_id), notary: fromB58(S.notary), expectedMeasurement: fromHex(S.measurement) });
 const codes = r => r.problems.map(p => p.code);
 
 test('TDX: the recorded quote passes full DCAP verification and every Apostille binding', () => {
@@ -64,12 +64,15 @@ test('SNP: the recorded report passes the chain, the TCB binding and every Apost
 test('SNP: each defect is caught', () => {
   const b = snpBase();
   assert.ok(codes(verifyAttestation({ ...b, arkPins: [] })).includes('ARK_PIN'));
+  assert.deepEqual(codes(verifyAttestation({ ...b, minTcb: {} })), ['NO_TCB_POLICY']);
+  assert.deepEqual(codes(verifyAttestation({ ...b, minTcb: { 'Milan-B0': { snp: 23 } } })), ['TCB_LOW']);
+  assert.deepEqual(codes(verifyAttestation({ ...b, minTcb: { Milan: { microcode: 213, snp: 22 } } })), []);
   assert.ok(codes(verifyAttestation({ ...b, programId: sha256('x') })).includes('REPORT_DATA'));
   assert.ok(codes(verifyAttestation({ ...b, expectedMeasurement: sha256('x') })).includes('MEASUREMENT'));
   const dbg = rd('snp/report.bin'); dbg[10] |= 0x08; // policy bit 19
   assert.deepEqual(codes(verifyAttestation({ ...b, quote: dbg })).sort(), ['DEBUG', 'REPORT_SIG']);
   const tcb = rd('snp/report.bin'); tcb[0x180 + 7] ^= 1; // reported microcode SPL
-  assert.deepEqual(codes(verifyAttestation({ ...b, quote: tcb })).sort(), ['REPORT_SIG', 'VCEK_TCB']);
+  assert.deepEqual(codes(verifyAttestation({ ...b, quote: tcb })).sort(), ['REPORT_SIG', 'TCB_LOW', 'VCEK_TCB']);
   const chip = rd('snp/report.bin'); chip[0x1a0] ^= 1;
   assert.deepEqual(codes(verifyAttestation({ ...b, quote: chip })).sort(), ['REPORT_SIG', 'VCEK_HWID']);
   const vm = rd('snp/report.bin'); vm[0x30] = 1;

@@ -59,15 +59,15 @@ export function decodeReceipt(b) {
 }
 
 export const leafOf = receiptBytes => sha256(Uint8Array.of(0), TAG.LEAF, receiptBytes);
-export const promiseMsg = (seq, index, leaf) => concat(enc.encode(TAG.PROMISE), u64le(seq), u32le(index), leaf);
-export const verifyPromise = (notary, seq, index, leaf, sig) => edVerify32(notary, promiseMsg(seq, index, leaf), sig);
+/** promise (bytes.rs promise_msg, 135 B): APOSTILLE-PROMISE-1 ‖ program_id ‖ notary ‖ u64 seq ‖ u32 index ‖ leaf ‖ u64 issue_slot */
+export const promiseMsg = (programId, notary, seq, index, leaf, issueSlot) =>
+  concat(enc.encode(TAG.PROMISE), programId, notary, u64le(seq), u32le(index), leaf, u64le(issueSlot));
+export const verifyPromise = (programId, notary, seq, index, leaf, issueSlot, sig) => edVerify32(notary, promiseMsg(programId, notary, seq, index, leaf, issueSlot), sig);
 
-/** the program's head (bytes.rs head_msg, 124 bytes): APOSTILLE-HEAD-1 ‖ program_id ‖ notary ‖ u64 seq ‖ u32 size ‖ root.
-    HEAD_WITH_AFTER=1 selects the gateway's 12-02 proposal (+ u64 first_after_slot ‖ u64 last_after_slot) until the two agree. */
-export const HEAD_WITH_AFTER = process.env.APOSTILLE_HEAD_WITH_AFTER === '1';
-export const headMsg = (programId, notary, h) => HEAD_WITH_AFTER
-  ? concat(enc.encode(TAG.HEAD), programId, notary, u64le(h.seq), u32le(h.size), h.root, u64le(h.first_after_slot), u64le(h.last_after_slot))
-  : concat(enc.encode(TAG.HEAD), programId, notary, u64le(h.seq), u32le(h.size), h.root);
+/** head (bytes.rs head_msg, 140 B): APOSTILLE-HEAD-1 ‖ program_id ‖ notary ‖ u64 seq ‖ u32 size ‖ root ‖ u64 first_after_slot ‖
+    u64 last_after_slot; post_batch posts exactly a signed head */
+export const headMsg = (programId, notary, h) =>
+  concat(enc.encode(TAG.HEAD), programId, notary, u64le(h.seq), u32le(h.size), h.root, u64le(h.first_after_slot), u64le(h.last_after_slot));
 export const verifyHead = (programId, notary, h) => edVerify32(notary, headMsg(programId, notary, h), h.head_sig);
 
 /** CONTRACT §7: the sample a witness proves it holds */

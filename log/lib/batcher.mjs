@@ -7,15 +7,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readBatch, checkBatch } from './batch.mjs';
 import { b58, fromB58, hex } from './bytes.mjs';
+import { headMsg } from './receipt.mjs';
 
 export class Batcher {
   /**
    * @param o.chain Chain; o.store log store; o.notarySigner web3 Keypair of the notary (lab/Grade B); o.payer optional fee payer
    * @param o.statusFile where the status JSON goes; o.maxPerStep batches per step
    */
-  constructor({ chain, store, notarySigner, payer = null, statusFile = null, maxPerStep = 8, log = () => {} }) {
+  constructor({ chain, store, notary = null, notarySigner = null, payer = null, statusFile = null, maxPerStep = 8, log = () => {} }) {
     Object.assign(this, { chain, store, notarySigner, payer, statusFile, maxPerStep, log });
-    this.notary = notarySigner.publicKey.toBase58();
+    this.notary = notary || notarySigner.publicKey.toBase58();
+    if (!payer && !notarySigner) throw new Error('a payer or the notary key is needed');
+    if (chain.postBatchNeedsNotary && !notarySigner) throw new Error('this program build has post_batch signed by the notary: pass the notary key');
     this.status = { notary: this.notary, next_seq: null, posted: [], blocked: null, last_error: null, slot: null };
   }
 
@@ -36,9 +39,10 @@ export class Batcher {
         this.log(`batch ${seq} of ${this.notary} fails its checks: ${c.problems.slice(0, 3).map(p => p.code).join(', ')}`);
         break;
       }
-      const ix = this.chain.postBatchIx({ notary: this.notary, seq, root: batch.head.root, size: batch.head.size, first_after_slot: batch.head.first_after_slot, last_after_slot: batch.head.last_after_slot, batchLog: n.batch_log });
-      const signers = this.payer ? [this.payer, this.notarySigner] : [this.notarySigner];
-      const sig = await this.chain.send([ix], signers);
+      const ixs = this.chain.postBatchIxs({ payer: (this.payer || this.notarySigner).publicKey, notary: this.notary, head: batch.head, headMessage: headMsg(programId, fromB58(this.notary, 32), batch.head), batchLog: n.batch_log });
+      const signers = [this.payer || this.notarySigner];
+      if (this.chain.postBatchNeedsNotary && this.payer) signers.push(this.notarySigner);
+      const sig = await this.chain.send(ixs, signers);
       posted.push({ seq: seq.toString(), size: batch.head.size, root: hex(batch.head.root), sig });
       this.log(`posted batch ${seq} (${batch.head.size} leaves) of ${this.notary}: ${sig}`);
       this.setStatus({ blocked: null });

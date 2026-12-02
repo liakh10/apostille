@@ -2,7 +2,7 @@
    makes up, and it can misbehave on purpose (swap a promised leaf, sign two heads) for the fault drills. The real
    notary is `gateway/`; nothing here ships in the witness's decisions. */
 import { randomBytes } from 'node:crypto';
-import { concat, u16le, b58 } from './bytes.mjs';
+import { concat, u16le, u64le, b58 } from './bytes.mjs';
 import { encodeReceipt, decodeReceipt, leafOf, promiseMsg, headMsg, FLAG } from './receipt.mjs';
 import { root as merkleRoot } from './merkle.mjs';
 import { batchPath, attPath } from './store.mjs';
@@ -24,20 +24,22 @@ export class SimNotary {
   constructor({ store, programId, key, grade = 0 }) { Object.assign(this, { store, programId, key, grade }); this.notary = key.publicKey; this.nb = b58(key.publicKey); }
 
   /** writes a whole batch; `mutate(i, receipt)` may alter receipts after their promise is signed (fault drills) */
-  async writeBatch(seq, n, { afterSlot = 100n, mutate = null, tab } = {}) {
-    const promised = [], receipts = [], promises = [], leaves = [], ids = [];
+  async writeBatch(seq, n, { afterSlot = 100n, mutate = null, tab, issueLag = 1n, writeHead = true } = {}) {
+    const promised = [], receipts = [], promises = [], leaves = [], ids = [], issue = [];
+    const P = this.programId, N = this.notary;
     for (let i = 0; i < n; i++) {
       const r = fakeReceipt({ notary: this.notary, seq, index: i, afterSlot: BigInt(afterSlot) + BigInt(i % 7), grade: this.grade, tab, k: i });
       const bytes = encodeReceipt(r);
       const leaf = leafOf(bytes);
-      const sig = this.key.sign(promiseMsg(seq, i, leaf));
-      promised.push({ index: i, receipt: r, bytes, leaf, sig });
+      const issueSlot = BigInt(r.after_slot) + BigInt(issueLag);
+      const sig = this.key.sign(promiseMsg(P, N, seq, i, leaf, issueSlot));
+      promised.push({ index: i, receipt: r, bytes, leaf, sig, issueSlot, msg: promiseMsg(P, N, seq, i, leaf, issueSlot) });
       let finalBytes = bytes, finalLeaf = leaf, finalSig = sig;
       if (mutate) {
         const m = mutate(i, { ...r });
-        if (m) { finalBytes = encodeReceipt(m); finalLeaf = leafOf(finalBytes); finalSig = this.key.sign(promiseMsg(seq, i, finalLeaf)); }
+        if (m) { finalBytes = encodeReceipt(m); finalLeaf = leafOf(finalBytes); finalSig = this.key.sign(promiseMsg(P, N, seq, i, finalLeaf, issueSlot)); }
       }
-      receipts.push(concat(u16le(finalBytes.length), finalBytes)); promises.push(finalSig); leaves.push(finalLeaf); ids.push(randomBytes(16));
+      receipts.push(concat(u16le(finalBytes.length), finalBytes)); promises.push(finalSig); leaves.push(finalLeaf); ids.push(randomBytes(16)); issue.push(u64le(issueSlot));
     }
     const all = leaves.map((_, i) => decodeAfter(receipts[i]));
     const head = { notary: this.notary, seq: BigInt(seq), size: n, root: merkleRoot(leaves), first_after_slot: min(all), last_after_slot: max(all) };
@@ -47,7 +49,8 @@ export class SimNotary {
     await this.store.put(p('promises.bin'), concat(...promises));
     await this.store.put(p('leaves.bin'), concat(...leaves));
     await this.store.put(p('ids.bin'), concat(...ids));
-    await this.store.put(p('head.json'), Buffer.from(JSON.stringify(headJson(head))));
+    await this.store.put(p('issue.bin'), concat(...issue));
+    if (writeHead) await this.store.put(p('head.json'), Buffer.from(JSON.stringify(headJson(head))));
     return { head, promised, leaves, ids };
   }
 

@@ -1,4 +1,5 @@
 {
-  "note": "SHA-256 of the AMD ARK DER certificates the witness trusts (Milan, Genoa). Empty until the launch step fetches them from AMD KDS and two people compare the hashes; see README.md. TDX needs nothing here: the Intel SGX Root CA is pinned inside @phala/dcap-qvl.",
-  "ark_sha256": []
+ "note": "SHA-256 of the AMD ARK DER certificates the witness trusts (Milan, Genoa). Empty until the launch step fetches them from AMD KDS and two people compare the hashes; see README.md. TDX needs nothing here: the Intel SGX Root CA is pinned inside @phala/dcap-qvl. min_tcb (AP-27): {\"Milan\": {bootloader, tee, snp, microcode}, \"Genoa\": {...}} minimum reported SPLs from AMD's current TCB advisory; a product without an entry fails with NO_TCB_POLICY.",
+ "ark_sha256": [],
+ "min_tcb": {}
 }

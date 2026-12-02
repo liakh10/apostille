@@ -1,7 +1,7 @@
 /* Reading a closed batch from the store and checking it (CONTRACT §7 checks C1–C6). The batcher runs the same checks
    before it posts (it never posts a batch a witness would refuse), the witness runs them before it cosigns, the log
    server runs them once per batch before it serves proofs. */
-import { readU32, fromHex, fromB58, b58, hex, equal } from './bytes.mjs';
+import { readU32, readU64, fromHex, fromB58, b58, hex, equal } from './bytes.mjs';
 import { decodeReceipt, leafOf, verifyPromise, verifyHead, gradeOf } from './receipt.mjs';
 import { allPaths } from './merkle.mjs';
 import { batchPath } from './store.mjs';
@@ -48,10 +48,10 @@ export async function readBatch(store, notary, seq) {
   const nb = typeof notary === 'string' ? notary : b58(notary);
   const headBytes = await store.get(batchPath(nb, seq, 'head.json'));
   if (!headBytes) return null;
-  const [leaves, receipts, promises, ids, idsJsonl] = await Promise.all(['leaves.bin', 'receipts.bin', 'promises.bin', 'ids.bin', 'ids.jsonl'].map(f => store.get(batchPath(nb, seq, f))));
+  const [leaves, receipts, promises, issue, ids, idsJsonl] = await Promise.all(['leaves.bin', 'receipts.bin', 'promises.bin', 'issue.bin', 'ids.bin', 'ids.jsonl'].map(f => store.get(batchPath(nb, seq, f))));
   return {
     head: parseHead(headBytes),
-    leavesRaw: leaves, receiptsRaw: receipts, promisesRaw: promises, idsRaw: ids, idsByIndex: idsJsonl ? parseIdsJsonl(idsJsonl) : null,
+    leavesRaw: leaves, receiptsRaw: receipts, promisesRaw: promises, issueRaw: issue, idsRaw: ids, idsByIndex: idsJsonl ? parseIdsJsonl(idsJsonl) : null,
   };
 }
 
@@ -77,12 +77,16 @@ export function checkBatch({ programId, notary, seq, batch, onchain = null, nota
     if (!equal(Uint8Array.from(onchain.root), head.root)) bad('CHAIN_ROOT', 'the signed head contradicts the on-chain root (equivocation evidence)');
     if (Number(onchain.size) !== head.size) bad('CHAIN_SIZE', 'the signed head contradicts the on-chain size');
   }
-  if (!batch.receiptsRaw || !batch.promisesRaw) { bad('DATA_MISSING', 'receipts.bin or promises.bin is not published'); return out; }
+  if (!batch.receiptsRaw || !batch.promisesRaw || !batch.issueRaw) { bad('DATA_MISSING', 'receipts.bin, promises.bin or issue.bin is not published'); return out; }
   let receipts;
   try { receipts = splitReceipts(batch.receiptsRaw); } catch (e) { bad('RECEIPTS_FORMAT', e.message); return out; }
   const promises = chunks(batch.promisesRaw, 64);
   if (batch.promisesRaw.length % 64) bad('PROMISES_FORMAT', 'promises.bin is not a multiple of 64 bytes');
-  if (receipts.length !== head.size || promises.length !== head.size) bad('SIZE', `head says ${head.size}, receipts ${receipts.length}, promises ${promises.length}`);
+  const issue = chunks(batch.issueRaw, 8).map(b => readU64(b));
+  if (batch.issueRaw.length % 8) bad('ISSUE_FORMAT', 'issue.bin is not a multiple of 8 bytes');
+  if (receipts.length !== head.size || promises.length !== head.size || issue.length !== head.size) bad('SIZE', `head says ${head.size}, receipts ${receipts.length}, promises ${promises.length}, issue slots ${issue.length}`);
+  out.issue = issue;
+  const landing = onchain && onchain.slot !== undefined ? BigInt(onchain.slot) : null;
   const n = Math.min(receipts.length, head.size);
   const leaves = [];
   let minAfter = null, maxAfter = null;
@@ -96,7 +100,8 @@ export function checkBatch({ programId, notary, seq, batch, onchain = null, nota
     if (!equal(r.notary, nk)) bad('RECEIPT_NOTARY', 'receipt names another notary', i);
     if (r.batch_seq !== head.seq) bad('RECEIPT_SEQ', `receipt says seq ${r.batch_seq}`, i);
     if (r.leaf_index !== i) bad('RECEIPT_INDEX', `receipt says index ${r.leaf_index}`, i);
-    if (!promises[i] || !verifyPromise(nk, head.seq, i, leaf, promises[i])) bad('PROMISE_SIG', 'promise signature does not verify', i);
+    if (!promises[i] || issue[i] === undefined || !verifyPromise(programId, nk, head.seq, i, leaf, issue[i], promises[i])) bad('PROMISE_SIG', 'promise signature does not verify', i);
+    else if (issue[i] < r.after_slot || (landing !== null && issue[i] > landing)) bad('ISSUE_RANGE', `issue slot ${issue[i]} outside [after ${r.after_slot}, landing ${landing ?? '-'}]`, i);
     if (grade !== undefined && grade !== null && gradeOf(r.flags) !== grade) bad('GRADE', `flags grade ${gradeOf(r.flags)}, notary grade ${grade}`, i);
     if (minAfter === null || r.after_slot < minAfter) minAfter = r.after_slot;
     if (maxAfter === null || r.after_slot > maxAfter) maxAfter = r.after_slot;
