@@ -18,6 +18,7 @@ export const configAddress = (programId = PROGRAM_ID) => findProgramAddress([enc
 export const tabAddress = (owner, id, programId = PROGRAM_ID) => findProgramAddress([enc.encode("tab"), toAddressBytes(owner), u64le(BigInt(id))], programId);
 export const holderAddress = (owner, programId = PROGRAM_ID) => findProgramAddress([enc.encode("holder"), toAddressBytes(owner)], programId);
 export const notaryAddress = (notaryKey, programId = PROGRAM_ID) => findProgramAddress([enc.encode("notary"), toAddressBytes(notaryKey)], programId);
+export const epochAddress = (notaryKey, n, programId = PROGRAM_ID) => findProgramAddress([enc.encode("epoch"), toAddressBytes(notaryKey), u64le(BigInt(n))], programId);
 function ix(name, accounts, args, programId) {
     const def = IDL.instructions.find((x) => x.name === name);
     if (!def)
@@ -142,8 +143,8 @@ export function ringEntry(data, seq) {
 }
 /**
  * Offline checks plus the chain: the notary's registered grade (wins over the claimed one), its status and fault seq, and the batch
- * root in its BatchLog ring (pinned, so "included" means the root that is on chain). A batch that left the ring needs the epoch proof
- * (the bundle's `epoch`), checked offline against the Epoch account's root in a later version of this function.
+ * root in its BatchLog ring (pinned, so "included" means the root that is on chain), or, for a batch that left the ring, the bundle's
+ * epoch proof against the Epoch account's root. Neither on chain: the result is a valid promise at most (audit AP-32).
  */
 export async function verifyOnChain(bundle, opts) {
     const programId = opts.programId ?? bundle.program_id ?? PROGRAM_ID;
@@ -155,6 +156,14 @@ export async function verifyOnChain(bundle, opts) {
         if (bl && bl.owner === programId)
             entry = ringEntry(bl.data, BigInt(r.batch_seq));
     }
+    // a batch that left the ring is anchored by its Epoch account's root
+    let epochRoot = null;
+    if (notary && !entry && bundle.epoch) {
+        const [ea] = await epochAddress(r.notary, BigInt(bundle.epoch.n), programId);
+        const e = await account(opts.rpc, ea);
+        if (e && e.owner === programId)
+            epochRoot = toHex(decodeAccount(IDL, "Epoch", e.data).root);
+    }
     const config = await readConfig(opts.rpc, programId);
     const quorum = config?.params?.witness_quorum ?? null;
     const registered = notary ? (GRADES[notary.grade] ?? "unknown") : null;
@@ -164,11 +173,26 @@ export async function verifyOnChain(bundle, opts) {
     checks.push({ name: "notary registered on chain", ok: !!notary && notary.status !== 0, detail: notary ? notary.status_name : "no Notary account" });
     if (faulted)
         checks.push({ name: "notary not faulted for this batch", ok: false, detail: `faulted from seq ${notary.fault_seq}` });
+    // audit AP-32: "included" on chain means the root is on chain (ring entry or Epoch root); a signed head alone is only a promise
+    let level = offline.level;
+    if (entry)
+        checks.push({ name: "batch root on chain", ok: entry.root === bundle.batch?.root, detail: `BatchLog ring, posted at slot ${entry.posted_slot}` });
+    else if (epochRoot !== null) {
+        const match = epochRoot === bundle.epoch?.root?.toLowerCase();
+        checks.push({ name: "epoch root on chain", ok: match, detail: `Epoch ${bundle.epoch.n}` });
+        if (match && offline.level !== "epoch")
+            level = "promised";
+    }
+    else {
+        checks.push({ name: "batch root on chain", ok: true, detail: "not on chain (not posted yet, or left the ring without an epoch proof): valid as a promise only" });
+        if (level === "included" || level === "epoch")
+            level = "promised";
+    }
     const ok = checks.every((c) => c.ok);
     return {
         ...offline,
         ok,
-        level: ok ? offline.level : "invalid",
+        level: ok ? level : "invalid",
         checks,
         chain: {
             notary_status: notary?.status_name ?? null,

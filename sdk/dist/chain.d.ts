@@ -17,6 +17,7 @@ export declare const configAddress: (programId?: AddressLike) => Promise<[string
 export declare const tabAddress: (owner: AddressLike, id: bigint | number, programId?: AddressLike) => Promise<[string, number]>;
 export declare const holderAddress: (owner: AddressLike, programId?: AddressLike) => Promise<[string, number]>;
 export declare const notaryAddress: (notaryKey: AddressLike, programId?: AddressLike) => Promise<[string, number]>;
+export declare const epochAddress: (notaryKey: AddressLike, n: bigint | number, programId?: AddressLike) => Promise<[string, number]>;
 /** Open a tab: deposit lamports, register sha256(session pubkey) (see token.ts sessionKeyHash), a daily cap and the least notary grade. */
 export declare function openTabIx(a: {
     owner: AddressLike;
@@ -103,8 +104,8 @@ export interface ChainResult extends VerifyResult {
 }
 /**
  * Offline checks plus the chain: the notary's registered grade (wins over the claimed one), its status and fault seq, and the batch
- * root in its BatchLog ring (pinned, so "included" means the root that is on chain). A batch that left the ring needs the epoch proof
- * (the bundle's `epoch`), checked offline against the Epoch account's root in a later version of this function.
+ * root in its BatchLog ring (pinned, so "included" means the root that is on chain), or, for a batch that left the ring, the bundle's
+ * epoch proof against the Epoch account's root. Neither on chain: the result is a valid promise at most (audit AP-32).
  */
 export declare function verifyOnChain(bundle: Bundle, opts: {
     rpc: Rpc;

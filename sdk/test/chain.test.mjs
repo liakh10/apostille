@@ -78,9 +78,45 @@ test("verifyOnChain: registered grade, ring root, cosigns, faulted notary", asyn
   assert.equal(v.chain.faulted_for_this_batch, true);
   notaryData = mkNotary({ status: 3, fault_seq: 9n });
   assert.equal((await sdk.verifyOnChain(bundles[1], { rpc })).ok, true, "faulted later: earlier batches stand");
+  // AP-32: a batch the notary signed but never posted (empty ring slot) is a promise, never "included"
+  bl[at + 45] = 0;
+  v = await sdk.verifyOnChain(bundles[1], { rpc });
+  assert.equal(v.ok, true);
+  assert.equal(v.level, "promised");
+  assert.equal(v.chain.batch_on_chain, false);
+  bl[at + 45] = 1;
   notaryData = mkNotary({});
   bl[at + 8] ^= 1; // the chain holds another root
   v = await sdk.verifyOnChain(bundles[1], { rpc });
   assert.equal(v.ok, false);
   assert.equal(v.chain.root_matches, false);
+});
+
+test("verifyOnChain: a batch that left the ring is anchored by its Epoch account", async () => {
+  const kp = await keypair(41);
+  const PID = sdk.PROGRAM_ID;
+  const { bundles, root } = await makeBatch(kp, 577, 2, PID);
+  const sh = "cd".repeat(32);
+  const leaves = [await sdk.batchLeaf(576, 1, "11".repeat(32), 900, 3, sh), await sdk.batchLeaf(577, 2, root, 1100, 3, sh)];
+  const eroot = await sdk.merkleRoot(leaves);
+  const b = structuredClone(bundles[0]);
+  b.epoch = { n: "1", root: sdk.toHex(eroot), index: 1, size: 2, path: (await sdk.inclusionPath(1, leaves)).map(sdk.toHex), posted_slot: "1100", cosigns: 3, signers_hash: sh };
+  const batchLog = sdk.encodeBase58(new Uint8Array(32).fill(0x43));
+  const notary = sdk.borsh.encodeAccountPartial(sdk.APOSTILLE_IDL, "Notary", { key: kp.address, grade: 0, status: 1, batch_log: batchLog, next_seq: 2000n });
+  const bl = new Uint8Array(72 + 16 * 88 + 8 * 80);
+  new DataView(bl.buffer).setUint32(40, 16, true); // empty ring: the batch left it
+  let epochRootOnChain = eroot;
+  const [notaryPda] = await sdk.notaryAddress(kp.address);
+  const [epochPda] = await sdk.epochAddress(kp.address, 1);
+  const rpc = async (_m, [addr]) => {
+    const data = addr === notaryPda ? notary : addr === batchLog ? bl : addr === epochPda ? sdk.borsh.encodeAccountPartial(sdk.APOSTILLE_IDL, "Epoch", { notary: kp.address, n: 1n, root: epochRootOnChain, first_seq: 576n, count: 2 }) : null;
+    return { context: { slot: 1 }, value: data ? { data: [sdk.toBase64(data), "base64"], owner: PID } : null };
+  };
+  let v = await sdk.verifyOnChain(b, { rpc });
+  assert.equal(v.ok, true, JSON.stringify(v.checks.filter((c) => !c.ok)));
+  assert.equal(v.level, "epoch");
+  assert.ok(v.checks.find((c) => c.name === "epoch root on chain").ok);
+  epochRootOnChain = new Uint8Array(32);
+  v = await sdk.verifyOnChain(b, { rpc });
+  assert.equal(v.ok, false, "epoch root differs on chain");
 });
