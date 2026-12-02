@@ -5,6 +5,7 @@
  */
 import { APOSTILLE_IDL } from "./idl/index.js";
 import { decodeAccount, encodeInstruction } from "./borsh.js";
+import * as BorshNS from "./borsh.js";
 import { findProgramAddress } from "./pda.js";
 import { encodeBase58, toAddress, toAddressBytes } from "./base58.js";
 import { fromBase64, toHex, u64le } from "./bytes.js";
@@ -121,14 +122,16 @@ export async function readTab(rpc, tab, programId = PROGRAM_ID) {
         return null;
     return decodeAccount(IDL, "Tab", a.data);
 }
+/** BatchLog ring entry size (program 67c97ae: 96 B with bond_sum @88). */
+export const RING_ENTRY_LEN = 96;
 /** A batch entry of a BatchLog ring (program log.rs): null when the ring no longer (or never) held `seq`. */
 export function ringEntry(data, seq) {
     const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
     const ring = dv.getUint32(40, true);
     if (!ring)
         return null;
-    const at = 8 + 64 + Number(BigInt(seq) % BigInt(ring)) * 88;
-    if (at + 88 > data.length)
+    const at = 8 + 64 + Number(BigInt(seq) % BigInt(ring)) * RING_ENTRY_LEN;
+    if (at + RING_ENTRY_LEN > data.length)
         return null;
     const e = {
         seq: dv.getBigUint64(at, true),
@@ -138,8 +141,14 @@ export function ringEntry(data, seq) {
         posted: data[at + 45] === 1,
         posted_slot: dv.getBigUint64(at + 48, true).toString(),
         signers_hash: toHex(data.subarray(at + 56, at + 88)),
+        bond_sum: dv.getBigUint64(at + 88, true).toString(),
     };
     return e.posted && e.seq === BigInt(seq) ? e : null;
+}
+/** Decode `verify`'s return data (VerifyResult, borsh) — e.g. from simulateTransaction's returnData. */
+export function decodeVerifyResult(data) {
+    const { Reader } = BorshNS;
+    return new Reader(data).read(IDL, { defined: { name: "VerifyResult" } });
 }
 /**
  * Offline checks plus the chain: the notary's registered grade (wins over the claimed one), its status and fault seq, and the batch
@@ -202,6 +211,7 @@ export async function verifyOnChain(bundle, opts) {
             posted_slot: entry?.posted_slot ?? null,
             cosigns: entry?.cosigns ?? null,
             witnessed: entry && quorum !== null ? entry.cosigns >= quorum : null,
+            signers_bond: entry?.bond_sum ?? null,
             faulted_for_this_batch: faulted,
         },
     };

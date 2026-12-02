@@ -5,6 +5,7 @@
  */
 import { APOSTILLE_IDL } from "./idl/index.js";
 import { decodeAccount, encodeInstruction, type Idl } from "./borsh.js";
+import * as BorshNS from "./borsh.js";
 import { findProgramAddress } from "./pda.js";
 import { encodeBase58, toAddress, toAddressBytes, type AddressLike } from "./base58.js";
 import { fromBase64, toHex, u64le } from "./bytes.js";
@@ -145,13 +146,16 @@ export async function readTab(rpc: Rpc, tab: AddressLike, programId: string = PR
   return decodeAccount(IDL, "Tab", a.data) as any;
 }
 
+/** BatchLog ring entry size (program 67c97ae: 96 B with bond_sum @88). */
+export const RING_ENTRY_LEN = 96;
+
 /** A batch entry of a BatchLog ring (program log.rs): null when the ring no longer (or never) held `seq`. */
 export function ringEntry(data: Uint8Array, seq: bigint | number) {
   const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const ring = dv.getUint32(40, true);
   if (!ring) return null;
-  const at = 8 + 64 + Number(BigInt(seq) % BigInt(ring)) * 88;
-  if (at + 88 > data.length) return null;
+  const at = 8 + 64 + Number(BigInt(seq) % BigInt(ring)) * RING_ENTRY_LEN;
+  if (at + RING_ENTRY_LEN > data.length) return null;
   const e = {
     seq: dv.getBigUint64(at, true),
     root: toHex(data.subarray(at + 8, at + 40)),
@@ -160,8 +164,15 @@ export function ringEntry(data: Uint8Array, seq: bigint | number) {
     posted: data[at + 45] === 1,
     posted_slot: dv.getBigUint64(at + 48, true).toString(),
     signers_hash: toHex(data.subarray(at + 56, at + 88)),
+    bond_sum: dv.getBigUint64(at + 88, true).toString(),
   };
   return e.posted && e.seq === BigInt(seq) ? e : null;
+}
+
+/** Decode `verify`'s return data (VerifyResult, borsh) — e.g. from simulateTransaction's returnData. */
+export function decodeVerifyResult(data: Uint8Array): Record<string, any> {
+  const { Reader } = BorshNS;
+  return new Reader(data).read(IDL, { defined: { name: "VerifyResult" } });
 }
 
 export interface ChainResult extends VerifyResult {
@@ -173,6 +184,8 @@ export interface ChainResult extends VerifyResult {
     posted_slot: string | null;
     cosigns: number | null;
     witnessed: boolean | null;
+    /** the cosigners' bonds (lamports) when they cosigned (FZ-08) */
+    signers_bond: string | null;
     faulted_for_this_batch: boolean;
   };
 }
@@ -231,6 +244,7 @@ export async function verifyOnChain(bundle: Bundle, opts: { rpc: Rpc; programId?
       posted_slot: entry?.posted_slot ?? null,
       cosigns: entry?.cosigns ?? null,
       witnessed: entry && quorum !== null ? entry.cosigns >= quorum : null,
+      signers_bond: entry?.bond_sum ?? null,
       faulted_for_this_batch: faulted,
     },
   };

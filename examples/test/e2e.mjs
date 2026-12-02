@@ -35,7 +35,9 @@ step('config', { epoch_batches: params.epoch_batches, batch_slots: params.batch_
 // the quick BatchLog size: the verifier's DrillKit value first (kept in step with program state.rs), then older cosign-entry sizes
 let notary;
 const base = kit.logSpace;
-for (const space of [base, 8 + 64 + 16 * 88 + 8 * 120, 8 + 64 + 16 * 88 + 8 * 88, 8 + 64 + 16 * 88 + 8 * 80]) {
+const sizes = [base];
+for (const entry of [96, 88]) for (const centry of [120, 88, 80]) sizes.push(8 + 64 + 16 * entry + 8 * centry);
+for (const space of [...new Set(sizes)]) {
   kit.logSpace = space;
   try { notary = await kit.freshNotary(); break; } catch (e) { if (!String(e.code || e.message).includes('BadBatchLog')) throw e; }
 }

@@ -45,7 +45,7 @@ export declare const CONSUMER_IDL: {
         }];
     }, {
         readonly name: "claim";
-        readonly docs: readonly ["Pays the escrow to `claimer` when the sealed answer meets the policy; the bounty account's rent goes back to its creator."];
+        readonly docs: readonly ["Pays the escrow to `claimer` when the sealed answer meets the policy and its staged response (with the revealed `salt`)", "carries the verdict; the bounty's rent goes back to its creator, the stage's to the claimer."];
         readonly discriminator: readonly [62, 198, 214, 193, 213, 159, 108, 210];
         readonly accounts: readonly [{
             readonly name: "claimer";
@@ -68,6 +68,21 @@ export declare const CONSUMER_IDL: {
                     readonly kind: "account";
                     readonly path: "bounty.id";
                     readonly account: "Bounty";
+                }];
+            };
+        }, {
+            readonly name: "stage";
+            readonly writable: true;
+            readonly pda: {
+                readonly seeds: readonly [{
+                    readonly kind: "const";
+                    readonly value: readonly [115, 116, 97, 103, 101];
+                }, {
+                    readonly kind: "account";
+                    readonly path: "claimer";
+                }, {
+                    readonly kind: "account";
+                    readonly path: "bounty";
                 }];
             };
         }, {
@@ -106,9 +121,15 @@ export declare const CONSUMER_IDL: {
                     };
                 };
             };
+        }, {
+            readonly name: "salt";
+            readonly type: {
+                readonly array: readonly ["u8", 32];
+            };
         }];
     }, {
         readonly name: "open_bounty";
+        readonly docs: readonly ["`verdict`: the bytes the answer must contain (1..=32, e.g. `VERDICT: YES`), matched in the canonical response."];
         readonly discriminator: readonly [70, 22, 252, 7, 127, 88, 222, 198];
         readonly accounts: readonly [{
             readonly name: "creator";
@@ -153,13 +174,69 @@ export declare const CONSUMER_IDL: {
                 readonly array: readonly ["u8", 32];
             };
         }, {
+            readonly name: "verdict";
+            readonly type: "bytes";
+        }, {
             readonly name: "lamports";
             readonly type: "u64";
+        }];
+    }, {
+        readonly name: "stage_open";
+        readonly docs: readonly ["A staging account for the canonical response the claimer received (its rent comes back at claim)."];
+        readonly discriminator: readonly [41, 9, 126, 139, 3, 148, 177, 177];
+        readonly accounts: readonly [{
+            readonly name: "claimer";
+            readonly writable: true;
+            readonly signer: true;
+        }, {
+            readonly name: "bounty";
+        }, {
+            readonly name: "stage";
+            readonly writable: true;
+            readonly pda: {
+                readonly seeds: readonly [{
+                    readonly kind: "const";
+                    readonly value: readonly [115, 116, 97, 103, 101];
+                }, {
+                    readonly kind: "account";
+                    readonly path: "claimer";
+                }, {
+                    readonly kind: "account";
+                    readonly path: "bounty";
+                }];
+            };
+        }, {
+            readonly name: "system_program";
+            readonly address: "11111111111111111111111111111111";
+        }];
+        readonly args: readonly [{
+            readonly name: "len";
+            readonly type: "u32";
+        }];
+    }, {
+        readonly name: "stage_write";
+        readonly discriminator: readonly [223, 105, 21, 216, 20, 119, 242, 211];
+        readonly accounts: readonly [{
+            readonly name: "claimer";
+            readonly signer: true;
+        }, {
+            readonly name: "stage";
+            readonly writable: true;
+        }];
+        readonly args: readonly [{
+            readonly name: "offset";
+            readonly type: "u32";
+        }, {
+            readonly name: "bytes";
+            readonly type: "bytes";
         }];
     }];
     readonly accounts: readonly [{
         readonly name: "Bounty";
         readonly discriminator: readonly [237, 16, 105, 198, 19, 69, 242, 234];
+    }, {
+        readonly name: "Stage";
+        readonly discriminator: readonly [128, 95, 240, 157, 209, 159, 69, 179];
     }];
     readonly events: readonly [{
         readonly name: "Checked";
@@ -177,6 +254,18 @@ export declare const CONSUMER_IDL: {
         readonly code: 6002;
         readonly name: "NotClaimersTab";
         readonly msg: "the sealed call was not paid from the claimer's own tab";
+    }, {
+        readonly code: 6003;
+        readonly name: "WrongResponse";
+        readonly msg: "the staged response does not match the receipt's response commit";
+    }, {
+        readonly code: 6004;
+        readonly name: "NoVerdict";
+        readonly msg: "the response does not carry the expected verdict";
+    }, {
+        readonly code: 6005;
+        readonly name: "BadStage";
+        readonly msg: "stage size or write out of range";
     }];
     readonly types: readonly [{
         readonly name: "Bounty";
@@ -204,6 +293,14 @@ export declare const CONSUMER_IDL: {
                 readonly type: {
                     readonly array: readonly ["u8", 32];
                 };
+            }, {
+                readonly name: "verdict";
+                readonly type: {
+                    readonly array: readonly ["u8", 32];
+                };
+            }, {
+                readonly name: "verdict_len";
+                readonly type: "u8";
             }, {
                 readonly name: "lamports";
                 readonly type: "u64";
@@ -290,6 +387,18 @@ export declare const CONSUMER_IDL: {
             }, {
                 readonly name: "tokens_out";
                 readonly type: "u64";
+            }];
+        };
+    }, {
+        readonly name: "Stage";
+        readonly type: {
+            readonly kind: "struct";
+            readonly fields: readonly [{
+                readonly name: "owner";
+                readonly type: "pubkey";
+            }, {
+                readonly name: "data";
+                readonly type: "bytes";
             }];
         };
     }, {

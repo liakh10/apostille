@@ -80,6 +80,8 @@ export declare const NOTARY_STATUS: readonly ["proposed", "active", "retired", "
 export declare function readNotary(rpc: Rpc, notaryKey: AddressLike, programId?: string): Promise<any>;
 export declare function readConfig(rpc: Rpc, programId?: string): Promise<any>;
 export declare function readTab(rpc: Rpc, tab: AddressLike, programId?: string): Promise<any>;
+/** BatchLog ring entry size (program 67c97ae: 96 B with bond_sum @88). */
+export declare const RING_ENTRY_LEN = 96;
 /** A batch entry of a BatchLog ring (program log.rs): null when the ring no longer (or never) held `seq`. */
 export declare function ringEntry(data: Uint8Array, seq: bigint | number): {
     seq: bigint;
@@ -89,7 +91,10 @@ export declare function ringEntry(data: Uint8Array, seq: bigint | number): {
     posted: boolean;
     posted_slot: string;
     signers_hash: string;
+    bond_sum: string;
 } | null;
+/** Decode `verify`'s return data (VerifyResult, borsh) — e.g. from simulateTransaction's returnData. */
+export declare function decodeVerifyResult(data: Uint8Array): Record<string, any>;
 export interface ChainResult extends VerifyResult {
     chain: {
         notary_status: string | null;
@@ -99,6 +104,8 @@ export interface ChainResult extends VerifyResult {
         posted_slot: string | null;
         cosigns: number | null;
         witnessed: boolean | null;
+        /** the cosigners' bonds (lamports) when they cosigned (FZ-08) */
+        signers_bond: string | null;
         faulted_for_this_batch: boolean;
     };
 }

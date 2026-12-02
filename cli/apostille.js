@@ -94,7 +94,7 @@ async function main() {
         for (const c of v.checks) out(`${c.ok ? "ok  " : "FAIL"} ${c.name}${c.detail ? `  (${c.detail})` : ""}`);
         const s = v.summary;
         if (s) out(`\n${s.provider} ${s.model_requested} → ${s.model_reported} · ${s.tokens.in} in / ${s.tokens.out} out · after slot ${s.after_slot} · claimed grade ${v.claimed_grade}`);
-        if (v.chain) out(`chain: notary ${v.chain.notary_status}, registered grade ${v.chain.registered_grade}, batch ${v.chain.batch_on_chain ? `on chain at slot ${v.chain.posted_slot}, ${v.chain.cosigns} cosigns${v.chain.witnessed ? " (witnessed)" : ""}` : "not in the ring"}`);
+        if (v.chain) out(`chain: notary ${v.chain.notary_status}, registered grade ${v.chain.registered_grade}, batch ${v.chain.batch_on_chain ? `on chain at slot ${v.chain.posted_slot}, ${v.chain.cosigns} cosigns${v.chain.witnessed ? " (witnessed)" : ""}, cosigners' bonds ${Number(v.chain.signers_bond ?? 0) / 1e9} SOL` : "not in the ring"}`);
         out(`${v.ok ? "VALID" : "INVALID"} · level ${v.level} · chain status ${bundle.status ?? "unknown"}`);
       }
       process.exit(v.ok ? 0 : 1);

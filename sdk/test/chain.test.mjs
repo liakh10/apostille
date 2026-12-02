@@ -42,18 +42,19 @@ test("verifyOnChain: registered grade, ring root, cosigns, faulted notary", asyn
   const batchLog = sdk.encodeBase58(new Uint8Array(32).fill(0x42));
   const mkNotary = (over) => sdk.borsh.encodeAccountPartial(sdk.APOSTILLE_IDL, "Notary", { key: kp.address, grade: 1, status: 1, batch_log: batchLog, next_seq: 4n, fault_seq: 0n, ...over });
   const ring = 16;
-  const bl = new Uint8Array(8 + 64 + ring * 88 + 8 * 80);
+  const bl = new Uint8Array(8 + 64 + ring * sdk.RING_ENTRY_LEN + 8 * 120);
   const dv = new DataView(bl.buffer);
   bl.set(sdk.decodeBase58(kp.address), 8);
   dv.setUint32(40, ring, true);
   dv.setUint32(44, 8, true);
-  const at = 72 + (3 % ring) * 88;
+  const at = 72 + (3 % ring) * sdk.RING_ENTRY_LEN;
   dv.setBigUint64(at, 3n, true);
   bl.set(sdk.fromHex(root), at + 8);
   dv.setUint32(at + 40, 4, true);
   bl[at + 44] = 3;
   bl[at + 45] = 1;
   dv.setBigUint64(at + 48, 1200n, true);
+  dv.setBigUint64(at + 88, 300_000_000n, true);
   const config = sdk.borsh.encodeAccountPartial(sdk.APOSTILLE_IDL, "Config", { params: { ...sdk.borsh.zeroValue(sdk.APOSTILLE_IDL, { defined: { name: "Params" } }), witness_quorum: 3 } });
   const [notaryPda] = await sdk.notaryAddress(kp.address, PID);
   const [configPda] = await sdk.configAddress(PID);
@@ -66,7 +67,7 @@ test("verifyOnChain: registered grade, ring root, cosigns, faulted notary", asyn
   let v = await sdk.verifyOnChain(bundles[1], { rpc });
   assert.equal(v.ok, true, JSON.stringify(v.checks.filter((c) => !c.ok)));
   assert.equal(v.grade, "A");
-  assert.deepEqual(v.chain, { notary_status: "active", registered_grade: "A", batch_on_chain: true, root_matches: true, posted_slot: "1200", cosigns: 3, witnessed: true, faulted_for_this_batch: false });
+  assert.deepEqual(v.chain, { notary_status: "active", registered_grade: "A", batch_on_chain: true, root_matches: true, posted_slot: "1200", cosigns: 3, witnessed: true, signers_bond: "300000000", faulted_for_this_batch: false });
   notaryData = mkNotary({ grade: 0 });
   v = await sdk.verifyOnChain(bundles[1], { rpc });
   assert.equal(v.ok, false, "claims A, registered B");
@@ -102,7 +103,7 @@ test("verifyOnChain: a batch that left the ring is anchored by its Epoch account
   b.epoch = { n: "1", root: sdk.toHex(eroot), index: 1, size: 2, path: (await sdk.inclusionPath(1, leaves)).map(sdk.toHex), posted_slot: "1100", cosigns: 3, signers_hash: sh };
   const batchLog = sdk.encodeBase58(new Uint8Array(32).fill(0x43));
   const notary = sdk.borsh.encodeAccountPartial(sdk.APOSTILLE_IDL, "Notary", { key: kp.address, grade: 0, status: 1, batch_log: batchLog, next_seq: 2000n });
-  const bl = new Uint8Array(72 + 16 * 88 + 8 * 80);
+  const bl = new Uint8Array(72 + 16 * sdk.RING_ENTRY_LEN + 8 * 120);
   new DataView(bl.buffer).setUint32(40, 16, true); // empty ring: the batch left it
   let epochRootOnChain = eroot;
   const [notaryPda] = await sdk.notaryAddress(kp.address);
@@ -118,4 +119,14 @@ test("verifyOnChain: a batch that left the ring is anchored by its Epoch account
   epochRootOnChain = new Uint8Array(32);
   v = await sdk.verifyOnChain(b, { rpc });
   assert.equal(v.ok, false, "epoch root differs on chain");
+});
+
+test("decodeVerifyResult reads verify's return data", () => {
+  const v = sdk.borsh.zeroValue(sdk.APOSTILLE_IDL, { defined: { name: "VerifyResult" } });
+  const bytes = sdk.borsh.encode(sdk.APOSTILLE_IDL, { defined: { name: "VerifyResult" } }, { ...v, version: 1, grade: 1, batch_seq: 9n, signers: [3, 7], signers_bond: 5n, witnesses: 2 });
+  const d = sdk.decodeVerifyResult(bytes);
+  assert.equal(d.grade, 1);
+  assert.equal(d.batch_seq, 9n);
+  assert.deepEqual(d.signers, [3, 7]);
+  assert.equal(d.signers_bond, 5n);
 });

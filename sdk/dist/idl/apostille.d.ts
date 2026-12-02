@@ -827,6 +827,10 @@ export declare const APOSTILLE_IDL: {
             readonly writable: true;
         }, {
             readonly name: "instructions";
+        }, {
+            readonly name: "epoch";
+            readonly docs: readonly ["The batch's epoch when the batch left the ring (FZ-10)."];
+            readonly optional: true;
         }];
         readonly args: readonly [{
             readonly name: "seq";
@@ -844,6 +848,15 @@ export declare const APOSTILLE_IDL: {
                 readonly option: {
                     readonly defined: {
                         readonly name: "Head";
+                    };
+                };
+            };
+        }, {
+            readonly name: "old";
+            readonly type: {
+                readonly option: {
+                    readonly defined: {
+                        readonly name: "OldBatch";
                     };
                 };
             };
@@ -886,6 +899,10 @@ export declare const APOSTILLE_IDL: {
             readonly writable: true;
         }, {
             readonly name: "instructions";
+        }, {
+            readonly name: "epoch";
+            readonly docs: readonly ["The batch's epoch when the batch left the ring (FZ-10)."];
+            readonly optional: true;
         }];
         readonly args: readonly [{
             readonly name: "seq";
@@ -901,10 +918,19 @@ export declare const APOSTILLE_IDL: {
         }, {
             readonly name: "issue_slot";
             readonly type: "u64";
+        }, {
+            readonly name: "old";
+            readonly type: {
+                readonly option: {
+                    readonly defined: {
+                        readonly name: "OldBatch";
+                    };
+                };
+            };
         }];
     }, {
         readonly name: "prove_omission";
-        readonly docs: readonly ["The notary promised `leaf` at (`seq`, `index`) at `issue_slot` (its Ed25519 signature over the promise message is the", "instruction right before this one), but batch `seq` on chain has fewer than index + 1 leaves, or holds `other` != `leaf` at", "`index` (with its proof)."];
+        readonly docs: readonly ["The notary promised `leaf` at (`seq`, `index`) at `issue_slot` (its Ed25519 signature over the promise message is the", "instruction right before this one), but batch `seq` on chain has fewer than index + 1 leaves, or holds `other` != `leaf` at", "`index` (with its proof).", "A batch that left the ring is shown through its epoch (`old` + the epoch account, FZ-10)."];
         readonly discriminator: readonly [166, 76, 153, 248, 57, 173, 15, 117];
         readonly accounts: readonly [{
             readonly name: "prover";
@@ -940,6 +966,10 @@ export declare const APOSTILLE_IDL: {
             readonly writable: true;
         }, {
             readonly name: "instructions";
+        }, {
+            readonly name: "epoch";
+            readonly docs: readonly ["The batch's epoch when the batch left the ring (FZ-10)."];
+            readonly optional: true;
         }];
         readonly args: readonly [{
             readonly name: "seq";
@@ -965,6 +995,15 @@ export declare const APOSTILLE_IDL: {
             readonly type: {
                 readonly vec: {
                     readonly array: readonly ["u8", 32];
+                };
+            };
+        }, {
+            readonly name: "old";
+            readonly type: {
+                readonly option: {
+                    readonly defined: {
+                        readonly name: "OldBatch";
+                    };
                 };
             };
         }];
@@ -1460,7 +1499,7 @@ export declare const APOSTILLE_IDL: {
         }];
     }, {
         readonly name: "verify";
-        readonly docs: readonly ["Read-only, free: the receipt's leaf is in batch `seq` of its notary (one hop while the ring holds the batch, else through the", "batch's epoch with `epoch_proof`). Returns `VerifyResult` as return data. Fails on a faulted notary's batches from its fault seq", "on, unknown batches, a grade above the notary's, an after slot later than the batch, or a bad proof.", "Remaining accounts: Witness accounts of cosigners whose bonds the caller wants summed in `signers_bond` (others ignored)."];
+        readonly docs: readonly ["Read-only, free: the receipt's leaf is in batch `seq` of its notary (one hop while the ring holds the batch, else through the", "batch's epoch with `epoch_proof`). Returns `VerifyResult` as return data. Fails on a faulted notary's batches from its fault seq", "on, unknown batches, a grade above the notary's, an after slot later than the batch, or a bad proof."];
         readonly discriminator: readonly [133, 161, 141, 48, 120, 198, 88, 150];
         readonly accounts: readonly [{
             readonly name: "config";
@@ -2551,6 +2590,39 @@ export declare const APOSTILLE_IDL: {
             }];
         };
     }, {
+        readonly name: "OldBatch";
+        readonly docs: readonly ["A batch that left the ring, shown through its epoch (FZ-10: the fault proofs take it; `path` = the batch leaf's path in the epoch)."];
+        readonly type: {
+            readonly kind: "struct";
+            readonly fields: readonly [{
+                readonly name: "root";
+                readonly type: {
+                    readonly array: readonly ["u8", 32];
+                };
+            }, {
+                readonly name: "size";
+                readonly type: "u32";
+            }, {
+                readonly name: "posted_slot";
+                readonly type: "u64";
+            }, {
+                readonly name: "cosigns";
+                readonly type: "u8";
+            }, {
+                readonly name: "signers_hash";
+                readonly type: {
+                    readonly array: readonly ["u8", 32];
+                };
+            }, {
+                readonly name: "path";
+                readonly type: {
+                    readonly vec: {
+                        readonly array: readonly ["u8", 32];
+                    };
+                };
+            }];
+        };
+    }, {
         readonly name: "Params";
         readonly type: {
             readonly kind: "struct";
@@ -2937,7 +3009,7 @@ export declare const APOSTILLE_IDL: {
                 };
             }, {
                 readonly name: "signers_bond";
-                readonly docs: readonly ["The sum of the bonds of the cosigners passed as remaining accounts (Witness accounts; others are ignored). The quorum's", "security is the capital of the witnesses' bonds: a consumer sets its own policy on it."];
+                readonly docs: readonly ["The sum of the cosigners' bonds at the time they cosigned (FZ-08: kept in the ring entry; 0 through an epoch). The quorum's", "security is the capital of the witnesses' bonds: a consumer sets its own policy on it."];
                 readonly type: "u64";
             }, {
                 readonly name: "via_epoch";
