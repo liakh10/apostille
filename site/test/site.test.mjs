@@ -11,10 +11,11 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { normalize, stampSVG, fields, stampText, LABELS } from '../../ui/stamp.js';
 import { cardSVG } from '../../ui/card.js';
+import { SPECIMEN } from '../../ui/specimen.js';
 import { verifyBundle, encodeFlags } from '../../sdk/dist/index.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const fx = JSON.parse(fs.readFileSync(path.join(ROOT, 'ui/fixture.json'), 'utf8'));
+const fx = JSON.parse(fs.readFileSync(path.join(ROOT, 'site/fixtures/fixture.json'), 'utf8'));
 const grades = Object.fromEntries(fx.notaries.map(n => [n.pubkey, n.grade]));
 const withGrade = v => ({ ...v, registered_grade: grades[v.receipt.notary] });
 
@@ -30,6 +31,37 @@ test('stamp: every fixture receipt draws in both layouts, ten fields, values wit
       for (const f of fields(s, { width })) assert.ok(f.value.length <= width, `${layout} field ${f.n} "${f.value}" over ${width}`);
     }
   }
+});
+
+test('stamp: impressions never cover text (row 9 value ends before the impression in both layouts)', () => {
+  const G = { wide: { valueX: 300, char: 21 * .6, witX: 566 }, tall: { valueX: 28, char: 17 * .6, witX: 230 } };
+  const views = [...fx.receipts.map(withGrade), SPECIMEN];
+  for (const [layout, g] of Object.entries(G)) {
+    for (const v of views) {
+      const s = normalize(v);
+      if (v !== SPECIMEN && !(s.batch && s.batch.cosigns >= s.batch.quorum)) continue;   // no impression drawn
+      const f = fields(s, { width: layout === 'wide' ? 40 : 35 })[8];
+      assert.ok(g.valueX + f.value.length * g.char < g.witX - 4, `${layout}: "${f.value}" runs under the impression`);
+    }
+  }
+});
+
+test('stamp: the specimen is stamped SPECIMEN, never WITNESSED, and says sample on its footer', () => {
+  for (const layout of ['wide', 'tall']) {
+    const svg = stampSVG(normalize(SPECIMEN), { layout, specimen: true });
+    assert.match(svg, />SPECIMEN</);
+    assert.doesNotMatch(svg, />WITNESSED</);
+    assert.match(svg, /SAMPLE VALUES, NOT A REAL CALL/);
+  }
+});
+
+test('stamp: the exact model is one line, cut at the edge, the full string kept in a tooltip', () => {
+  const v = structuredClone(fx.receipts[0]);
+  v.receipt.model_reported = 'meta-llama/llama-4-maverick-17b-128e-instruct-fp8-very-long';
+  v.receipt.model_requested = 'meta-llama/llama-4-maverick';
+  const f = fields(normalize(v), { width: 35 })[1];
+  assert.equal(f.value, v.receipt.model_reported.slice(0, 34) + '\u2026');
+  assert.match(stampSVG(normalize(v), { layout: 'tall' }), /<title>meta-llama\/llama-4-maverick-17b-128e-instruct-fp8-very-long \(asked meta-llama\/llama-4-maverick\)<\/title>/);
 });
 
 test('stamp: the empty stamp is honest and labelled', () => {

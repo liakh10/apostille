@@ -73,7 +73,7 @@ export function fields(s, { host = 'apostille.ai', width = 40 } = {}) {
   if (!s) return LABELS.map((label, i) => ({ n: i + 1, label, value: '', full: '' }));
   const asked = s.modelReported && s.modelRequested && s.modelReported !== s.modelRequested
     ? `${s.modelReported} (asked ${s.modelRequested})` : s.modelReported;
-  const model = asked.length <= width ? asked : s.modelReported;
+  const model = s.modelReported;
   const batched = !!s.batch;
   const between = batched && s.batch.slot
     ? `${group(s.afterSlot)} to ${group(s.batch.slot)}`
@@ -88,20 +88,23 @@ export function fields(s, { host = 'apostille.ai', width = 40 } = {}) {
     : `${group(s.seq)} · leaf ${leaf} (promised)`;
   const wit = !batched ? 'after the batch lands'
     : s.batch.cosigns >= s.batch.quorum ? `${s.batch.cosigns} independent keys`
-    : `${s.batch.cosigns} of ${s.batch.quorum} needed so far`;
+    : `${s.batch.cosigns} of ${s.batch.quorum} so far`;
   const link = `${host.replace(/^https?:\/\//, '').replace(/\/$/, '')}/r/${s.id}`;
   const full = [
-    `${s.provider} · ${s.host}`, model, s.requestCommit, s.responseCommit, s.requestIdHash,
-    between, m?.digest ? `${m.platform || ''} ${m.digest}${m.build ? ` build ${m.build}` : ''}`.trim() : meas, batchLeaf, wit, link,
+    `${s.provider} · ${s.host}`, asked, s.requestCommit, s.responseCommit, s.requestIdHash,
+    between, s.grade !== 'B' && m?.digest ? `${m.platform || ''} ${m.digest}${m.build ? ` build ${m.build}` : ''}`.trim() : meas, batchLeaf, wit, link,
   ];
   const short = [
     full[0], model, hashShort(s.requestCommit), hashShort(s.responseCommit), hashShort(s.requestIdHash),
     between, meas, batchLeaf, wit, link,
   ];
-  return LABELS.map((label, i) => ({ n: i + 1, label, value: fit(short[i], width), full: full[i] }));
+  return LABELS.map((label, i) => ({ n: i + 1, label, value: i === 1 ? cut(short[i], width) : fit(short[i], width), full: full[i] }));
 }
 
-export const footerLine = s => !s ? 'FORMAT APOSTILLE-1 · ANCHORED ON SOLANA'
+const cut = (v, w) => (v.length <= w ? v : `${v.slice(0, w - 1)}\u2026`);
+
+export const footerLine = (s, specimen) => specimen ? 'SPECIMEN · SAMPLE VALUES, NOT A REAL CALL'
+  : !s ? 'FORMAT APOSTILLE-1 · ANCHORED ON SOLANA'
   : s.grade === 'B' ? 'GRADE B · OUR SERVER KEY · NOT SEALED HARDWARE'
   : `GRADE ${s.grade} · SEALED HARDWARE · REPRODUCIBLE BUILD`;
 
@@ -130,14 +133,14 @@ const GEOM = {
     sub: [{ y: 128, size: 17, text: '(certificate of origin for one AI call · format APOSTILLE-1)' }],
     rule: 150, row0: 196, rowH: 52, labelX: 44, labelSize: 17, valueX: 300, valueDy: 1, valueSize: 21, dashDy: 14, right: 816,
     footer: [{ y: 722, size: 20, ls: 6 }], width: 40,
-    wit: { x: 572, y: 566, w: 252, h: 92, rot: -6, big: 34, small: 17 },
+    wit: { x: 566, y: 583, w: 250, h: 46, rot: -2.5, big: 27 },
   },
   tall: {
     w: 420, h: 830, pad: 6, inner: 15, frame: 4, frame2: 1.3, title: { y: 72, size: 54, ls: 8 },
     sub: [{ y: 98, size: 13, text: '(certificate of origin for one AI call)' }, { y: 115, size: 13, text: 'format APOSTILLE-1' }],
     rule: 132, row0: 162, rowH: 61, labelX: 28, labelSize: 13.5, valueX: 28, valueDy: 24, valueSize: 17, dashDy: 34, right: 392,
     footer: [{ y: 790, size: 13, ls: 3.2 }], width: 35,
-    wit: { x: 208, y: 618, w: 186, h: 70, rot: -6, big: 26, small: 13 },
+    wit: { x: 230, y: 643, w: 162, h: 40, rot: -2.5, big: 20 },
   },
 };
 
@@ -176,7 +179,7 @@ export function stampSVG(s, opts = {}) {
   out.push(`</g><g stroke-width="1" stroke-dasharray="2 4">`);
   F.forEach((f, i) => { const y = g.row0 + i * g.rowH + g.dashDy; out.push(`<line x1="${g.labelX}" y1="${y}" x2="${g.right}" y2="${y}"/>`); });
   out.push(`</g>`);
-  const foot = footerLine(s);
+  const foot = footerLine(s, opts.specimen);
   if (layout === 'tall') {
     const [a, ...rest] = foot.split(' · ');
     out.push(`<text x="${W / 2}" y="${g.footer[0].y - 4}" text-anchor="middle" font-family="Darker Grotesque" font-weight="800" font-size="${g.footer[0].size + 2}" letter-spacing="${g.footer[0].ls}" ${fillInk} stroke="none">${esc(a)}</text>`);
@@ -188,12 +191,14 @@ export function stampSVG(s, opts = {}) {
   }
   out.push(`</g>`);
 
-  // the second impression, landed when the batch is witnessed (carries data: keys and batch)
-  const witnessed = opts.witnessed ?? (s && s.batch && s.batch.cosigns >= s.batch.quorum);
-  if (s && witnessed) out.push(secondImpression(g, p, filt, fillInk, strokeStyle, 'WITNESSED', `${s.batch.cosigns} keys · batch ${group(s.batch.seq)}`, 'st-wit'));
+  // second impressions sit in the empty right end of one row, never on text: WITNESSED (row 9) when the batch reaches quorum,
+  // SPECIMEN on the sample stamp shown before the first real receipt, FAULT PROVEN (alarm ink, in place of WITNESSED)
+  const witnessed = !opts.specimen && !(s && s.fault) && (opts.witnessed ?? (s && s.batch && s.batch.cosigns >= s.batch.quorum));
+  if (s && witnessed) out.push(secondImpression(g.wit, p, filt, fillInk, strokeStyle, 'WITNESSED', 'st-wit'));
+  if (opts.specimen) out.push(secondImpression(g.wit, p, filt, fillInk, strokeStyle, 'SPECIMEN', 'st-wit'));
   if (s && s.fault) {
     const fp = { ...p, ink: p.alarm };
-    out.push(secondImpression({ ...g, wit: { ...g.wit, x: g.wit.x - (layout === 'wide' ? 300 : 150), y: g.wit.y - (layout === 'wide' ? 300 : 330), rot: 4 } }, fp, filt, style(p.alarm), strokeStyle, 'FAULT PROVEN', `slot ${group(s.fault.slot)}`, 'st-fault'));
+    out.push(secondImpression(g.wit, fp, filt, style(p.alarm), strokeStyle, 'FAULT PROVEN', 'st-fault'));
   }
 
   // typed values: crisp, on top of the ink
@@ -201,19 +206,20 @@ export function stampSVG(s, opts = {}) {
   F.forEach((f, i) => {
     const y = g.row0 + i * g.rowH + g.valueDy;
     const empty = !s && i === 9 ? 'waiting for the first call' : '';
-    out.push(`<text class="st-v" data-n="${f.n}" x="${g.valueX}" y="${y}" xml:space="preserve">${esc(f.value || empty)}</text>`);
+    const tip = f.full && f.full !== f.value ? `<title>${esc(f.full)}</title>` : '';
+    out.push(`<text class="st-v" data-n="${f.n}" x="${g.valueX}" y="${y}" xml:space="preserve">${tip}<tspan class="st-t">${esc(f.value || empty)}</tspan></text>`);
   });
   out.push(`</g></svg>`);
   return out.join('');
 }
 
-function secondImpression(g, p, filt, fillInk, strokeStyle, big, small, cls) {
-  const w = g.wit;
-  const op = String(p.inkOpacity).startsWith('var(') ? '.8' : (Number(p.inkOpacity) * .86).toFixed(2);
-  return `<g transform="translate(${w.x} ${w.y}) rotate(${w.rot})"><g class="${cls}"><g${filt} fill="none" ${strokeStyle(p.ink, op)}>`
-    + `<rect x="0" y="0" width="${w.w}" height="${w.h}" rx="4" stroke-width="${w.big > 30 ? 3.2 : 2.6}"/>`
-    + `<text x="${w.w / 2}" y="${w.h * .44}" text-anchor="middle" font-family="Darker Grotesque" font-weight="900" font-size="${big.length > 10 ? w.big * .8 : w.big}" letter-spacing="${w.big > 30 ? 5 : 3.5}" ${fillInk} stroke="none">${esc(big)}</text>`
-    + `<text x="${w.w / 2}" y="${w.h * .78}" text-anchor="middle" font-family="Courier Prime" font-size="${w.small}" ${fillInk} stroke="none">${esc(small)}</text>`
+function secondImpression(w, p, filt, fillInk, strokeStyle, big, cls) {
+  const op = String(p.inkOpacity).startsWith('var(') ? '.84' : (Number(p.inkOpacity) * .9).toFixed(2);
+  const size = big.length > 10 ? w.big * .82 : w.big;
+  return `<g transform="translate(${w.x} ${w.y}) rotate(${w.rot} ${w.w / 2} ${w.h / 2})"><g class="${cls}"><g${filt} fill="none" ${strokeStyle(p.ink, op)}>`
+    + `<rect x="0" y="0" width="${w.w}" height="${w.h}" rx="3" stroke-width="${w.big > 24 ? 2.8 : 2.2}"/>`
+    + `<rect x="4" y="4" width="${w.w - 8}" height="${w.h - 8}" rx="2" stroke-width=".9"/>`
+    + `<text x="${w.w / 2}" y="${w.h / 2 + size * .36}" text-anchor="middle" font-family="Darker Grotesque" font-weight="900" font-size="${size}" letter-spacing="${w.big > 24 ? 5 : 3.5}" ${fillInk} stroke="none">${esc(big)}</text>`
     + `</g></g></g>`;
 }
 

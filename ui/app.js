@@ -1,5 +1,4 @@
-// Shared page behaviour: the header link row (X + CA chip), copy buttons, fixture-mode links.
-import { FIXTURE } from './data.js';
+// Shared page behaviour: the header link row (X + CA chip), copy buttons.
 
 const cfg = window.APOSTILLE || {};
 const X_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.75 3h3.07l-6.7 7.66L22 21h-6.17l-4.83-6.32L5.47 21H2.4l7.17-8.2L2 3h6.33l4.37 5.77zm-1.08 16.2h1.7L7.4 4.7H5.57z"/></svg>';
@@ -38,14 +37,6 @@ document.addEventListener('click', e => {
 });
 
 links();
-
-// while developing with ?fixture, keep internal links in fixture mode
-if (FIXTURE) {
-  for (const a of document.querySelectorAll('a[href^="/"]')) {
-    const u = a.getAttribute('href');
-    if (!u.includes('fixture')) a.setAttribute('href', `${u.split('#')[0]}${u.includes('?') ? '&' : '?'}fixture${u.includes('#') ? '#' + u.split('#')[1] : ''}`);
-  }
-}
 
 // ?theme=light|dark pins the theme (checks and screenshots); otherwise the system decides
 {

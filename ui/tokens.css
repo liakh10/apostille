@@ -23,22 +23,7 @@
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --tint: #16131f;
-    --tint-line: #241f33;
-    --paper: #1d1929;
-    --violet: #b9b0f2;
-    --violet-soft: rgba(185, 176, 242, .12);
-    --type: #ecebf3;
-    --mute: #9b96ae;
-    --rule: rgba(236, 235, 243, .16);
-    --alarm: #ef7469;
-    --ink-opacity: .9;
-    --tint-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='9'%3E%3Cpath d='M0 4.5Q15 0 30 4.5T60 4.5' fill='none' stroke='%23241f33' stroke-width='.7'/%3E%3C/svg%3E");
-    color-scheme: dark;
-  }
-}
+/* Light is the S1 default on every system; the dark variant exists only on request (data-theme="dark"). */
 :root[data-theme="dark"] {
   --tint: #16131f;
   --tint-line: #241f33;

@@ -2,6 +2,7 @@
 // when its batch reaches quorum. Counters from /v1/stats. Honest states: no receipt yet → the empty stamp says so.
 import { latest, receipt, stats, href } from './data.js';
 import { normalize, stampSVG } from './stamp.js';
+import { SPECIMEN } from './specimen.js';
 import { comma, compact, sol, group, slotsAgo } from './fmt.js';
 
 const cfg = window.APOSTILLE || {};
@@ -33,21 +34,21 @@ for (const b of document.querySelectorAll('[data-env]')) {
 let current = null;   // { id, status, cosigns }
 let tipSlot = 0;
 
-function draw(view, { press = false, type = false, land = false } = {}) {
+function draw(view, { press = false, type = false, land = false, specimen = false } = {}) {
   const s = normalize(view);
-  const wide = stampSVG(s, { layout: 'wide', uid: 'hw', host: DOMAIN });
-  const tall = stampSVG(s, { layout: 'tall', uid: 'ht', host: DOMAIN });
+  const wide = stampSVG(s, { layout: 'wide', uid: 'hw', host: DOMAIN, specimen });
+  const tall = stampSVG(s, { layout: 'tall', uid: 'ht', host: DOMAIN, specimen });
   box.querySelector('.wide').innerHTML = wide;
   box.querySelector('.tall').innerHTML = tall;
   if (press && !reduce) { box.classList.remove('press'); void box.offsetWidth; box.classList.add('press'); }
   if (land && !reduce) for (const w of box.querySelectorAll('.st-wit')) w.classList.add('land');
   if (type && !reduce) typeIn();
-  meta(s);
+  meta(specimen ? null : s);
 }
 
 /** the values type in field by field after the press */
 function typeIn() {
-  const texts = [...box.querySelectorAll('.st-v')];
+  const texts = [...box.querySelectorAll('.st-v .st-t')];
   const full = texts.map(t => t.textContent);
   texts.forEach(t => { t.textContent = ''; });
   const total = full.reduce((a, s) => a + s.length, 0) / 2;   // wide + tall run together
@@ -71,7 +72,7 @@ function typeIn() {
 
 function meta(s) {
   const el = document.querySelector('[data-meta]');
-  if (!s) { el.innerHTML = '<span class="k">Newest receipt</span><span class="typed">waiting for the first call</span>'; return; }
+  if (!s) { el.innerHTML = '<span class="k">Specimen</span><span class="typed">sample values; the first sealed call replaces it</span>'; return; }
   const age = tipSlot && s.afterSlot ? ` · ${slotsAgo(tipSlot - Number(s.afterSlot))} ago` : '';
   const state = s.status === 'witnessed' ? 'witnessed' : s.status === 'batched' ? 'on chain, collecting witnesses' : s.status === 'faulted' ? 'notary faulted' : 'promised, batch pending';
   el.innerHTML = `<span class="k">Newest receipt</span><span class="typed">slot ${group(s.afterSlot)}${age} · ${state}</span><a href="${href(`/r/${encodeURIComponent(s.id)}`)}">Open the receipt</a>`;
@@ -79,13 +80,16 @@ function meta(s) {
 
 async function tick() {
   const v = await latest();
-  if (!v) { if (!current) draw(null); return; }
+  if (!v) {
+    // no real receipt yet: the specimen, stamped SPECIMEN (never presented as a call)
+    if (!current) { current = { id: 'specimen', status: 'specimen', cosigns: 0 }; draw(SPECIMEN, { press: true, type: true, specimen: true }); }
+    return;
+  }
   const s = normalize(v);
   const cos = s.batch ? s.batch.cosigns : -1;
   if (!current || current.id !== s.id) {
-    const first = !current;
     current = { id: s.id, status: s.status, cosigns: cos };
-    draw(v, { press: !first || true, type: true });
+    draw(v, { press: true, type: true });
     return;
   }
   if (current.status !== s.status || current.cosigns !== cos) {
@@ -97,7 +101,7 @@ async function tick() {
 
 // a promised receipt keeps updating as its batch lands and collects cosigns
 async function follow() {
-  if (!current || current.status === 'witnessed') return;
+  if (!current || current.status === 'witnessed' || current.id === 'specimen') return;
   const v = await receipt(current.id);
   if (!v || v.__missing) return;
   const s = normalize(v);
@@ -130,12 +134,12 @@ async function counters() {
   set('tabs', comma(st.tabs_open));
   set('faults', comma(st.faults));
   const mini = document.querySelector('[data-mini]');
-  mini.textContent = `${comma(paid + exempt)} sealed · ${sol(st.fidelity_lamports)} SOL unclaimed`;
+  mini.textContent = !(paid + exempt) ? `no calls sealed yet \u00b7 fund ${sol(st.fidelity_lamports)} SOL` : `${comma(paid + exempt)} sealed · ${sol(st.fidelity_lamports)} SOL unclaimed`;
   mini.hidden = false;
 }
 
-await counters();
 await tick();
+await counters();
 setInterval(tick, 4000);
 setInterval(follow, 5000);
 setInterval(counters, 12000);

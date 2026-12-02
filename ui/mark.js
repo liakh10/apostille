@@ -10,7 +10,7 @@ export function markSVG({ size = 32, ink = 'currentColor', bg = 'none', title = 
 
 /** favicon: violet on tint, dark-mode aware */
 export function faviconSVG() {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><style>.i{stroke:#3d2f9c}.f{fill:#3d2f9c}.b{fill:#e3e9e4}@media (prefers-color-scheme:dark){.i{stroke:#b9b0f2}.f{fill:#b9b0f2}.b{fill:#16131f}}</style>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><style>.i{stroke:#3d2f9c}.f{fill:#3d2f9c}.b{fill:#e3e9e4}</style>`
     + `<rect class="b" width="32" height="32" rx="6"/>`
     + `<rect class="i" x="1.6" y="1.6" width="28.8" height="28.8" rx="3" fill="none" stroke-width="2.2"/>`
     + `<rect class="i" x="4.6" y="4.6" width="22.8" height="22.8" rx="1.5" fill="none" stroke-width=".9"/>`

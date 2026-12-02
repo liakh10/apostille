@@ -3,7 +3,7 @@
 // the Node functions under api/ called with the same (req, res). Localhost only.
 //   node site/serve.mjs [--port 5893] [--api http://127.0.0.1:5892] [--fixtures]
 // /v1/* runs devx's router in-process (api/v1/_http.js over log/.data + indexer/.data, the same code Vercel runs), or is
-// proxied with --api <url> (e.g. the API server on 5892). With --fixtures /v1/* answers from ui/fixture.json instead:
+// proxied with --api <url> (e.g. the API server on 5892). With --fixtures /v1/* answers from site/fixtures/fixture.json instead:
 // development only, never deployed.
 // /lab/* are the lab harness endpoints (site/lab.mjs): they talk to the local gateway on 5891 and run local scripts.
 import http from 'node:http';

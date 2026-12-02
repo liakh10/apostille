@@ -134,7 +134,7 @@ function share(s) {
   $('[data-share-json]').onclick = e => copy(JSON.stringify(bundle, null, 2), e.currentTarget);
   const text = `Sealed AI call: ${s.provider} ${s.modelReported}, batch ${s.seq}. Verify it yourself:`;
   $('[data-share-x]').href = `https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`;
-  $('[data-share-card]').href = `/api/card?id=${encodeURIComponent(s.id)}${location.search.includes('fixture') ? '&fixture' : ''}`;
+  $('[data-share-card]').href = `/api/card?id=${encodeURIComponent(s.id)}`;
   $('[data-share-card]').setAttribute('download', `apostille-${s.id}.png`);
 }
 

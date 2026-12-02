@@ -1,10 +1,9 @@
 // The only data seam of the site: every page reads /v1/* through these functions (CONTRACT §9, owned by devx).
-// Development fixture (ui/fixture.json) only when the URL has ?fixture; a deployed page never falls back to it.
-// Errors return null so each page can show an honest unavailable state.
+// There is no client-side fixture: a page shows what /v1 returns or an honest empty or unavailable state. (Local development
+// can point /v1 at a fixture: node site/serve.mjs --fixtures.) Errors return null.
 
 const cfg = (typeof window !== 'undefined' && window.APOSTILLE) || {};
 const API = (cfg.API || '').replace(/\/$/, '');
-export const FIXTURE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('fixture');
 
 async function get(path, { timeout = 8000 } = {}) {
   const ctl = new AbortController();
@@ -21,32 +20,8 @@ async function get(path, { timeout = 8000 } = {}) {
   }
 }
 
-/* ------------------------------------------------------------ fixture (development only) */
-let fx = null;
-const T0 = Date.now();
-async function fixture() {
-  if (!fx) fx = fetch('/ui/fixture.json').then(r => r.json());
-  return fx;
-}
-// the fixture "arrives" one receipt every 6 s, starting 24 receipts behind its newest
-const revealed = () => Math.max(0, 24 - Math.floor((Date.now() - T0) / 6000));
-
-async function fxReceipts({ limit = 50, before, provider } = {}) {
-  const f = await fixture();
-  let list = f.receipts.slice(revealed());
-  if (provider) list = list.filter(r => r.provider === provider);
-  if (before) { const i = list.findIndex(r => r.id === before); list = i >= 0 ? list.slice(i + 1) : list; }
-  const items = list.slice(0, limit);
-  return { items, next: list.length > limit ? items.at(-1).id : null };
-}
-
 /* ------------------------------------------------------------ API */
 export async function stats() {
-  if (FIXTURE) {
-    const f = await fixture();
-    const extra = 24 - revealed();
-    return { ...f.stats, calls_paid: f.stats.calls_paid + extra, tokens_in: f.stats.tokens_in + extra * 2100, tokens_out: f.stats.tokens_out + extra * 480 };
-  }
   return get('/stats');
 }
 
@@ -74,7 +49,6 @@ export async function receipts(q = {}) {
 }
 
 async function rawReceipts(q) {
-  if (FIXTURE) return fxReceipts(q);
   const p = new URLSearchParams();
   if (q.limit) p.set('limit', q.limit);
   if (q.before) p.set('before', q.before);
@@ -83,7 +57,6 @@ async function rawReceipts(q) {
 }
 
 export async function receipt(id) {
-  if (FIXTURE) return graded((await fixture()).receipts.find(r => r.id === id) || { __missing: true });
   return graded(await get(`/receipts/${encodeURIComponent(id)}`));
 }
 
@@ -93,29 +66,23 @@ export async function latest() {
 }
 
 export async function census(window = 'day') {
-  if (FIXTURE) return (await fixture()).census;
   return get(`/census?window=${encodeURIComponent(window)}`);
 }
 
 export async function batches(limit = 20) {
-  if (FIXTURE) return { items: (await fixture()).batches.slice(0, limit) };
   return get(`/batches?limit=${limit}`);
 }
 
 export async function witnesses() {
-  if (FIXTURE) return { items: (await fixture()).witnesses };
   return get('/witnesses');
 }
 
 export async function notaries() {
-  if (FIXTURE) return { items: (await fixture()).notaries };
   return get('/notaries');
 }
 
 export async function status() {
-  if (FIXTURE) return (await fixture()).status;
   return get('/status');
 }
 
-/** keep a link inside fixture mode while developing */
-export const href = u => (FIXTURE ? `${u}${u.includes('?') ? '&' : '?'}fixture` : u);
+export const href = u => u;

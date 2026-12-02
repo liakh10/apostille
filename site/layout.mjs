@@ -37,8 +37,7 @@ export function shell(page, site) {
 <title>${title}</title>
 <meta name="description" content="${esc(desc)}">
 <link rel="canonical" href="${esc(url)}">
-<meta name="theme-color" content="#e3e9e4" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#16131f" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#e3e9e4">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

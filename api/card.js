@@ -44,10 +44,9 @@ async function loadFonts() {
 async function receipt(req, id) {
   const proto = req.headers['x-forwarded-proto'] || 'http';
   const host = req.headers['x-forwarded-host'] || req.headers.host;
-  const fixture = 'fixture' in (req.query || {});
   const base = process.env.APOSTILLE_API || `${proto}://${host}`;
   try {
-    const r = await fetch(`${base}/v1/receipts/${encodeURIComponent(id)}${fixture ? '?fixture' : ''}`, { signal: AbortSignal.timeout(6000) });
+    const r = await fetch(`${base}/v1/receipts/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(6000) });
     if (!r.ok) return null;
     const v = await r.json();
     try {

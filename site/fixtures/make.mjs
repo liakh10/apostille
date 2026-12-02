@@ -1,10 +1,9 @@
 #!/usr/bin/env node
-// Development fixture for the site (never served on a deployed site: data.js uses it only with ?fixture, serve.mjs only
-// with --fixtures). Every receipt is internally consistent: real leaf hashes (ui/verify.js encoder), real Ed25519 promises
+// Development fixture for the site (never served by a deployed page: only serve.mjs --fixtures and site/test read it). Every receipt is internally consistent: real leaf hashes (ui/verify.js encoder), real Ed25519 promises
 // from deterministic throwaway keys made here (not service keys, never stored elsewhere), real RFC 9162 roots and proofs,
 // signed heads and salted commits for the published rows, all through @apostille/sdk (sdk/dist), so the receipt page's
 // "verify in your browser" (the same SDK) runs for real against it.
-//   node site/fixtures/make.mjs        → ui/fixture.json
+//   node site/fixtures/make.mjs        → site/fixtures/fixture.json
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +12,7 @@ import { encodeReceipt, leafOf, promiseMessage, headMessage, merkleRoot, inclusi
 import { toHex, b58 } from '../../ui/fmt.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const OUT = path.join(here, '../../ui/fixture.json');
+const OUT = path.join(here, 'fixture.json');
 
 // deterministic PRNG so the fixture is byte-stable
 let seed = 0x5eed1234;
@@ -151,7 +150,7 @@ for (const x of receipts) {
 const rows = Object.values(census).map(c => ({ ...c, model_requested: [...c.model_requested], calls: c.calls * 211, tokens_in: c.tokens_in * 211, tokens_out: c.tokens_out * 211 })).sort((a, b) => b.calls - a.calls);
 
 const fixture = {
-  _note: 'development fixture: used only with ?fixture or serve.mjs --fixtures; never on a deployed site',
+  _note: 'development fixture: used only by serve.mjs --fixtures and the tests; never on a deployed site',
   program_id: PROGRAM_ID,
   slot: String(slot + 40),
   stats: {

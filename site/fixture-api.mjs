@@ -1,11 +1,11 @@
-// /v1/* answered from ui/fixture.json for local development (serve.mjs --fixtures). Never deployed. The shapes follow the
+// /v1/* answered from site/fixtures/fixture.json for local development (serve.mjs --fixtures). Never deployed. The shapes follow the
 // site's proposal on BOARD (devx owns the final CONTRACT §9); when the real API runs on 5892, serve.mjs proxies to it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const FILE = path.join(here, '../ui/fixture.json');
+const FILE = path.join(here, 'fixtures/fixture.json');
 let fx = null, mtime = 0;
 const load = () => {
   const m = fs.statSync(FILE).mtimeMs;

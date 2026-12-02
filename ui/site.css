@@ -124,7 +124,8 @@ hr.rule { border: 0; border-top: 1.5px solid var(--type); margin: 0; }
 .checks li { display: grid; grid-template-columns: 30px 1fr; gap: 4px 12px; padding: 13px 0; border-bottom: 1px solid var(--rule); align-items: start; }
 .checks .mk { width: 24px; height: 24px; margin-top: 2px; color: var(--mute); }
 .checks li[data-ok="true"] .mk { color: var(--violet); }
-.checks li[data-ok="false"] .mk, .checks li[data-ok="false"] .lbl { color: var(--alarm); }
+.checks li[data-ok="false"] .mk, .checks li[data-ok="false"] .lbl { color: var(--type); text-decoration: underline wavy var(--mute) 1px; text-underline-offset: 4px; }
+.checks li[data-ok="false"] .mk { text-decoration: none; }
 .checks .lbl { font-weight: 800; font-size: 20px; line-height: 1.15; }
 .checks .det { grid-column: 2; font-family: var(--typed); font-weight: 400; font-size: 14px; color: var(--mute); overflow-wrap: anywhere; }
 .verify-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 14px; flex-wrap: wrap; }
@@ -216,7 +217,7 @@ hr.rule { border: 0; border-top: 1.5px solid var(--type); margin: 0; }
 .status-list { list-style: none; padding: 0; margin: 0; border-top: 1.5px solid var(--type); }
 .status-list li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 14px; align-items: baseline; padding: 14px 0; border-bottom: 1px solid var(--rule); }
 .status-list .lamp { width: 12px; height: 12px; border-radius: 50%; background: var(--violet); align-self: center; }
-.status-list li[data-ok="false"] .lamp { background: var(--alarm); }
+.status-list li[data-ok="false"] .lamp { background: none; border: 2px solid var(--type); border-radius: 2px; transform: rotate(45deg); width: 11px; height: 11px; }
 .status-list li[data-ok="unknown"] .lamp { background: none; border: 1.5px solid var(--mute); }
 .status-list b { font-weight: 800; font-size: 21px; }
 .status-list span { font-family: var(--typed); font-weight: 400; font-size: 15px; color: var(--mute); text-align: right; }
@@ -249,9 +250,9 @@ hr.rule { border: 0; border-top: 1.5px solid var(--type); margin: 0; }
   body { font-size: 18px; }
   .top { grid-template-columns: 1fr auto; gap: 10px 12px; padding-top: 14px; }
   .brand span { font-size: 23px; }
-  .nav { grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; gap: 18px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; margin: 0 calc(-1 * var(--gutter)); padding-left: var(--gutter); padding-right: var(--gutter); }
+  .nav { grid-column: 1 / -1; grid-row: 2; justify-content: space-between; gap: 10px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; min-width: 0; }
   .nav::-webkit-scrollbar { display: none; }
-  .nav a { font-size: 15px; flex: none; }
+  .nav a { font-size: 13px; letter-spacing: .045em; flex: none; }
   .ico { width: 36px; height: 36px; }
   .ico svg { width: 16px; height: 16px; }
   .ca { height: 36px; padding-left: 11px; }
@@ -267,15 +268,14 @@ hr.rule { border: 0; border-top: 1.5px solid var(--type); margin: 0; }
   .hero { display: flex; flex-direction: column; }
   .side { display: contents; }
   .tagline { order: 1; margin: 0; }
-  .setting-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 16px; }
+  .setting-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 16px; padding-right: 28px; -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent); mask-image: linear-gradient(90deg, #000 82%, transparent); }
   .setting-tabs button { flex: none; font-size: 14px; }
   .envline code { white-space: normal; font-size: 14.5px; line-height: 1.45; overflow: visible; }
   .envline code i { display: block; overflow-wrap: anywhere; }
   .mini:not([hidden]) { display: block; order: 2; font-size: 15px; color: var(--mute); margin: -10px 0 0; }
   .setting { order: 3; margin-top: 0; }
   .hero .stampcol { order: 4; }
-  .c-calls { order: 5; }
-  .c-fund { order: 6; }
+  .c-calls, .c-fund { display: none; }   /* the mini line under the tagline carries both on phones */
   .tiles { order: 7; }
   .counter .big { font-size: clamp(50px, 15.5vw, 70px); }
   .counter .big.sol { font-size: clamp(44px, 13.4vw, 62px); }
