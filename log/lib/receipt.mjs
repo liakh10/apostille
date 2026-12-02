@@ -5,7 +5,7 @@ import { concat, sha256, u8, u16le, u32le, u64le, enc, dec, equal, edVerify32, b
 
 export const TAG = {
   LEAF: 'APOSTILLE-1', PROMISE: 'APOSTILLE-PROMISE-1', HEAD: 'APOSTILLE-HEAD-1', NOTARY: 'APOSTILLE-NOTARY-1',
-  COSIGN: 'APOSTILLE-COSIGN-1', BATCH: 'APOSTILLE-BATCH-2', MEASURE: 'APOSTILLE-MEASURE-1',
+  COSIGN: 'APOSTILLE-COSIGN-2', BATCH: 'APOSTILLE-BATCH-2', MEASURE: 'APOSTILLE-MEASURE-1',
 };
 export const FLAG = { STREAMED: 1, SALTED: 2, PUBLISHED: 4, GRADE_SHIFT: 3, GRADE_MASK: 0b11000, UPSTREAM_ERROR: 32, EXEMPT: 64, X402: 128 };
 export const gradeOf = flags => (flags & FLAG.GRADE_MASK) >> FLAG.GRADE_SHIFT; // 0 B, 1 A, 2 A+
@@ -73,10 +73,11 @@ export const headMsg = (programId, notary, h) =>
   concat(enc.encode(TAG.HEAD), programId, notary, u64le(h.seq), u32le(h.size), h.root, u64le(h.first_after_slot), u64le(h.last_after_slot));
 export const verifyHead = (programId, notary, h) => edVerify32(notary, headMsg(programId, notary, h), h.head_sig);
 
-/** CONTRACT §7: the sample a witness proves it holds */
-export function sampleIndex(root, witness, size) {
+/** CONTRACT §7 (AP-16): the sample a witness proves it holds. seed = the SlotHashes hash of the oldest slot ≥ posted_slot +
+    cosign_delay (stored in the cosign entry by the first cosign); index = u32_le(sha256("APOSTILLE-COSIGN-2" ‖ seed ‖ root ‖ witness)[0..4]) mod size */
+export function sampleIndex(seed, root, witness, size) {
   if (!(size >= 1)) throw new Error('empty batch');
-  const d = sha256(TAG.COSIGN, root, witness);
+  const d = sha256(TAG.COSIGN, seed, root, witness);
   const v = (d[0] | (d[1] << 8) | (d[2] << 16) | (d[3] << 24)) >>> 0;
   return v % size;
 }

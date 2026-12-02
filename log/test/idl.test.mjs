@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { IdlCoder } from '../lib/idl.mjs';
-import { loadIdl, Chain, parseBatchLog } from '../lib/chain.mjs';
+import { loadIdl, Chain, parseBatchLog, slotHashFrom } from '../lib/chain.mjs';
 import { sha256, b58, u32le, u64le, concat } from '../lib/bytes.mjs';
 
 let idl = null;
@@ -53,20 +53,32 @@ test('idl coder: events decode from "Program data:" logs, nested CPI callers are
   assert.equal(c.event(randomBytes(40)), null);
 });
 
+test('slotHashFrom: the oldest held slot at or after the target, null when none reaches it', () => {
+  const entries = [[110n, 1], [108n, 2], [105n, 3], [101n, 4]]; // newest first, 106-107 and 109 skipped
+  const d = new Uint8Array(8 + 40 * entries.length);
+  d.set(u64le(entries.length), 0);
+  entries.forEach(([s, h], i) => { d.set(u64le(s), 8 + 40 * i); d.fill(h, 16 + 40 * i, 48 + 40 * i); });
+  assert.equal(slotHashFrom(d, 105n)[0], 3);
+  assert.equal(slotHashFrom(d, 106n)[0], 2);
+  assert.equal(slotHashFrom(d, 110n)[0], 1);
+  assert.equal(slotHashFrom(d, 111n), null);
+  assert.equal(slotHashFrom(d, 90n), null, 'the target fell out of the sysvar');
+});
+
 test('BatchLog raw layout: entries and cosigner sets by seq', () => {
   const ring = 16, cring = 8;
-  const d = new Uint8Array(8 + 64 + ring * 88 + cring * 80);
+  const d = new Uint8Array(8 + 64 + ring * 88 + cring * 120);
   const notary = randomBytes(32);
   d.set(notary, 8); d.set(u32le(ring), 40); d.set(u32le(cring), 44);
   const at = 72 + (21 % ring) * 88, root = randomBytes(32);
   d.set(u64le(21), at); d.set(root, at + 8); d.set(u32le(5), at + 40); d[at + 44] = 2; d[at + 45] = 1; d.set(u64le(999), at + 48); d.set(root, at + 56);
-  const cat = 72 + ring * 88 + (21 % cring) * 80;
-  d.set(u64le(21), cat); d.set(u32le(4), cat + 8); d.set(u32le(9), cat + 12); d[cat + 72] = 2;
+  const cat = 72 + ring * 88 + (21 % cring) * 120;
+  d.set(u64le(21), cat); d.set(u32le(4), cat + 8); d.set(u32le(9), cat + 12); d[cat + 72] = 2; d.set(root, cat + 88);
   const p = parseBatchLog(d);
   assert.equal(p.notary, b58(notary));
   const e = p.entry(21n);
   assert.equal(e.size, 5); assert.equal(e.posted_slot, 999n); assert.deepEqual(e.signers_hash, Uint8Array.from(root)); assert.deepEqual(e.root, Uint8Array.from(root));
   assert.equal(p.entry(5n), null);
-  assert.deepEqual(p.cosigners(21n).signers, [4, 9]);
+  assert.deepEqual(p.cosigners(21n).signers, [4, 9]); assert.deepEqual(p.cosigners(21n).seed, Uint8Array.from(root));
   assert.equal(p.cosigners(13n), null);
 });

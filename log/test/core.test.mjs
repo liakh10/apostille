@@ -73,9 +73,9 @@ test('receipt: borsh round trip, strict decode, view round trip, leaf tag', () =
 test('derived values: sample index in range and witness-specific, epoch leaf, measurement, report_data', () => {
   const rt = randomBytes(32);
   const seen = new Set();
-  for (let i = 0; i < 50; i++) { const s = sampleIndex(rt, randomBytes(32), 4096); assert.ok(s >= 0 && s < 4096); seen.add(s); }
+  for (let i = 0; i < 50; i++) { const s = sampleIndex(randomBytes(32), rt, randomBytes(32), 4096); assert.ok(s >= 0 && s < 4096); seen.add(s); }
   assert.ok(seen.size > 40);
-  assert.equal(sampleIndex(rt, randomBytes(32), 1), 0);
+  assert.equal(sampleIndex(randomBytes(32), rt, randomBytes(32), 1), 0);
   assert.equal(batchLeaf(5n, 9, rt, 100n, 3, new Uint8Array(32)).length, 32);
   assert.notDeepEqual(batchLeaf(5n, 9, rt, 100n, 3, new Uint8Array(32)), batchLeaf(5n, 10, rt, 100n, 3, new Uint8Array(32)));
   assert.equal(measurementDigest('tdx', new Uint8Array(224)).length, 32);

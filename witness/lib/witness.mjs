@@ -99,6 +99,7 @@ export class Witness {
         const e = ring.entry(BigInt(b.seq));
         if (!e) continue;
         if (BigInt(s.slot) > e.posted_slot + window) continue;
+        if (BigInt(await this.chain.slot()) <= e.posted_slot + BigInt(params.cosign_delay ?? 2)) continue; // AP-16: the sample seed is not fixed yet
         if (n.status === 3 && BigInt(b.seq) >= BigInt(n.fault_seq ?? 0)) continue;
         const r = await this.checkOne(nv.pubkey, n, b.seq, e, ring);
         if (r.cosigned) out.cosigned.push(r.cosigned);
@@ -128,7 +129,9 @@ export class Witness {
       }
       return { refused: { seq: String(seq), codes } };
     }
-    const i = sampleIndex(e.root, this.key.publicKey.toBytes(), e.size);
+    const seed = await this.chain.sampleSeed(ring, BigInt(seq), e.posted_slot, BigInt(this.indexer.state.params?.cosign_delay ?? 2));
+    if (!seed) return {}; // the slot that seeds the sample is not in SlotHashes yet: next step
+    const i = sampleIndex(seed, e.root, this.key.publicKey.toBytes(), e.size);
     const receipt = splitReceipts(batch.receiptsRaw)[i];
     const proof = inclusionPath(c.leaves, i);
     try {

@@ -9,6 +9,21 @@ import { b58, fromB58, u64le, readU32, readU64 } from './bytes.mjs';
 const { Connection, PublicKey, Transaction, TransactionInstruction, Ed25519Program, ComputeBudgetProgram, SystemProgram, Keypair } = web3;
 export { web3 };
 export const INSTRUCTIONS_SYSVAR = new PublicKey('Sysvar1nstructions1111111111111111111111111');
+export const SLOT_HASHES_SYSVAR = new PublicKey('SysvarS1otHashes111111111111111111111111111');
+/** the program's slot_hash_from (ext.rs): the hash of the oldest held slot ≥ target, or null while no held slot reaches it */
+export function slotHashFrom(d, target) {
+  const data = Uint8Array.from(d);
+  const t = BigInt(target);
+  const n = Math.min(Number(readU64(data, 0)), Math.floor((data.length - 8) / 40));
+  let found = null;
+  for (let i = 0; i < n; i++) {
+    const at = 8 + 40 * i, s = readU64(data, at);
+    if (s < t) return found;
+    found = data.slice(at + 8, at + 40);
+    if (s === t) return found;
+  }
+  return null;
+}
 const pk = v => (v instanceof PublicKey ? v : new PublicKey(typeof v === 'string' ? v : Uint8Array.from(v)));
 const enc = s => Buffer.from(s);
 
@@ -21,7 +36,7 @@ export function loadIdl(path) {
 export const keypairFromFile = f => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(f, 'utf8'))));
 
 /* BatchLog raw layout */
-const LOG_HEADER = 64, ENTRY_LEN = 88, CENTRY_LEN = 80, COSIGN_SLOTS = 16;
+const LOG_HEADER = 64, ENTRY_LEN = 88, CENTRY_LEN = 120, COSIGN_SLOTS = 16;
 export function parseBatchLog(d) {
   const data = Uint8Array.from(d);
   const notary = b58(data.slice(8, 40));
@@ -36,7 +51,8 @@ export function parseBatchLog(d) {
     const at = cringAt + Number(BigInt(seq) % BigInt(cring)) * CENTRY_LEN;
     if (readU64(data, at) !== BigInt(seq)) return null;
     const n = data[at + 72];
-    return { n, earned: data[at + 73], signers: Array.from({ length: Math.min(n, COSIGN_SLOTS) }, (_, i) => readU32(data, at + 8 + 4 * i)) };
+    return { n, earned: data[at + 73], signers: Array.from({ length: Math.min(n, COSIGN_SLOTS) }, (_, i) => readU32(data, at + 8 + 4 * i)),
+      budget: readU64(data, at + 80), seed: data.slice(at + 88, at + 120) };
   };
   return { notary, ring, cring, entry, cosigners };
 }
@@ -79,6 +95,13 @@ export class Chain {
   witness(key) { return this.decoded('Witness', this.witnessPda(key)); }
   epoch(notary, n) { return this.decoded('Epoch', this.epochPda(notary, n)); }
   measurement(digest) { return this.decoded('Measurement', this.measurementPda(digest)); }
+  /** the cosign sample seed of a posted batch: the cosign entry's when a first cosign stored it, else the SlotHashes one (null: wait) */
+  async sampleSeed(ring, seq, postedSlot, cosignDelay) {
+    const c = ring.cosigners(seq);
+    if (c && c.seed.some(x => x)) return c.seed;
+    const sh = await this.info(SLOT_HASHES_SYSVAR);
+    return sh ? slotHashFrom(sh.data, BigInt(postedSlot) + BigInt(cosignDelay)) : null;
+  }
   async batchLog(addr) {
     const a = await this.info(addr);
     if (!a || !a.owner.equals(this.program)) return null;
@@ -150,7 +173,7 @@ export class Chain {
   }
   cosignIx({ witness, notary, seq, receipt, proof, batchLog }) {
     return this.ix('cosign', { seq: BigInt(seq), receipt: Uint8Array.from(receipt), proof: proof.map(p => Uint8Array.from(p)) },
-      { key: pk(witness), config: this.configPda, witness: this.witnessPda(witness), notary: this.notaryPda(notary), batch_log: pk(batchLog), witness_pool: this.poolPda(1) });
+      { key: pk(witness), config: this.configPda, witness: this.witnessPda(witness), notary: this.notaryPda(notary), batch_log: pk(batchLog), witness_pool: this.poolPda(1), slot_hashes: SLOT_HASHES_SYSVAR });
   }
   vouchNotaryIx({ witness, notary }) {
     return this.ix('vouch_notary', {}, { key: pk(witness), config: this.configPda, witness: this.witnessPda(witness), notary: this.notaryPda(notary) });

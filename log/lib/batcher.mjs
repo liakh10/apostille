@@ -33,6 +33,13 @@ export class Batcher {
     for (let k = 0; k < this.maxPerStep; k++, seq++) {
       const batch = await readBatch(this.store, this.notary, seq);
       if (!batch) break;
+      // AP-26 spacing: a batch that is not full waits batch_slots after the notary's previous post (else TooSoon)
+      if (params && seq > 0n && batch.head.size < Number(params.max_leaves)) {
+        const nn = k === 0 ? n : await this.chain.notary(this.notary);
+        const due = BigInt(nn.last_post_slot) + BigInt(params.batch_slots);
+        const now = BigInt(await this.chain.slot());
+        if (now < due) { this.setStatus({ waiting: { seq: seq.toString(), until_slot: due.toString() } }); break; }
+      }
       const c = checkBatch({ programId, notary: this.notary, seq, batch, notaryInfo: { grade: n.grade }, maxLeaves: params?.max_leaves ?? 4096 });
       if (!c.ok) {
         this.setStatus({ blocked: { seq: seq.toString(), problems: c.problems.slice(0, 20) }, next_seq: seq.toString() });
@@ -45,7 +52,7 @@ export class Batcher {
       const sig = await this.chain.send(ixs, signers);
       posted.push({ seq: seq.toString(), size: batch.head.size, root: hex(batch.head.root), sig });
       this.log(`posted batch ${seq} (${batch.head.size} leaves) of ${this.notary}: ${sig}`);
-      this.setStatus({ blocked: null });
+      this.setStatus({ blocked: null, waiting: null });
     }
     this.status.posted = [...posted, ...this.status.posted].slice(0, 50);
     this.setStatus({ next_seq: seq.toString(), slot: await this.chain.slot().catch(() => null), last_error: null });

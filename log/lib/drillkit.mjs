@@ -18,8 +18,8 @@ import { signer, concat, u64le, enc, hex } from './bytes.mjs';
 
 const { Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL } = web3;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-export const LOG_SPACE = { quick: 8 + 64 + 16 * 88 + 8 * 80, launch: 8 + 64 + 1024 * 88 + 64 * 80 };
-export const DRILL_PARAMS = { max_merge_slots: 40n, cosign_window: 40n, epoch_batches: 2, notary_delay: 2n, measurement_delay: 2n, batch_slots: 8n, close_delay: 10n };
+export const LOG_SPACE = { quick: 8 + 64 + 16 * 88 + 8 * 120, launch: 8 + 64 + 1024 * 88 + 64 * 120 };
+export const DRILL_PARAMS = { max_merge_slots: 40n, cosign_window: 40n, epoch_batches: 2, notary_delay: 2n, measurement_delay: 2n, batch_slots: 3n, close_delay: 10n };
 
 export class DrillKit {
   constructor({ rpc, run, idl = null, storeDir = null, build = 'quick', log = () => {} }) {
@@ -45,6 +45,21 @@ export class DrillKit {
   async topUp(kp, min = 5) { if ((await this.conn.getBalance(kp.publicKey, 'confirmed')) < min * LAMPORTS_PER_SOL) await this.airdrop(kp.publicKey, 50); }
   async waitSlot(target) { for (;;) { const s = BigInt(await this.chain.slot()); if (s >= BigInt(target)) return s; await sleep(150); } }
   balance(pub) { return this.conn.getBalance(pub, 'confirmed'); }
+  /** posts every closed batch of a notary, waiting out the AP-26 spacing; returns the posts */
+  async postAll(batcher, want, { timeoutMs = 60000 } = {}) {
+    const out = [];
+    const t = Date.now();
+    while (out.length < want) {
+      out.push(...await batcher.step());
+      if (out.length < want) { if (Date.now() - t > timeoutMs) throw new Error(`posted ${out.length} of ${want}: ${JSON.stringify(batcher.status.blocked || batcher.status.waiting)}`); await sleep(150); }
+    }
+    return out;
+  }
+  /** waits until cosigning a batch posted at `postedSlot` is open and its sample seed is in SlotHashes (AP-16) */
+  async cosignOpen(postedSlot) {
+    const delay = BigInt(this.params?.cosign_delay ?? (await this.chain.config()).params.cosign_delay);
+    await this.waitSlot(BigInt(postedSlot) + delay + 2n);
+  }
 
   /** init_config + drill params when the chain has no config yet (needs the upgrade authority); returns the params */
   async ensureConfig() {
@@ -114,7 +129,7 @@ export class DrillKit {
     const { kp, sim } = await this.freshNotary();
     const slot = BigInt(await this.chain.slot());
     const w = await sim.writeBatch(0n, 6, { afterSlot: slot - 12n, mutate: (i, r) => (i === 2 ? { ...r, usage_out: r.usage_out + 1 } : null) });
-    const posted = await new Batcher({ chain: this.chain, store: this.store, notary: kp.publicKey.toBase58(), payer: this.K.ops }).step();
+    const posted = await this.postAll(new Batcher({ chain: this.chain, store: this.store, notary: kp.publicKey.toBase58(), payer: this.K.ops }), 1);
     const p = w.promised[2];
     const promise = { receipt: p.bytes, issueSlot: p.issueSlot, sig: p.sig };
     const a = await assess({ chain: this.chain, store: this.store, promise });
@@ -129,6 +144,7 @@ export class DrillKit {
     const w = await sim.writeBatch(0n, 4, { afterSlot: slot - 12n });
     const other = sim.signHead({ ...w.head, root: randomBytes(32) });
     const postSig = await this.chain.send(this.chain.postBatchIxs({ payer: this.K.ops.publicKey, notary: kp.publicKey.toBase58(), head: other, headMessage: headMsg(this.program.toBytes(), kp.publicKey.toBytes(), other), batchLog }), [this.K.ops]);
+    await this.cosignOpen(await this.chain.slot());
     const r = await witness.step();
     const proven = r.proven.find(x => x.notary === kp.publicKey.toBase58());
     if (!proven) throw new Error(`equivocation drill: the witness did not prove it (${JSON.stringify(r)})`);

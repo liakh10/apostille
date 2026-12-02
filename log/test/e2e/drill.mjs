@@ -95,7 +95,7 @@ async function main() {
   const written = [];
   for (let s = 0n; s < 4n; s++) written.push(await H.writeBatch(s, [5, 9, 16, 3][Number(s)], { afterSlot: slot - 12n }));
   const batcher = new Batcher({ chain, store, notary: K.H.publicKey.toBase58(), payer: K.ops, statusFile: path.join(data, 'batcher-H.json') });
-  const posted = await batcher.step();
+  const posted = await kit.postAll(batcher, 4);
   assert.equal(posted.length, 4);
   step('batcher posted', { seqs: posted.map(p => p.seq), signed_head: chain.postBatchByHead });
   // a tampered head never posts
@@ -103,9 +103,10 @@ async function main() {
 
   const mkWitness = (kp, owner, name) => new Witness({ chain, store, key: kp, owner: owner?.publicKey?.toBase58(), indexer: new Indexer({ chain, stateFile: path.join(data, `${name}-events.json`) }), stateFile: path.join(data, `${name}.json`) });
   const W1 = mkWitness(K.w1, K.w1owner, 'w1'), W2 = mkWitness(K.w2, null, 'w2');
+  await kit.cosignOpen((await chain.batchLog(logs.H)).entry(3n).posted_slot);
   const r1 = await W1.step(), r2 = await W2.step();
   assert.equal(r1.cosigned.length, 4); assert.equal(r2.cosigned.length, 4);
-  step('two witnesses cosigned', { w1: r1.cosigned.map(c => `${c.seq}:${c.sample}`), w2: r2.cosigned.map(c => `${c.seq}:${c.sample}`) });
+  step('two witnesses cosigned', { w1: r1.cosigned.map(c => `${c.seq}:${c.sample}`), w2: r2.cosigned.map(c => `${c.seq}:${c.sample}`), spacing_waits: 'batch_slots between posts' });
   const again = await W1.step();
   assert.equal(again.cosigned.length, 0, 'no double cosign');
 
@@ -127,6 +128,9 @@ async function main() {
     assert.equal(b.signers_hash, hex(ringNow.entry(BigInt(s)).signers_hash), 'the indexer follows the on-chain cosigner chain');
   }
   assert.equal(Object.keys(st.epochs).length, 2);
+  const b0 = st.batches[`${K.H.publicKey.toBase58()}/0`];
+  assert.ok(b0.cosigns.every(c => BigInt(c.credit) > 0n), 'AP-26: batch 0 carries the witness share H settled, its cosigners earn');
+  assert.ok(st.batches[`${K.H.publicKey.toBase58()}/1`].cosigns.every(c => BigInt(c.credit) === 0n), 'nothing settled since: batch 1 pays 0');
   step('indexer', { batches: Object.keys(st.batches).length, epochs: Object.keys(st.epochs).length, calls_paid: st.config.calls_paid, fidelity: st.pools.fidelity, witnesses: st.witnesses.length });
 
   // proofs from the log service, checked offline, then on chain (verify one hop), and the epoch path against the Epoch account
@@ -161,7 +165,7 @@ async function main() {
   // ---- drill 1: omission. H promises leaf L at (4, 2), posts a batch holding another leaf there ----
   slot = BigInt(await chain.slot());
   const w4 = await H.writeBatch(4n, 6, { afterSlot: slot - 12n, mutate: (i, r) => (i === 2 ? { ...r, usage_out: r.usage_out + 1 } : null) });
-  const p4 = await batcher.step();
+  const p4 = await kit.postAll(batcher, 1);
   assert.equal(p4.length, 1, 'the batch is internally consistent: the batcher and the witnesses cannot see the omission');
   const promised = w4.promised[2];
   const promise = { receipt: promised.bytes, issueSlot: promised.issueSlot, sig: promised.sig };
@@ -189,6 +193,7 @@ async function main() {
   const other = Q.signHead({ ...wq.head, root: randomBytes(32) });
   await chain.send(chain.postBatchIxs({ payer: K.ops.publicKey, notary: K.Q.publicKey.toBase58(), head: other, headMessage: headMsg(program.toBytes(), K.Q.publicKey.toBytes(), other), batchLog: logs.Q }), [K.ops]);
   const ownerBefore = await balance(K.w1owner.publicKey);
+  await kit.cosignOpen(await chain.slot());
   const rq = await W1.step();
   assert.equal(rq.proven.length, 1, `witness proved: ${JSON.stringify(rq)}`);
   const ownerGain = (await balance(K.w1owner.publicKey)) - ownerBefore;

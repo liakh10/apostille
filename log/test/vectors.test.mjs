@@ -56,7 +56,7 @@ test('vectors: trees of every listed size, epoch batch leaves v2 with signers_ha
   });
   assert.equal(hex(root(bl)), e.root);
   e.batches.forEach((x, j) => assert.deepEqual(inclusionPath(bl, j).map(hex), x.path));
-  for (const s of v.cosign_samples) assert.equal(sampleIndex(fromHex(s.root), fromHex(s.witness), s.size), s.index);
+  for (const s of v.cosign_samples) assert.equal(sampleIndex(fromHex(s.seed), fromHex(s.root), fromHex(s.witness), s.size), s.index);
   const rd = v.notary_report_data;
   assert.equal(hex(reportData(fromB58(rd.program_id), fromHex(rd.notary)).slice(0, 32)), rd.report_data);
 });
