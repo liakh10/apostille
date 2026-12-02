@@ -8,7 +8,7 @@ import { batchPath } from './store.mjs';
 
 export function parseHead(json) {
   const h = typeof json === 'string' || json instanceof Uint8Array ? JSON.parse(typeof json === 'string' ? json : Buffer.from(json).toString('utf8')) : json;
-  if (h.v !== 1) throw new Error(`head version ${h.v}`);
+  if (h.v !== undefined && h.v !== 1) throw new Error(`head version ${h.v}`);
   return {
     v: 1, notary: fromB58(h.notary, 32), seq: BigInt(h.seq), size: Number(h.size), root: fromHex(h.root, 32),
     first_after_slot: BigInt(h.first_after_slot), last_after_slot: BigInt(h.last_after_slot), head_sig: fromHex(h.head_sig, 64),
@@ -32,6 +32,15 @@ export function splitReceipts(bytes) {
   }
   return out;
 }
+/** the gateway's ids.jsonl ({"id","index"} per line) → id strings by index */
+export function parseIdsJsonl(bytes) {
+  const out = [];
+  for (const line of Buffer.from(bytes).toString('utf8').split('\n')) {
+    if (!line.trim()) continue;
+    try { const x = JSON.parse(line); if (Number.isInteger(x.index) && typeof x.id === 'string') out[x.index] = x.id; } catch { /* torn line */ }
+  }
+  return out;
+}
 const chunks = (b, w) => { const out = []; for (let o = 0; o + w <= b.length; o += w) out.push(b.slice(o, o + w)); return out; };
 
 /** fetches the closed batch; null when head.json is not there yet */
@@ -39,10 +48,10 @@ export async function readBatch(store, notary, seq) {
   const nb = typeof notary === 'string' ? notary : b58(notary);
   const headBytes = await store.get(batchPath(nb, seq, 'head.json'));
   if (!headBytes) return null;
-  const [leaves, receipts, promises, ids] = await Promise.all(['leaves.bin', 'receipts.bin', 'promises.bin', 'ids.bin'].map(f => store.get(batchPath(nb, seq, f))));
+  const [leaves, receipts, promises, ids, idsJsonl] = await Promise.all(['leaves.bin', 'receipts.bin', 'promises.bin', 'ids.bin', 'ids.jsonl'].map(f => store.get(batchPath(nb, seq, f))));
   return {
     head: parseHead(headBytes),
-    leavesRaw: leaves, receiptsRaw: receipts, promisesRaw: promises, idsRaw: ids,
+    leavesRaw: leaves, receiptsRaw: receipts, promisesRaw: promises, idsRaw: ids, idsByIndex: idsJsonl ? parseIdsJsonl(idsJsonl) : null,
   };
 }
 
@@ -103,7 +112,8 @@ export function checkBatch({ programId, notary, seq, batch, onchain = null, nota
   out.leaves = leaves;
   if (withPaths) out.paths = t.paths;
   if (!equal(t.root, head.root)) bad('ROOT', 'recomputed root differs from the head');
-  if (batch.idsRaw) out.ids = chunks(batch.idsRaw, 16);
+  if (batch.idsRaw) out.ids = chunks(batch.idsRaw, 16).map(b58);
+  else if (batch.idsByIndex) out.ids = batch.idsByIndex;
   out.ok = problems.length === 0;
   return out;
 }

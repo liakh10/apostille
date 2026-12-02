@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { IdlCoder } from '../lib/idl.mjs';
+import { loadIdl, Chain, parseBatchLog } from '../lib/chain.mjs';
+import { sha256, b58, u32le, u64le, concat } from '../lib/bytes.mjs';
+
+let idl = null;
+try { idl = loadIdl(); } catch { /* no build yet */ }
+
+test('idl coder: instruction data = discriminator ‖ borsh args, accounts in IDL order with flags', { skip: !idl && 'no program IDL yet' }, () => {
+  const c = new IdlCoder(idl);
+  const root = randomBytes(32);
+  const notary = b58(randomBytes(32)), log = b58(randomBytes(32));
+  const ch = new Chain({ rpc: 'http://127.0.0.1:1', idl });
+  const ix = ch.postBatchIx({ notary, seq: 7n, root, size: 9, first_after_slot: 100n, last_after_slot: 120n, batchLog: log });
+  const disc = sha256('global:post_batch').slice(0, 8);
+  assert.deepEqual(new Uint8Array(ix.data), concat(disc, u64le(7), root, u32le(9), u64le(100), u64le(120)));
+  assert.deepEqual(ix.keys.map(k => [k.isSigner, k.isWritable]), [[true, false], [false, true], [false, true], [false, true]]);
+  assert.equal(ix.keys[0].pubkey.toBase58(), notary);
+  assert.equal(ix.keys[2].pubkey.toBase58(), ch.notaryPda(notary).toBase58());
+  // every instruction the verifier part sends encodes
+  ch.cosignIx({ witness: notary, notary, seq: 1n, receipt: randomBytes(300), proof: [randomBytes(32)], batchLog: log });
+  ch.foldEpochIx({ payer: notary, notary, n: 0n, batchLog: log });
+  ch.registerWitnessIx({ key: notary, owner: notary, bond: 1n });
+  ch.vouchNotaryIx({ witness: notary, notary });
+  const pm = randomBytes(63), sig = randomBytes(64);
+  const [ed, pr] = ch.proveOmissionIxs({ prover: notary, recipient: notary, notary, batchLog: log, seq: 1n, index: 0, leaf: root, other: root, proof: [], promiseMsg: pm, promiseSig: sig });
+  assert.equal(ed.programId.toBase58(), 'Ed25519SigVerify111111111111111111111111111');
+  assert.equal(ed.data.length, 112 + 63);
+  assert.equal(pr.keys.at(-1).pubkey.toBase58(), 'Sysvar1nstructions1111111111111111111111111');
+  ch.proveLateIxs({ prover: notary, recipient: notary, notary, batchLog: log, receipt: randomBytes(300), promiseMsg: pm, promiseSig: sig });
+  const eq = ch.proveEquivocationIxs({ prover: notary, recipient: notary, notary, batchLog: log, seq: 1n, heads: [{ size: 3, root, msg: randomBytes(124), sig }, { size: 4, root, msg: randomBytes(124), sig }] });
+  assert.equal(eq.length, 3);
+});
+
+test('idl coder: events decode from "Program data:" logs, nested CPI callers are named', { skip: !idl && 'no program IDL yet' }, () => {
+  const ch = new Chain({ rpc: 'http://127.0.0.1:1', idl });
+  const c = ch.coder;
+  const ev = idl.events.find(e => e.name === 'BatchPosted');
+  const notary = randomBytes(32), root = randomBytes(32);
+  const data = concat(Uint8Array.from(ev.discriminator), notary, u64le(5), root, u32le(3), u64le(10), u64le(12), u64le(40));
+  const verified = idl.events.find(e => e.name === 'Verified');
+  const vdata = concat(Uint8Array.from(verified.discriminator), notary, u64le(5), root, Uint8Array.of(0));
+  const P = ch.program.toBase58(), C = 'HEP4psQTmkaLoG4DRwcnFAGHET5y4Teeni21u2FoWxYz';
+  const logs = [`Program ${P} invoke [1]`, `Program data: ${Buffer.from(data).toString('base64')}`, `Program ${P} success`,
+    `Program ${C} invoke [1]`, `Program ${P} invoke [2]`, `Program data: ${Buffer.from(vdata).toString('base64')}`, `Program ${P} success`, `Program ${C} success`];
+  const evs = ch.events(logs);
+  assert.deepEqual(evs.map(e => [e.name, e.caller]), [['BatchPosted', null], ['Verified', C]]);
+  assert.equal(evs[0].data.seq, 5n);
+  assert.equal(evs[0].data.notary, b58(notary));
+  assert.equal(c.event(randomBytes(40)), null);
+});
+
+test('BatchLog raw layout: entries and cosigner sets by seq', () => {
+  const ring = 16, cring = 8;
+  const d = new Uint8Array(8 + 64 + ring * 56 + cring * 80);
+  const notary = randomBytes(32);
+  d.set(notary, 8); d.set(u32le(ring), 40); d.set(u32le(cring), 44);
+  const at = 72 + (21 % ring) * 56, root = randomBytes(32);
+  d.set(u64le(21), at); d.set(root, at + 8); d.set(u32le(5), at + 40); d[at + 44] = 2; d[at + 45] = 1; d.set(u64le(999), at + 48);
+  const cat = 72 + ring * 56 + (21 % cring) * 80;
+  d.set(u64le(21), cat); d.set(u32le(4), cat + 8); d.set(u32le(9), cat + 12); d[cat + 72] = 2;
+  const p = parseBatchLog(d);
+  assert.equal(p.notary, b58(notary));
+  const e = p.entry(21n);
+  assert.equal(e.size, 5); assert.equal(e.posted_slot, 999n); assert.deepEqual(e.root, Uint8Array.from(root));
+  assert.equal(p.entry(5n), null);
+  assert.deepEqual(p.cosigners(21n).signers, [4, 9]);
+  assert.equal(p.cosigners(13n), null);
+});

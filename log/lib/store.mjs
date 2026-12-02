@@ -11,9 +11,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const FILES = ['leaves.bin', 'receipts.bin', 'promises.bin', 'ids.bin', 'head.json', 'published.jsonl'];
+export const FILES = ['leaves.bin', 'receipts.bin', 'promises.bin', 'ids.bin', 'ids.jsonl', 'head.json', 'published.jsonl'];
 export const ATTESTATION_FILES = ['quote.bin', 'platform', 'collateral.json', 'event_log.json'];
-const SAFE = /^[1-9A-HJ-NP-Za-km-z]{32,44}\/((\d{1,20})\/(leaves\.bin|receipts\.bin|promises\.bin|ids\.bin|head\.json|published\.jsonl)|attestation\/(quote\.bin|platform|collateral\.json|event_log\.json))$/;
+const SAFE = /^[1-9A-HJ-NP-Za-km-z]{32,44}\/((\d{1,20})\/(leaves\.bin|receipts\.bin|promises\.bin|ids\.bin|ids\.jsonl|head\.json|published\.jsonl)|attestation\/(quote\.bin|platform|collateral\.json|event_log\.json))$/;
 export const isStorePath = p => SAFE.test(p);
 export const batchPath = (notary, seq, file) => `${notary}/${BigInt(seq).toString()}/${file}`;
 export const attPath = (notary, file) => `${notary}/attestation/${file}`;

@@ -1,0 +1,187 @@
+/* The chain side of the log: PDAs, the BatchLog ring (raw layout, program/src/log.rs), the instructions the verifier part
+   sends (post_batch, fold_epoch, register_witness, cosign, vouch_notary, prove_omission, prove_late, prove_equivocation),
+   sending with retries. No account scans anywhere (Agave 5.0): every account is derived or named by an event. */
+import fs from 'node:fs';
+import web3 from '@solana/web3.js';
+import { IdlCoder } from './idl.mjs';
+import { b58, fromB58, u64le, readU32, readU64 } from './bytes.mjs';
+
+const { Connection, PublicKey, Transaction, TransactionInstruction, Ed25519Program, ComputeBudgetProgram, SystemProgram, Keypair } = web3;
+export { web3 };
+export const INSTRUCTIONS_SYSVAR = new PublicKey('Sysvar1nstructions1111111111111111111111111');
+const pk = v => (v instanceof PublicKey ? v : new PublicKey(typeof v === 'string' ? v : Uint8Array.from(v)));
+const enc = s => Buffer.from(s);
+
+/** the committed IDL (program/idl), else the last build's (program/target/idl) */
+export function loadIdl(path) {
+  const tries = path ? [path] : [new URL('../../program/idl/apostille.json', import.meta.url), new URL('../../program/target/idl/apostille.json', import.meta.url)];
+  for (const p of tries) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { if (path) throw e; } }
+  throw new Error('no program IDL (program/idl/apostille.json): build the program first');
+}
+export const keypairFromFile = f => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(f, 'utf8'))));
+
+/* BatchLog raw layout */
+const LOG_HEADER = 64, ENTRY_LEN = 56, CENTRY_LEN = 80, COSIGN_SLOTS = 16;
+export function parseBatchLog(d) {
+  const data = Uint8Array.from(d);
+  const notary = b58(data.slice(8, 40));
+  const ring = readU32(data, 40), cring = readU32(data, 44);
+  const ringAt = 8 + LOG_HEADER, cringAt = ringAt + ring * ENTRY_LEN;
+  const entry = seq => {
+    const at = ringAt + Number(BigInt(seq) % BigInt(ring)) * ENTRY_LEN;
+    const e = { seq: readU64(data, at), root: data.slice(at + 8, at + 40), size: readU32(data, at + 40), cosigns: data[at + 44], posted: data[at + 45] === 1, posted_slot: readU64(data, at + 48) };
+    return e.posted && e.seq === BigInt(seq) ? e : null;
+  };
+  const cosigners = seq => {
+    const at = cringAt + Number(BigInt(seq) % BigInt(cring)) * CENTRY_LEN;
+    if (readU64(data, at) !== BigInt(seq)) return null;
+    const n = data[at + 72];
+    return { n, earned: data[at + 73], signers: Array.from({ length: Math.min(n, COSIGN_SLOTS) }, (_, i) => readU32(data, at + 8 + 4 * i)) };
+  };
+  return { notary, ring, cring, entry, cosigners };
+}
+
+export class Chain {
+  constructor({ rpc, programId, idl = loadIdl(), commitment = 'confirmed', log = () => {} }) {
+    this.urls = (Array.isArray(rpc) ? rpc : String(rpc).split(',')).map(s => s.trim()).filter(Boolean);
+    this.conns = this.urls.map(u => new Connection(u, { commitment }));
+    this.conn = this.conns[0];
+    this.program = pk(programId || idl.address);
+    this.coder = new IdlCoder({ ...idl, address: this.program.toBase58() });
+    this.commitment = commitment;
+    this.log = log;
+  }
+
+  pda(...seeds) { return PublicKey.findProgramAddressSync(seeds.map(s => (typeof s === 'string' ? enc(s) : s instanceof PublicKey ? s.toBuffer() : Buffer.from(s))), this.program)[0]; }
+  get configPda() { return this.pda('config'); }
+  poolPda(kind) { return this.pda('pool', Uint8Array.of(kind)); }
+  notaryPda(key) { return this.pda('notary', pk(key)); }
+  witnessPda(key) { return this.pda('witness', pk(key)); }
+  epochPda(notary, n) { return this.pda('epoch', pk(notary), u64le(n)); }
+  measurementPda(digest) { return this.pda('measurement', Uint8Array.from(digest)); }
+  tabPda(owner, id) { return this.pda('tab', pk(owner), u64le(id)); }
+
+  /** one read that falls back across the RPC list */
+  async read(f) {
+    let last;
+    for (const c of this.conns) { try { return await f(c); } catch (e) { last = e; } }
+    throw last;
+  }
+  async slot() { return this.read(c => c.getSlot(this.commitment)); }
+  async info(addr) { return this.read(c => c.getAccountInfo(pk(addr), this.commitment)); }
+  async decoded(name, addr) {
+    const a = await this.info(addr);
+    if (!a || !a.owner.equals(this.program)) return null;
+    return this.coder.account(name, new Uint8Array(a.data));
+  }
+  config() { return this.decoded('Config', this.configPda); }
+  notary(key) { return this.decoded('Notary', this.notaryPda(key)); }
+  witness(key) { return this.decoded('Witness', this.witnessPda(key)); }
+  epoch(notary, n) { return this.decoded('Epoch', this.epochPda(notary, n)); }
+  measurement(digest) { return this.decoded('Measurement', this.measurementPda(digest)); }
+  async batchLog(addr) {
+    const a = await this.info(addr);
+    if (!a || !a.owner.equals(this.program)) return null;
+    return parseBatchLog(a.data);
+  }
+
+  ix(name, args, accounts) {
+    const { data, keys } = this.coder.instruction(name, args, accounts);
+    return new TransactionInstruction({ programId: this.program, data: Buffer.from(data), keys: keys.map(k => ({ ...k, pubkey: pk(k.pubkey) })) });
+  }
+
+  /** sends, confirms, retries on expired blockhashes; returns the signature. `signers[0]` pays unless feePayer is given. */
+  async send(ixs, signers, { feePayer = signers[0].publicKey, cu = 0, tries = 4 } = {}) {
+    let last;
+    for (let t = 0; t < tries; t++) {
+      try {
+        const { blockhash, lastValidBlockHeight } = await this.conn.getLatestBlockhash(this.commitment);
+        const tx = new Transaction({ feePayer: pk(feePayer), blockhash, lastValidBlockHeight });
+        if (cu) tx.add(ComputeBudgetProgram.setComputeUnitLimit({ units: cu }));
+        tx.add(...ixs);
+        tx.sign(...signers);
+        const sig = await this.conn.sendRawTransaction(tx.serialize(), { skipPreflight: false, preflightCommitment: this.commitment });
+        const r = await this.conn.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, this.commitment);
+        if (r.value.err) throw Object.assign(new Error(`transaction failed: ${JSON.stringify(r.value.err)}`), { sig, chainErr: r.value.err });
+        return sig;
+      } catch (e) {
+        last = e;
+        const msg = String(e.message || e);
+        if (e.chainErr || /custom program error|Error Code|already in use|insufficient/i.test(msg + JSON.stringify(e.logs || ''))) throw annotate(e);
+        await new Promise(r => setTimeout(r, 400 * (t + 1)));
+      }
+    }
+    throw annotate(last);
+  }
+
+  /* ---- the instructions this part sends ---- */
+
+  /** the notary signs post_batch (program: PostBatch.key is a Signer); `notarySigner` is a web3 Keypair-like {publicKey, secretKey} */
+  postBatchIx({ notary, seq, root, size, first_after_slot, last_after_slot, batchLog }) {
+    return this.ix('post_batch', { seq: BigInt(seq), root: Uint8Array.from(root), size, first_after_slot: BigInt(first_after_slot), last_after_slot: BigInt(last_after_slot) },
+      { key: pk(notary), config: this.configPda, notary: this.notaryPda(notary), batch_log: pk(batchLog) });
+  }
+  foldEpochIx({ payer, notary, n, batchLog }) {
+    return this.ix('fold_epoch', { n: BigInt(n) }, { payer: pk(payer), config: this.configPda, notary: this.notaryPda(notary), batch_log: pk(batchLog), epoch: this.epochPda(notary, n), system_program: SystemProgram.programId });
+  }
+  /** the witness key pays its bond (>= params.witness_bond) into its Witness account */
+  registerWitnessIx({ key, owner, bond }) {
+    return this.ix('register_witness', { owner: pk(owner), bond: BigInt(bond) }, { key: pk(key), config: this.configPda, witness: this.witnessPda(key), system_program: SystemProgram.programId });
+  }
+  cosignIx({ witness, notary, seq, receipt, proof, batchLog }) {
+    return this.ix('cosign', { seq: BigInt(seq), receipt: Uint8Array.from(receipt), proof: proof.map(p => Uint8Array.from(p)) },
+      { key: pk(witness), config: this.configPda, witness: this.witnessPda(witness), notary: this.notaryPda(notary), batch_log: pk(batchLog), witness_pool: this.poolPda(1) });
+  }
+  vouchNotaryIx({ witness, notary }) {
+    return this.ix('vouch_notary', {}, { key: pk(witness), config: this.configPda, witness: this.witnessPda(witness), notary: this.notaryPda(notary) });
+  }
+  faultAccounts({ prover, recipient, notary, batchLog }) {
+    return { prover: pk(prover), recipient: pk(recipient), config: this.configPda, notary: this.notaryPda(notary), batch_log: pk(batchLog), fidelity: this.poolPda(2), instructions: INSTRUCTIONS_SYSVAR };
+  }
+  /** Ed25519 precompile instruction in the exact layout the program accepts (program/src/ext.rs) */
+  static ed25519(publicKey, message, signature) {
+    return Ed25519Program.createInstructionWithPublicKey({ publicKey: Uint8Array.from(publicKey), message: Uint8Array.from(message), signature: Uint8Array.from(signature) });
+  }
+  proveOmissionIxs({ prover, recipient, notary, batchLog, seq, index, leaf, other, proof, promiseMsg, promiseSig }) {
+    return [Chain.ed25519(pk(notary).toBytes(), promiseMsg, promiseSig),
+      this.ix('prove_omission', { seq: BigInt(seq), index, leaf: Uint8Array.from(leaf), other: Uint8Array.from(other), proof: proof.map(p => Uint8Array.from(p)) }, this.faultAccounts({ prover, recipient, notary, batchLog }))];
+  }
+  proveLateIxs({ prover, recipient, notary, batchLog, receipt, promiseMsg, promiseSig }) {
+    return [Chain.ed25519(pk(notary).toBytes(), promiseMsg, promiseSig), this.ix('prove_late', { receipt: Uint8Array.from(receipt) }, this.faultAccounts({ prover, recipient, notary, batchLog }))];
+  }
+  /** heads: [{size, root, msg, sig}] one or two */
+  proveEquivocationIxs({ prover, recipient, notary, batchLog, seq, heads }) {
+    const [a, b] = heads;
+    return [...heads.map(h => Chain.ed25519(pk(notary).toBytes(), h.msg, h.sig)),
+      this.ix('prove_equivocation', { seq: BigInt(seq), a: { size: a.size, root: Uint8Array.from(a.root) }, b: b ? { size: b.size, root: Uint8Array.from(b.root) } : null }, this.faultAccounts({ prover, recipient, notary, batchLog }))];
+  }
+
+  /** a confirmed transaction with logs (maxSupportedTransactionVersion: 1, the Agave rule) */
+  tx(sig) { return this.read(c => c.getTransaction(sig, { commitment: this.commitment, maxSupportedTransactionVersion: 1 })); }
+
+  /** program events in a transaction's logs, in order */
+  events(logs) {
+    const out = [];
+    let depth = 0;
+    const stack = [];
+    for (const l of logs || []) {
+      let m;
+      if ((m = /^Program (\S+) invoke \[(\d+)\]/.exec(l))) { stack.push(m[1]); depth = Number(m[2]); continue; }
+      if (/^Program (\S+) (success|failed)/.test(l)) { stack.pop(); continue; }
+      if ((m = /^Program data: (.+)$/.exec(l)) && stack[stack.length - 1] === this.program.toBase58()) {
+        const ev = this.coder.event(new Uint8Array(Buffer.from(m[1], 'base64')));
+        if (ev) out.push({ ...ev, depth, caller: stack.length > 1 ? stack[stack.length - 2] : null });
+      }
+    }
+    return out;
+  }
+}
+
+function annotate(e) {
+  if (!e) return new Error('send failed');
+  const logs = e.logs || e.transactionLogs || [];
+  const code = /Error Code: (\w+)/.exec(logs.join('\n') + String(e.message))?.[1];
+  if (code) e.code = code;
+  return e;
+}
+export { fromB58, PublicKey, Keypair };

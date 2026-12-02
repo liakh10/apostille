@@ -6,17 +6,12 @@ import path from 'node:path';
 import { randomBytes, generateKeyPairSync } from 'node:crypto';
 import { sha256, signer, b58, fromB58, hex, equal, concat, u16le } from '../lib/bytes.mjs';
 import { root, inclusionPath, allPaths, verifyInclusion, rootFromPath, consistencyProof, verifyConsistency, nodeHash } from '../lib/merkle.mjs';
-import { encodeReceipt, decodeReceipt, leafOf, sampleIndex, epochLeaf, receiptView, receiptFromView, measurementDigest, reportData } from '../lib/receipt.mjs';
+import { encodeReceipt, decodeReceipt, leafOf, sampleIndex, batchLeaf, receiptView, receiptFromView, measurementDigest, reportData } from '../lib/receipt.mjs';
 import { DirStore, batchPath, isStorePath } from '../lib/store.mjs';
 import { readBatch, checkBatch } from '../lib/batch.mjs';
 import { SimNotary, fakeReceipt } from '../lib/sim.mjs';
+import { newKey } from './helpers.mjs';
 
-export function newKey() {
-  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-  const seed = privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(16);
-  const pub = publicKey.export({ format: 'der', type: 'spki' }).subarray(12);
-  return signer(concat(seed, pub));
-}
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'apostille-log-'));
 const PROGRAM = randomBytes(32);
 
@@ -77,8 +72,8 @@ test('derived values: sample index in range and witness-specific, epoch leaf, me
   for (let i = 0; i < 50; i++) { const s = sampleIndex(rt, randomBytes(32), 4096); assert.ok(s >= 0 && s < 4096); seen.add(s); }
   assert.ok(seen.size > 40);
   assert.equal(sampleIndex(rt, randomBytes(32), 1), 0);
-  assert.equal(epochLeaf(5n, 9, rt).length, 32);
-  assert.notDeepEqual(epochLeaf(5n, 9, rt), epochLeaf(5n, 10, rt));
+  assert.equal(batchLeaf(5n, 9, rt, 100n, 3).length, 32);
+  assert.notDeepEqual(batchLeaf(5n, 9, rt, 100n, 3), batchLeaf(5n, 10, rt, 100n, 3));
   assert.equal(measurementDigest('tdx', new Uint8Array(224)).length, 32);
   assert.throws(() => measurementDigest('snp', new Uint8Array(81)));
   const rd = reportData(PROGRAM, randomBytes(32));
@@ -107,7 +102,7 @@ test('batch: a good batch checks clean, every tamper is named', async () => {
   const b = await readBatch(store, key.address, 4n);
   let c = checkBatch({ programId: PROGRAM, notary: key.address, seq: 4n, batch: b, notaryInfo: { grade: 0 }, onchain: { seq: 4n, root: head.root, size: 37, slot: 900n } });
   assert.deepEqual(c.problems, []);
-  assert.ok(c.ok && equal(c.root, head.root) && c.ids.length === 37);
+  assert.ok(c.ok && equal(c.root, head.root) && c.ids.length === 37 && typeof c.ids[0] === "string");
   assert.equal(await readBatch(store, key.address, 5n), null);
 
   const codes = mut => { const x = { ...b, ...mut(b) }; return checkBatch({ programId: PROGRAM, notary: key.address, seq: 4n, batch: x, notaryInfo: { grade: 0 } }).problems.map(p => p.code); };

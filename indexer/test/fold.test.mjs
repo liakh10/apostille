@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { emptyState, apply, mergeAccounts } from '../lib/fold.mjs';
+
+const N = 'Notary1111111111111111111111111111111111111', W1 = 'Wit1111111111111111111111111111111111111111', W2 = 'Wit2222222222222222222222222222222222222222';
+test('fold: a notary\'s life, batches with cosigner sets, epochs, a fault, CPI callers, tabs', () => {
+  const s = emptyState('Prog');
+  const ev = (name, data, slot, extra = {}) => apply(s, { name, data }, { sig: `tx${slot}`, slot, ...extra });
+  ev('WitnessEvent', { witness: W1, owner: W1, index: 0, action: 0, lamports: 10n }, 1);
+  ev('NotaryEvent', { notary: N, index: 0, action: 0, grade: 0, measurement: new Uint8Array(32), witness: '1'.repeat(32), slot: 2n }, 2);
+  ev('NotaryEvent', { notary: N, index: 0, action: 2, grade: 0, measurement: new Uint8Array(32), witness: '1'.repeat(32), slot: 5n }, 5);
+  ev('BatchPosted', { notary: N, seq: 0n, root: new Uint8Array(32).fill(1), size: 3, first_after_slot: 4n, last_after_slot: 6n, slot: 7n }, 7);
+  ev('Cosigned', { notary: N, seq: 0n, witness: W1, cosigns: 1, credit: 5n }, 8);
+  ev('Cosigned', { notary: N, seq: 0n, witness: W2, cosigns: 2, credit: 5n }, 9);
+  ev('Cosigned', { notary: N, seq: 0n, witness: W2, cosigns: 2, credit: 0n }, 9);
+  ev('EpochFolded', { notary: N, n: 0n, root: new Uint8Array(32), first_seq: 0n, count: 2 }, 20);
+  ev('Verified', { notary: N, seq: 0n, leaf: new Uint8Array(32), via_epoch: false }, 21, { caller: 'Consumer1' });
+  ev('Verified', { notary: N, seq: 0n, leaf: new Uint8Array(32), via_epoch: false }, 22, { caller: 'Consumer1' });
+  ev('Verified', { notary: N, seq: 0n, leaf: new Uint8Array(32), via_epoch: false }, 23, { caller: null });
+  ev('TabEvent', { tab: 'Tab1', owner: 'Own1', id: 1n, action: 0, lamports: 100n, slot: 24n }, 24);
+  ev('Settled', { tab: 'Tab1', notary: N, calls: 4n, amount: 200n, exempt: 0n, tokens_in: 1n, tokens_out: 1n, unsettled_calls: 0n, meter_root: new Uint8Array(32) }, 25);
+  ev('FaultProven', { notary: N, kind: 1, seq: 0n, prover: W1, recipient: W1, forfeited: 9n, bounty: 3n }, 30);
+  const b = s.batches[`${N}/0`];
+  assert.deepEqual(b.cosigns.map(c => c.witness), [W1, W2]);
+  assert.equal(b.root, '01'.repeat(32));
+  assert.equal(s.notaries[0].status, 'faulted');
+  assert.equal(s.notaries[0].next_seq, 1);
+  assert.equal(s.epochs[`${N}/0`].last_seq, '1');
+  assert.deepEqual(s.programs, { Consumer1: { calls: 2, first_slot: 21, last_slot: 22 } });
+  assert.equal(s.faults[0].kind, 'omission'); assert.equal(s.faults[0].bounty, '3');
+  assert.equal(s.tabs.Tab1.settled, '200');
+  assert.equal(s.witnesses.find(w => w.pubkey === W2).cosigns, 2);
+  mergeAccounts(s, { slot: 99, config: { counters: { calls_paid: 4n, batches: 1n }, params: { witness_quorum: 3, fee_per_call: 50000n } }, pools: { fidelity: 40 }, notaries: { [N]: { grade: 0, status: 3, measurement: new Uint8Array(32), next_seq: 1n, fault_seq: 0n } } });
+  assert.equal(s.config.calls_paid, 4); assert.equal(s.config.witness_quorum, 3); assert.equal(s.pools.fidelity, 40); assert.equal(s.slot, 99);
+  assert.doesNotThrow(() => JSON.stringify(s));
+});

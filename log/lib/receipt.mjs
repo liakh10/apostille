@@ -5,7 +5,7 @@ import { concat, sha256, u8, u16le, u32le, u64le, enc, dec, equal, edVerify32, b
 
 export const TAG = {
   LEAF: 'APOSTILLE-1', PROMISE: 'APOSTILLE-PROMISE-1', HEAD: 'APOSTILLE-HEAD-1', NOTARY: 'APOSTILLE-NOTARY-1',
-  COSIGN: 'APOSTILLE-COSIGN-1', EPOCH: 'APOSTILLE-EPOCH-1', MEASURE: 'APOSTILLE-MEASURE-1',
+  COSIGN: 'APOSTILLE-COSIGN-1', BATCH: 'APOSTILLE-BATCH-1', MEASURE: 'APOSTILLE-MEASURE-1',
 };
 export const FLAG = { STREAMED: 1, SALTED: 2, PUBLISHED: 4, GRADE_SHIFT: 3, GRADE_MASK: 0b11000, UPSTREAM_ERROR: 32, EXEMPT: 64, X402: 128 };
 export const gradeOf = flags => (flags & FLAG.GRADE_MASK) >> FLAG.GRADE_SHIFT; // 0 B, 1 A, 2 A+
@@ -62,9 +62,12 @@ export const leafOf = receiptBytes => sha256(Uint8Array.of(0), TAG.LEAF, receipt
 export const promiseMsg = (seq, index, leaf) => concat(enc.encode(TAG.PROMISE), u64le(seq), u32le(index), leaf);
 export const verifyPromise = (notary, seq, index, leaf, sig) => edVerify32(notary, promiseMsg(seq, index, leaf), sig);
 
-/** APOSTILLE-HEAD-1 ‖ program_id ‖ notary ‖ u64 seq ‖ u32 size ‖ root ‖ u64 first_after_slot ‖ u64 last_after_slot */
-export const headMsg = (programId, notary, h) =>
-  concat(enc.encode(TAG.HEAD), programId, notary, u64le(h.seq), u32le(h.size), h.root, u64le(h.first_after_slot), u64le(h.last_after_slot));
+/** the program's head (bytes.rs head_msg, 124 bytes): APOSTILLE-HEAD-1 ‖ program_id ‖ notary ‖ u64 seq ‖ u32 size ‖ root.
+    HEAD_WITH_AFTER=1 selects the gateway's 12-02 proposal (+ u64 first_after_slot ‖ u64 last_after_slot) until the two agree. */
+export const HEAD_WITH_AFTER = process.env.APOSTILLE_HEAD_WITH_AFTER === '1';
+export const headMsg = (programId, notary, h) => HEAD_WITH_AFTER
+  ? concat(enc.encode(TAG.HEAD), programId, notary, u64le(h.seq), u32le(h.size), h.root, u64le(h.first_after_slot), u64le(h.last_after_slot))
+  : concat(enc.encode(TAG.HEAD), programId, notary, u64le(h.seq), u32le(h.size), h.root);
 export const verifyHead = (programId, notary, h) => edVerify32(notary, headMsg(programId, notary, h), h.head_sig);
 
 /** CONTRACT §7: the sample a witness proves it holds */
@@ -75,8 +78,9 @@ export function sampleIndex(root, witness, size) {
   return v % size;
 }
 
-/** CONTRACT §6: the epoch tree's leaf for one batch */
-export const epochLeaf = (seq, size, root) => sha256(Uint8Array.of(0), TAG.EPOCH, u64le(seq), u32le(size), root);
+/** CONTRACT §6 as the program folds it (bytes.rs batch_leaf): sha256(0x00 ‖ "APOSTILLE-BATCH-1" ‖ u64 seq ‖ u32 size ‖ root ‖
+    u64 posted_slot ‖ u8 cosigns), cosigns frozen when the cosign window ends (fold_epoch waits for it) */
+export const batchLeaf = (seq, size, root, postedSlot, cosigns) => sha256(Uint8Array.of(0), TAG.BATCH, u64le(seq), u32le(size), root, u64le(postedSlot), u8(cosigns));
 
 /** CONTRACT §5 */
 export const reportData = (programId, notary) => concat(sha256(TAG.NOTARY, programId, notary), new Uint8Array(32));
