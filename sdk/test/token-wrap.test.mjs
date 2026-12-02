@@ -2,10 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as sdk from "../dist/index.js";
 
+const PID = sdk.encodeBase58(new Uint8Array(32).fill(0xa9));
+const PID2 = sdk.encodeBase58(new Uint8Array(32).fill(0xb2));
+
 test("tab tokens: make, parse, verify, expire, reject forgeries", async () => {
   const s = await sdk.newSessionKey();
   const tab = sdk.encodeBase58(new Uint8Array(32).fill(3));
-  const token = await sdk.makeTabToken({ tab, expiresSlot: 5000n, sessionSecretKey: s.seed });
+  const token = await sdk.makeTabToken({ programId: PID, tab, expiresSlot: 5000n, sessionSecretKey: s.seed });
   assert.match(token, /^[A-Za-z0-9_-]+$/);
   assert.equal(sdk.fromBase64Url(token).length, sdk.TOKEN_LEN);
   const p = sdk.parseTabToken(token);
@@ -14,20 +17,22 @@ test("tab tokens: make, parse, verify, expire, reject forgeries", async () => {
   assert.equal(p.sessionPublicKey, s.publicKey);
   const hash = await sdk.sessionKeyHash(s.publicKey);
   assert.match(hash, /^[0-9a-f]{64}$/);
-  assert.deepEqual(await sdk.verifyTabToken(token, { currentSlot: 4999, sessionKeyHash: hash }), { ok: true, tab, sessionPublicKey: s.publicKey, expiresSlot: "5000" });
-  assert.equal((await sdk.verifyTabToken(token, { currentSlot: 5001 })).reason, "expired");
+  assert.deepEqual(await sdk.verifyTabToken(token, { programId: PID, currentSlot: 4999, sessionKeyHash: hash }), { ok: true, tab, sessionPublicKey: s.publicKey, expiresSlot: "5000" });
+  assert.equal((await sdk.verifyTabToken(token, { programId: PID, currentSlot: 5001 })).reason, "expired");
   const other = await sdk.newSessionKey();
-  assert.equal((await sdk.verifyTabToken(token, { sessionKeyHash: await sdk.sessionKeyHash(other.publicKey) })).reason, "session key is not this tab's");
+  assert.equal((await sdk.verifyTabToken(token, { programId: PID, sessionKeyHash: await sdk.sessionKeyHash(other.publicKey) })).reason, "session key is not this tab's");
   const raw = sdk.fromBase64Url(token);
   raw[67] ^= 1; // bump expires_slot
-  assert.equal((await sdk.verifyTabToken(sdk.toBase64Url(raw))).reason, "bad signature");
+  assert.equal((await sdk.verifyTabToken(sdk.toBase64Url(raw), { programId: PID })).reason, "bad signature");
   const swapped = sdk.fromBase64Url(token);
   swapped.set(sdk.decodeBase58(other.publicKey), 32); // another session key cannot adopt this signature
-  assert.equal((await sdk.verifyTabToken(sdk.toBase64Url(swapped))).ok, false);
-  assert.equal((await sdk.verifyTabToken("abc")).ok, false);
+  assert.equal((await sdk.verifyTabToken(sdk.toBase64Url(swapped), { programId: PID })).ok, false);
+  assert.equal((await sdk.verifyTabToken(token, { programId: PID2 })).reason, "bad signature", "a token for one deployment is refused at another");
+  await assert.rejects(sdk.makeTabToken({ tab, expiresSlot: 1, sessionSecretKey: s.seed }), /audience/);
+  assert.equal((await sdk.verifyTabToken("abc", { programId: PID })).ok, false);
   // a 64-byte Solana secret key signs the same as its seed
   const full = sdk.concat(s.seed, sdk.decodeBase58(s.publicKey));
-  assert.equal(await sdk.makeTabToken({ tab, expiresSlot: 5000n, sessionSecretKey: full }), token);
+  assert.equal(await sdk.makeTabToken({ programId: PID, tab, expiresSlot: 5000n, sessionSecretKey: full }), token);
 });
 
 test("wrapEnv sets every client's base URL and keeps provider keys out", () => {

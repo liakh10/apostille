@@ -235,7 +235,8 @@ async function registerFeed(src, body, headers) {
   const token = headers["apostille-tab"] ?? body?.tab_token;
   if (!token) throw new HttpError(401, "tab_token_required", "send your tab token in the Apostille-Tab header");
   const ix = src.indexer();
-  const t = await sdk.verifyTabToken(String(token), ix.slot ? { currentSlot: ix.slot } : {});
+  if (!ix.program_id) throw new HttpError(503, "no_program", "the indexer has not reported the program id yet");
+  const t = await sdk.verifyTabToken(String(token), { programId: ix.program_id, ...(ix.slot ? { currentSlot: ix.slot } : {}) });
   if (!t.ok) throw new HttpError(401, "bad_tab_token", `tab token: ${t.reason}`);
   const tab = ix.tabs?.[t.tab];
   if (!tab || tab.closed) throw new HttpError(404, "unknown_tab", "no open tab with this address");

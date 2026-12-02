@@ -1,7 +1,8 @@
 import { type AddressLike } from "./base58.js";
 export declare const TOKEN_LEN: number;
-export declare function tabTokenMessage(tab: AddressLike, sessionPublicKey: AddressLike, expiresSlot: bigint | number | string): Uint8Array;
+export declare function tabTokenMessage(programId: AddressLike, tab: AddressLike, sessionPublicKey: AddressLike, expiresSlot: bigint | number | string): Uint8Array;
 export declare function makeTabToken(args: {
+    programId: AddressLike;
     tab: AddressLike;
     expiresSlot: bigint | number | string;
     sessionSecretKey: Uint8Array;
@@ -17,7 +18,8 @@ export declare function parseTabToken(token: string): ParsedTabToken;
  * Check a token's own signature (and expiry when a slot is given). Pass `sessionKeyHash` (from the Tab account) to also check
  * that the embedded session key is the tab's.
  */
-export declare function verifyTabToken(token: string, opts?: {
+export declare function verifyTabToken(token: string, opts: {
+    programId: AddressLike;
     currentSlot?: bigint | number;
     sessionKeyHash?: string;
 }): Promise<{

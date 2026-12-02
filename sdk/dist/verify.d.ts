@@ -64,7 +64,9 @@ export type Level = "invalid" | "promised" | "included" | "epoch";
 export interface VerifyResult {
     ok: boolean;
     level: Level;
-    grade: Grade | "unknown";
+    /** audit AP-04: offline the grade is only what the notary wrote ("claimed"); "unverified" until a chain check reads the Notary account */
+    grade: Grade | "unverified" | "unknown";
+    claimed_grade: Grade | "unknown";
     leaf: string;
     checks: Check[];
     summary: ReturnType<typeof describe> | null;
@@ -83,4 +85,5 @@ export declare function verifyBundle(bundle: Bundle, opts?: {
     programId?: string;
     reveal?: Reveal;
     expectRoot?: string;
+    registeredGrade?: Grade;
 }): Promise<VerifyResult>;

@@ -56,7 +56,7 @@ export async function makeWorld({ batches = [5, 3], onchain = [true, false], cos
       const r = {
         version: 1, notary: notary.address, batch_seq: String(s), leaf_index: i, provider_id: pid, endpoint_id: eid,
         model_requested: req, model_reported: rep,
-        request_commit: await sdk.commit(salt, request), response_commit: await sdk.commit(salt, response),
+        request_commit: await sdk.requestCommit(salt, request), response_commit: await sdk.responseCommit(salt, response),
         usage_in: 10 + i, usage_out: 20 + i, provider_request_id_hash: "33".repeat(32), tls_spki_hash: "44".repeat(32),
         after_blockhash: "55".repeat(32), after_slot: String(firstAfter + i), t_start_ms: "0", t_end_ms: "0",
         tab: i % 2 === 0 ? tab : "11111111111111111111111111111111",

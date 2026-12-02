@@ -3,12 +3,12 @@
  * Chain checks (the batch root is the one on chain, the notary is active, witness count) live in chain.ts.
  */
 import { fromBase64, toHex, equalBytes, fromHex } from "./bytes.js";
-import { commit } from "./canonical.js";
+import { requestCommit, responseCommit } from "./canonical.js";
 import { verifyInclusion } from "./merkle.js";
 import { decodeFlags, decodeReceipt, describe, encodeReceipt, epochLeaf, EPOCH_BATCHES, leafOf, verifyHead, verifyPromise } from "./receipt.js";
 export const BUNDLE_FORMAT = "apostille-bundle-1";
 function fail(checks, leaf = "") {
-    return { ok: false, level: "invalid", grade: "unknown", leaf, checks, summary: null };
+    return { ok: false, level: "invalid", grade: "unknown", claimed_grade: "unknown", leaf, checks, summary: null };
 }
 /**
  * Verify a bundle offline:
@@ -76,7 +76,12 @@ export async function verifyBundle(bundle, opts = {}) {
             const after = BigInt(r.after_slot);
             checks.push({ name: "receipt slot inside the batch window", ok: after >= BigInt(b.first_after_slot) && after <= BigInt(b.last_after_slot), detail: `${b.first_after_slot}..${b.last_after_slot}` });
         }
-        if (sameBatch && incl)
+        // audit AP-19: "included" needs an authenticated root: the notary's signed head, or a root the caller pinned (chain, own copy)
+        const headChecked = checks.find((c) => c.name === "notary's signed head");
+        const rootPinned = !!opts.expectRoot;
+        if (!headChecked && !rootPinned)
+            checks.push({ name: "batch root authenticated", ok: true, detail: "no signed head and no pinned root: the proof is consistent but the root is unauthenticated; level stays promised" });
+        if (sameBatch && incl && (headChecked?.ok || rootPinned))
             level = "included";
         if (bundle.epoch && level === "included") {
             const e = bundle.epoch;
@@ -91,13 +96,32 @@ export async function verifyBundle(bundle, opts = {}) {
     const reveal = opts.reveal ?? bundle.published ?? null;
     if (reveal) {
         const salt = fromHex(reveal.salt);
+        if (salt.length !== 32)
+            checks.push({ name: "salt is 32 bytes", ok: false });
         const req = reveal.request_b64 !== undefined ? fromBase64(reveal.request_b64) : reveal.request;
         const res = reveal.response_b64 !== undefined ? fromBase64(reveal.response_b64) : reveal.response;
+        const safe = async (f) => {
+            try {
+                return await f();
+            }
+            catch {
+                return null; // strict JSON refused (duplicate keys, unsafe integers): never matches
+            }
+        };
         if (req !== undefined)
-            checks.push({ name: "request matches request_commit", ok: (await commit(salt, req)) === r.request_commit });
+            checks.push({ name: "request matches request_commit", ok: (await safe(() => requestCommit(salt, req))) === r.request_commit });
         if (res !== undefined)
-            checks.push({ name: "response matches response_commit", ok: (await commit(salt, res)) === r.response_commit });
+            checks.push({ name: "response matches response_commit", ok: (await safe(() => responseCommit(salt, res))) === r.response_commit });
     }
-    const ok = checks.every((c) => c.ok);
-    return { ok, level: ok ? level : "invalid", grade: decodeFlags(r.flags).grade, leaf: leafHex, checks, summary: describe(r) };
+    const claimed = decodeFlags(r.flags).grade;
+    let grade = "unverified";
+    if (opts.registeredGrade) {
+        // the registered grade wins; a receipt claiming more than its notary's registration is a failed check
+        const rank = (g) => ["B", "A", "A+"].indexOf(g);
+        const over = claimed === "unknown" || rank(claimed) > rank(opts.registeredGrade);
+        checks.push({ name: "claimed grade within the notary's registered grade", ok: !over, detail: `claimed ${claimed}, registered ${opts.registeredGrade}` });
+        grade = opts.registeredGrade;
+    }
+    const allOk = checks.every((c) => c.ok);
+    return { ok: allOk, level: allOk ? level : "invalid", grade, claimed_grade: claimed, leaf: leafHex, checks, summary: describe(r) };
 }

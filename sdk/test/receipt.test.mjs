@@ -37,7 +37,8 @@ test("a whole batch verifies offline; every tamper is caught", async () => {
       const v = await sdk.verifyBundle(b);
       assert.equal(v.ok, true, JSON.stringify(v.checks));
       assert.equal(v.level, "included");
-      assert.equal(v.grade, "B");
+      assert.equal(v.grade, "unverified");
+      assert.equal(v.claimed_grade, "B");
       assert.equal(v.summary.provider, "anthropic");
       assert.equal((await sdk.verifyBundle(b, { expectRoot: root })).ok, true);
     }
@@ -105,10 +106,11 @@ test("salted commits: reveal proves the exact request and response", async () =>
   const salt = sdk.newSalt();
   const request = { model: "claude-haiku-5-5", max_tokens: 16, messages: [{ role: "user", content: "Is 7 prime? ✓" }] };
   const response = { id: "msg_1", content: [{ type: "text", text: "Yes." }], usage: { output_tokens: 2, input_tokens: 9 } };
-  const reqC = await sdk.commit(salt, request);
-  const resC = await sdk.commit(salt, response);
+  const reqC = await sdk.requestCommit(salt, request);
+  const resC = await sdk.responseCommit(salt, response);
+  assert.notEqual(await sdk.requestCommit(salt, request), await sdk.responseCommit(salt, request), "request and response commits are domain separated");
   // key order and whitespace never change the commit
-  assert.equal(await sdk.commit(salt, JSON.stringify({ messages: request.messages, max_tokens: 16, model: request.model }, null, 2)), reqC);
+  assert.equal(await sdk.requestCommit(salt, JSON.stringify({ messages: request.messages, max_tokens: 16, model: request.model }, null, 2)), reqC);
   const { bundles } = await makeBatch(kp, 1, 2, PROGRAM_ID, (i) => (i === 0 ? { request_commit: reqC, response_commit: resC } : {}));
   const ok = await sdk.verifyBundle(bundles[0], { reveal: { salt, request, response } });
   assert.equal(ok.ok, true, JSON.stringify(ok.checks));
@@ -127,4 +129,33 @@ test("JCS follows RFC 8785 examples", () => {
   assert.equal(sdk.jcs({ "€": 1, "\r": 2, "1": 3, "😀": 4, "ö": 5 }), '{"\\r":2,"1":3,"ö":5,"€":1,"😀":4}');
   assert.equal(sdk.jcs(" \u0007"), '" \\u0007"');
   assert.throws(() => sdk.jcs(NaN));
+});
+
+test("AP-19/AP-04: unauthenticated roots stay 'promised'; the registered grade wins over the claimed one", async () => {
+  const kp = await keypair(13);
+  const { bundles, root } = await makeBatch(kp, 7, 3, PROGRAM_ID, () => ({ flags: sdk.encodeFlags({ grade: "A" }) }));
+  const noHead = structuredClone(bundles[0]);
+  delete noHead.batch.head_sig;
+  const v = await sdk.verifyBundle(noHead);
+  assert.equal(v.ok, true);
+  assert.equal(v.level, "promised");
+  assert.equal((await sdk.verifyBundle(noHead, { expectRoot: root })).level, "included", "a pinned root authenticates");
+  assert.equal((await sdk.verifyBundle(noHead, { expectRoot: "00".repeat(32) })).ok, false);
+  const g = await sdk.verifyBundle(bundles[0], { registeredGrade: "B" });
+  assert.equal(g.ok, false, "claims A, registered B");
+  assert.equal(g.grade, "B");
+  assert.equal((await sdk.verifyBundle(bundles[0], { registeredGrade: "A" })).grade, "A");
+  assert.equal((await sdk.verifyBundle(bundles[0])).grade, "unverified");
+  assert.equal((await sdk.verifyBundle(bundles[0])).claimed_grade, "A");
+});
+
+test("strict JSON: duplicate keys, unsafe integers, lone surrogates and junk are refused; salts are 32 bytes", async () => {
+  const salt = new Uint8Array(32).fill(1);
+  for (const bad of ['{"a":1,"a":2}', '{"seed":12345678901234567890}', '{"x":-9007199254740992}', '"\\ud800"', '{"a":1} x', "[1,]", "{'a':1}", "01", '{"a":1e400}'])
+    await assert.rejects(sdk.requestCommit(salt, bad), /strict JSON/, bad);
+  assert.deepEqual(sdk.parseStrictJson(' {"a":[1,2.5,-3e2,true,false,null,"\\u00e9\\ud83d\\ude00"],"__proto__":{"x":1}} '), JSON.parse('{"a":[1,2.5,-300,true,false,null,"é😀"],"__proto__":{"x":1}}'));
+  assert.equal(Object.getPrototypeOf(sdk.parseStrictJson('{"__proto__":{"x":1}}')), Object.prototype);
+  assert.equal(sdk.parseStrictJson("9007199254740991"), 9007199254740991);
+  await assert.rejects(sdk.requestCommit(new Uint8Array(31), "{}"), /32 bytes/);
+  await assert.rejects(sdk.commit(new Uint8Array(33), "{}"), /32 bytes/);
 });

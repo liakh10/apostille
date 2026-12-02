@@ -31,17 +31,161 @@ export function jcs(v) {
 export function jcsBytes(v) {
     return utf8(jcs(v));
 }
-/** commit = sha256(salt ‖ canonical bytes). `canonical` may be bytes, a JSON string (re-canonicalised) or a parsed value. */
-export async function commit(salt, canonical) {
+/**
+ * Strict JSON (gateway §4 and audit AP-08): refuses duplicate keys, integers beyond ±(2^53 − 1), non-finite numbers and lone
+ * surrogates, so two bodies a provider would read differently can never share one commit.
+ */
+export function parseStrictJson(text) {
+    let i = 0;
+    const err = (m) => {
+        throw new Error(`strict JSON: ${m} at ${i}`);
+    };
+    const ws = () => {
+        while (i < text.length && (text[i] === " " || text[i] === "\t" || text[i] === "\n" || text[i] === "\r"))
+            i++;
+    };
+    const str = () => {
+        const start = i;
+        i++;
+        while (i < text.length && text[i] !== '"') {
+            if (text[i] === "\\")
+                i++;
+            else if (text.charCodeAt(i) < 0x20)
+                err("control character in string");
+            i++;
+        }
+        if (i >= text.length)
+            err("unterminated string");
+        i++;
+        const v = JSON.parse(text.slice(start, i));
+        for (let k = 0; k < v.length; k++) {
+            const c = v.charCodeAt(k);
+            if (c >= 0xd800 && c <= 0xdbff) {
+                const d = v.charCodeAt(k + 1);
+                if (!(d >= 0xdc00 && d <= 0xdfff))
+                    err("lone surrogate");
+                k++;
+            }
+            else if (c >= 0xdc00 && c <= 0xdfff)
+                err("lone surrogate");
+        }
+        return v;
+    };
+    const num = () => {
+        const m = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?/.exec(text.slice(i));
+        if (!m)
+            err("bad number");
+        i += m[0].length;
+        const n = Number(m[0]);
+        if (!Number.isFinite(n))
+            err("number out of range");
+        if (!m[2] && !m[3] && !Number.isSafeInteger(n))
+            err("integer beyond 2^53");
+        return n;
+    };
+    const val = (depth) => {
+        if (depth > 128)
+            err("nesting deeper than 128");
+        ws();
+        const c = text[i];
+        if (c === "{") {
+            i++;
+            const o = Object.create(null);
+            const seen = new Set();
+            ws();
+            if (text[i] === "}")
+                return i++, { ...o };
+            for (;;) {
+                ws();
+                if (text[i] !== '"')
+                    err("expected a key");
+                const k = str();
+                if (seen.has(k))
+                    err(`duplicate key "${k}"`);
+                seen.add(k);
+                ws();
+                if (text[i++] !== ":")
+                    err("expected :");
+                o[k] = val(depth + 1);
+                ws();
+                if (text[i] === ",") {
+                    i++;
+                    continue;
+                }
+                if (text[i] === "}") {
+                    i++;
+                    break;
+                }
+                err("expected , or }");
+            }
+            return { ...o };
+        }
+        if (c === "[") {
+            i++;
+            const a = [];
+            ws();
+            if (text[i] === "]")
+                return i++, a;
+            for (;;) {
+                a.push(val(depth + 1));
+                ws();
+                if (text[i] === ",") {
+                    i++;
+                    continue;
+                }
+                if (text[i] === "]") {
+                    i++;
+                    break;
+                }
+                err("expected , or ]");
+            }
+            return a;
+        }
+        if (c === '"')
+            return str();
+        if (text.startsWith("true", i))
+            return (i += 4), true;
+        if (text.startsWith("false", i))
+            return (i += 5), false;
+        if (text.startsWith("null", i))
+            return (i += 4), null;
+        return num();
+    };
+    const v = val(0);
+    ws();
+    if (i !== text.length)
+        err("trailing characters");
+    return v;
+}
+export const TAG_REQ = "APOSTILLE-REQ-1";
+export const TAG_RESP = "APOSTILLE-RESP-1";
+export const SALT_LEN = 32;
+function saltBytes(salt) {
     const s = typeof salt === "string" ? fromHex(salt) : salt;
-    let body;
+    if (s.length !== SALT_LEN)
+        throw new Error(`a salt is exactly ${SALT_LEN} bytes (32 zero bytes when unsalted)`);
+    return s;
+}
+function canonicalBytes(canonical) {
     if (canonical instanceof Uint8Array)
-        body = canonical;
-    else if (typeof canonical === "string")
-        body = jcsBytes(JSON.parse(canonical));
-    else
-        body = jcsBytes(canonical);
-    return toHex(await sha256(concat(s, body)));
+        return canonical;
+    if (typeof canonical === "string")
+        return jcsBytes(parseStrictJson(canonical));
+    return jcsBytes(canonical);
+}
+/**
+ * Untagged commit = sha256(salt[32] ‖ canonical bytes). `canonical` may be bytes (taken as they are), a JSON string (parsed
+ * strictly, then JCS) or a parsed value (JCS).
+ */
+export async function commit(salt, canonical) {
+    return toHex(await sha256(concat(saltBytes(salt), canonicalBytes(canonical))));
+}
+/** Domain-separated commits (audit AP-09b): sha256("APOSTILLE-REQ-1" ‖ salt[32] ‖ canonical_request), same with "APOSTILLE-RESP-1". */
+export async function requestCommit(salt, canonical) {
+    return toHex(await sha256(concat(utf8(TAG_REQ), saltBytes(salt), canonicalBytes(canonical))));
+}
+export async function responseCommit(salt, canonical) {
+    return toHex(await sha256(concat(utf8(TAG_RESP), saltBytes(salt), canonicalBytes(canonical))));
 }
 /** A fresh 32-byte salt (the gateway makes one per call and hands it only to the caller). */
 export function newSalt() {
