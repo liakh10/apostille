@@ -25,6 +25,17 @@ export class Batcher {
   async step() {
     const n = await this.chain.notary(this.notary);
     if (!n) { this.setStatus({ last_error: 'the notary account does not exist' }); return []; }
+    if (n.status === 0) {
+      // proposed: activate once the notice ran out (Grade A also needs the vouch quorum; the program says when it is short)
+      const slot = BigInt(await this.chain.slot());
+      if (slot < BigInt(n.activate_after_slot)) { this.setStatus({ waiting: { activate_after_slot: n.activate_after_slot.toString() } }); return []; }
+      try {
+        const sig = await this.chain.send([this.chain.activateNotaryIx({ notary: this.notary, measurement: n.measurement })], [this.payer || this.notarySigner]);
+        this.log(`activated notary ${this.notary}: ${sig}`);
+        this.setStatus({ activated: sig, waiting: null });
+      } catch (e) { this.setStatus({ last_error: `activate_notary: ${e.code || e.message}` }); return []; }
+      return this.step();
+    }
     if (n.status !== 1) { this.setStatus({ last_error: `notary status ${n.status} (1 = active)` }); return []; }
     const posted = [];
     let seq = BigInt(n.next_seq);

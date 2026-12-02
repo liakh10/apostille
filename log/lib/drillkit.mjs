@@ -18,7 +18,7 @@ import { signer, concat, u64le, enc, hex } from './bytes.mjs';
 
 const { Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL } = web3;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-export const LOG_SPACE = { quick: 8 + 64 + 16 * 88 + 8 * 120, launch: 8 + 64 + 1024 * 88 + 64 * 120 };
+export const LOG_SPACE = { quick: 8 + 64 + 16 * 96 + 8 * 120, launch: 8 + 64 + 1024 * 96 + 64 * 120 };
 export const DRILL_PARAMS = { max_merge_slots: 40n, cosign_window: 40n, epoch_batches: 2, notary_delay: 2n, measurement_delay: 2n, batch_slots: 3n, close_delay: 10n };
 
 export class DrillKit {
@@ -88,9 +88,12 @@ export class DrillKit {
       ch.ix('propose_notary', { key: kp.publicKey, grade: 0, measurement: new Uint8Array(32), quote_hash: new Uint8Array(32), ops_payer: this.K.ops.publicKey },
         { admin: this.admin.publicKey, config: ch.configPda, notary: ch.notaryPda(kp.publicKey), batch_log: log.publicKey, measurement: null, system_program: SystemProgram.programId }),
     ], [this.admin, log]);
+    // the batcher activates it when the notice runs out (permissionless)
     const n = await ch.notary(kp.publicKey);
     await this.waitSlot(BigInt(n.activate_after_slot));
-    await ch.send([ch.ix('activate_notary', {}, { config: ch.configPda, notary: ch.notaryPda(kp.publicKey), measurement: null })], [this.admin]);
+    const b = new Batcher({ chain: ch, store: this.store, notary: kp.publicKey.toBase58(), payer: this.K.ops });
+    await b.step();
+    if ((await ch.notary(kp.publicKey)).status !== 1) throw new Error(`the batcher did not activate the notary: ${JSON.stringify(b.status)}`);
     return log.publicKey;
   }
 

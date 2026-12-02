@@ -36,7 +36,7 @@ export function loadIdl(path) {
 export const keypairFromFile = f => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(f, 'utf8'))));
 
 /* BatchLog raw layout */
-const LOG_HEADER = 64, ENTRY_LEN = 88, CENTRY_LEN = 120, COSIGN_SLOTS = 16;
+const LOG_HEADER = 64, ENTRY_LEN = 96, CENTRY_LEN = 120, COSIGN_SLOTS = 16;
 export function parseBatchLog(d) {
   const data = Uint8Array.from(d);
   const notary = b58(data.slice(8, 40));
@@ -44,7 +44,7 @@ export function parseBatchLog(d) {
   const ringAt = 8 + LOG_HEADER, cringAt = ringAt + ring * ENTRY_LEN;
   const entry = seq => {
     const at = ringAt + Number(BigInt(seq) % BigInt(ring)) * ENTRY_LEN;
-    const e = { seq: readU64(data, at), root: data.slice(at + 8, at + 40), size: readU32(data, at + 40), cosigns: data[at + 44], posted: data[at + 45] === 1, posted_slot: readU64(data, at + 48), signers_hash: data.slice(at + 56, at + 88) };
+    const e = { seq: readU64(data, at), root: data.slice(at + 8, at + 40), size: readU32(data, at + 40), cosigns: data[at + 44], posted: data[at + 45] === 1, posted_slot: readU64(data, at + 48), signers_hash: data.slice(at + 56, at + 88), bond_sum: readU64(data, at + 88) };
     return e.posted && e.seq === BigInt(seq) ? e : null;
   };
   const cosigners = seq => {
@@ -175,31 +175,41 @@ export class Chain {
     return this.ix('cosign', { seq: BigInt(seq), receipt: Uint8Array.from(receipt), proof: proof.map(p => Uint8Array.from(p)) },
       { key: pk(witness), config: this.configPda, witness: this.witnessPda(witness), notary: this.notaryPda(notary), batch_log: pk(batchLog), witness_pool: this.poolPda(1), slot_hashes: SLOT_HASHES_SYSVAR });
   }
+  /** permissionless once the notice ran out (Grade A also needs its active Measurement) */
+  activateNotaryIx({ notary, measurement = null }) {
+    const m = measurement && Uint8Array.from(measurement).some(x => x) ? this.measurementPda(measurement) : null;
+    return this.ix('activate_notary', {}, { config: this.configPda, notary: this.notaryPda(notary), measurement: m });
+  }
   vouchNotaryIx({ witness, notary }) {
     return this.ix('vouch_notary', {}, { key: pk(witness), config: this.configPda, witness: this.witnessPda(witness), notary: this.notaryPda(notary) });
   }
-  faultAccounts({ prover, recipient, notary, batchLog }) {
-    return { prover: pk(prover), recipient: pk(recipient), config: this.configPda, notary: this.notaryPda(notary), batch_log: pk(batchLog), fidelity: this.poolPda(2), instructions: INSTRUCTIONS_SYSVAR };
+  /** `epoch` = the Epoch account of a batch that left the ring (with `old`), else null */
+  faultAccounts({ prover, recipient, notary, batchLog, epoch = null }) {
+    return { prover: pk(prover), recipient: pk(recipient), config: this.configPda, notary: this.notaryPda(notary), batch_log: pk(batchLog), fidelity: this.poolPda(2), instructions: INSTRUCTIONS_SYSVAR, epoch: epoch ? pk(epoch) : null };
+  }
+  /** FZ-10: a batch out of the ring, shown through its folded epoch: {root, size, posted_slot, cosigns, signers_hash, path} or null */
+  static oldArg(old) {
+    return old ? { root: Uint8Array.from(old.root), size: old.size, posted_slot: BigInt(old.posted_slot), cosigns: old.cosigns, signers_hash: Uint8Array.from(old.signers_hash), path: old.path.map(p => Uint8Array.from(p)) } : null;
   }
   /** Ed25519 precompile instruction in the exact layout the program accepts (program/src/ext.rs) */
   static ed25519(publicKey, message, signature) {
     return Ed25519Program.createInstructionWithPublicKey({ publicKey: Uint8Array.from(publicKey), message: Uint8Array.from(message), signature: Uint8Array.from(signature) });
   }
   /** the promise's (seq, index, leaf, issue_slot) as the program reads them; the Ed25519 instruction over the 135 B promise first */
-  proveOmissionIxs({ prover, recipient, notary, batchLog, seq, index, leaf, issueSlot, other, proof, promiseMsg, promiseSig }) {
+  proveOmissionIxs({ prover, recipient, notary, batchLog, seq, index, leaf, issueSlot, other, proof, promiseMsg, promiseSig, old = null, epoch = null }) {
     return [Chain.ed25519(pk(notary).toBytes(), promiseMsg, promiseSig),
-      this.ix('prove_omission', { seq: BigInt(seq), index, leaf: Uint8Array.from(leaf), issue_slot: BigInt(issueSlot), other: Uint8Array.from(other), proof: proof.map(p => Uint8Array.from(p)) }, this.faultAccounts({ prover, recipient, notary, batchLog }))];
+      this.ix('prove_omission', { seq: BigInt(seq), index, leaf: Uint8Array.from(leaf), issue_slot: BigInt(issueSlot), other: Uint8Array.from(other), proof: proof.map(p => Uint8Array.from(p)), old: Chain.oldArg(old) }, this.faultAccounts({ prover, recipient, notary, batchLog, epoch }))];
   }
-  proveLateIxs({ prover, recipient, notary, batchLog, seq, index, leaf, issueSlot, promiseMsg, promiseSig }) {
+  proveLateIxs({ prover, recipient, notary, batchLog, seq, index, leaf, issueSlot, promiseMsg, promiseSig, old = null, epoch = null }) {
     return [Chain.ed25519(pk(notary).toBytes(), promiseMsg, promiseSig),
-      this.ix('prove_late', { seq: BigInt(seq), index, leaf: Uint8Array.from(leaf), issue_slot: BigInt(issueSlot) }, this.faultAccounts({ prover, recipient, notary, batchLog }))];
+      this.ix('prove_late', { seq: BigInt(seq), index, leaf: Uint8Array.from(leaf), issue_slot: BigInt(issueSlot), old: Chain.oldArg(old) }, this.faultAccounts({ prover, recipient, notary, batchLog, epoch }))];
   }
   /** heads: [{size, root, first_after_slot, last_after_slot, msg, sig}] one (against the chain) or two */
-  proveEquivocationIxs({ prover, recipient, notary, batchLog, seq, heads }) {
+  proveEquivocationIxs({ prover, recipient, notary, batchLog, seq, heads, old = null, epoch = null }) {
     const h = x => ({ size: x.size, root: Uint8Array.from(x.root), first_after_slot: BigInt(x.first_after_slot), last_after_slot: BigInt(x.last_after_slot) });
     const [a, b] = heads;
     return [...heads.map(x => Chain.ed25519(pk(notary).toBytes(), x.msg, x.sig)),
-      this.ix('prove_equivocation', { seq: BigInt(seq), a: h(a), b: b ? h(b) : null }, this.faultAccounts({ prover, recipient, notary, batchLog }))];
+      this.ix('prove_equivocation', { seq: BigInt(seq), a: h(a), b: b ? h(b) : null, old: Chain.oldArg(old) }, this.faultAccounts({ prover, recipient, notary, batchLog, epoch }))];
   }
 
   /** a confirmed transaction with logs (maxSupportedTransactionVersion: 1, the Agave rule) */

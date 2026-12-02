@@ -81,7 +81,7 @@ async function main() {
   const params = await setup();
   const logs = {};
   for (const n of ['H', 'Q', 'L']) logs[n] = await addNotary(K[n]);
-  step('notaries active', Object.fromEntries(Object.entries(logs).map(([k]) => [k, K[k].publicKey.toBase58()])));
+  step('notaries activated by the batcher after the notice', Object.fromEntries(Object.entries(logs).map(([k]) => [k, K[k].publicKey.toBase58()])));
   for (const [i, n] of ['H', 'Q', 'L'].entries()) {
     const b = await bond(K[n], i + 1, 1000);
     assert.ok(BigInt(b.bond) > 0n, 'the settle filled the bond');
@@ -147,7 +147,9 @@ async function main() {
   assert.equal(sim.err, null, `verify: ${JSON.stringify(sim.logs?.slice(-4))}`);
   const ret = sim.returnData ? Buffer.from(sim.returnData.data[0], 'base64') : null;
   const vr = chain.coder.decode({ defined: { name: 'VerifyResult' } }, new Uint8Array(ret), 0)[0];
-  assert.equal(hex(vr.leaf), leafHex); assert.equal(vr.witnesses, 2); assert.equal(vr.witnessed, false, 'quorum is 3 at launch params; two witnesses here');
+  assert.equal(hex(vr.leaf), leafHex); assert.equal(vr.witnesses, 2);
+  assert.equal(vr.signers_known, true); assert.equal(vr.signers.length, 2);
+  assert.equal(BigInt(vr.signers_bond), 2n * BigInt(params.witness_bond), 'FZ-08: the cosigners\' bonds at cosign time'); assert.equal(vr.witnessed, false, 'quorum is 3 at launch params; two witnesses here');
   // via the epoch hop as well
   const eix = chain.ix('verify', { receipt, proof: pr.proof.path.map(x => fromHex(x)), epoch_proof: { batch_size: pr.epoch.batch_size, posted_slot: BigInt(pr.epoch.posted_slot), cosigns: pr.epoch.cosigns, signers_hash: fromHex(pr.epoch.signers_hash), path: pr.epoch.path.map(x => fromHex(x)) } }, verifyAccounts(K.H.publicKey, logs.H, chain.epochPda(K.H.publicKey, 1n)));
   const esim = await simulateReturn([eix], K.prover);
@@ -160,7 +162,7 @@ async function main() {
   const csig = await chain.send([new web3.TransactionInstruction({ programId: consumer, data: Buffer.from(cdata.data), keys: cdata.keys.map(k => ({ ...k, pubkey: new PublicKey(k.pubkey) })) })], [K.prover]);
   await indexer.poll();
   assert.equal(indexer.state.programs[consumer.toBase58()]?.calls, 1);
-  step('proofs', { log_proof: 'ok', verify_one_hop: { witnesses: vr.witnesses, grade: vr.grade, before_slot: String(vr.before_slot) }, verify_epoch_hop: 'ok', bad_path: 'refused', consumer_cpi: csig });
+  step('proofs', { log_proof: 'ok', verify_one_hop: { witnesses: vr.witnesses, signers: vr.signers, signers_bond: String(vr.signers_bond), grade: vr.grade, before_slot: String(vr.before_slot) }, verify_epoch_hop: 'ok', bad_path: 'refused', consumer_cpi: csig });
 
   // ---- drill 1: omission. H promises leaf L at (4, 2), posts a batch holding another leaf there ----
   slot = BigInt(await chain.slot());
@@ -220,9 +222,37 @@ async function main() {
   assert.ok(lgain > 0);
   step('drill late', { sig: lsig, prover_net_gain_lamports: lgain, early_proof: 'refused (NoFault)' });
 
+  // ---- drill 4: omission through the epoch (FZ-10). R forges batch 0, then posts 17 more so batch 0 leaves the 16-batch ring ----
+  const R = await kit.freshNotary();
+  slot = BigInt(await chain.slot());
+  const wr = await R.sim.writeBatch(0n, 4, { afterSlot: slot - 12n, mutate: (i, r) => (i === 1 ? { ...r, usage_in: r.usage_in + 7 } : null) });
+  for (let q = 1n; q < 18n; q++) await R.sim.writeBatch(q, 2, { afterSlot: slot - 12n });
+  const rb = new Batcher({ chain, store, notary: R.kp.publicKey.toBase58(), payer: K.ops });
+  const rc = new EpochCrank({ chain, payer: K.crank });
+  for (let t = Date.now(); ; ) {
+    try { await rb.step(); } catch (e) { if (!/FoldFirst/.test(`${e.code} ${e.message}`)) throw e; }
+    await rc.step(R.kp.publicKey.toBase58());
+    if (BigInt((await chain.notary(R.kp.publicKey)).next_seq) >= 18n) break;
+    if (Date.now() - t > 120000) throw new Error('the 18 batches did not post');
+    await sleep(200);
+  }
+  const rring = await chain.batchLog(R.batchLog);
+  assert.equal(rring.entry(0n), null, 'batch 0 left the ring');
+  await indexer.poll();
+  const rpromise = { receipt: wr.promised[1].bytes, issueSlot: wr.promised[1].issueSlot, sig: wr.promised[1].sig };
+  assert.equal((await assess({ chain, store, promise: rpromise })).kind, 'pending', 'without the epoch facts it cannot be shown');
+  const ra = await assess({ chain, store, promise: rpromise, indexerState: indexer.state });
+  assert.equal(ra.kind, 'omission', ra.detail); assert.ok(ra.old && ra.epoch);
+  const rpb = await balance(K.prover.publicKey);
+  const rsig = await prove({ chain, promise: rpromise, a: ra, prover: K.prover });
+  const rgain = (await balance(K.prover.publicKey)) - rpb;
+  assert.ok(rgain > 0);
+  assert.equal((await chain.notary(R.kp.publicKey)).status, 3);
+  step('drill omission through the epoch', { sig: rsig, prover_net_gain_lamports: rgain, epoch: ra.epoch.toBase58() });
+
   await indexer.poll();
   const fin = indexer.state;
-  assert.equal(fin.faults.length, 3);
+  assert.equal(fin.faults.length, 4);
   report.final = { faults: fin.faults.map(f => ({ kind: f.kind, notary: f.notary, seq: f.seq, bounty: f.bounty, forfeited: f.forfeited })), fidelity_free: fin.pools.fidelity, fidelity_before_drills: fid0, programs: fin.programs, counters: fin.config };
   step('final', report.final);
   report.ok = true;
