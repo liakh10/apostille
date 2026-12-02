@@ -752,6 +752,25 @@
    "history": [
     "2026-12-02 r4 opened"
    ]
+  },
+  {
+   "id": "AP-32",
+   "severity": "Medium",
+   "title": "SDK verifyOnChain passes a receipt whose batch is not on chain",
+   "owner": [
+    "devx"
+   ],
+   "proof": [
+    "r5-sdk AP-32 (todo: fake Rpc with a Notary and an empty ring)"
+   ],
+   "status": "open",
+   "round": 5,
+   "where": "sdk/src/chain.ts verifyOnChain (9764610)",
+   "problem": "When the ring has no entry for the receipt's seq (never posted, evicted, or a head the notary signed but never posted, e.g. one side of an equivocation), expectRoot is undefined, so the offline check accepts the notary's own signed head and verifyOnChain returns ok with level 'included'. chain.batch_on_chain is false but no check fails. A notary can show anyone a 'verified on chain' receipt in a batch that never landed.",
+   "fix": "Add a required check 'batch root on chain': ring entry present and equal, or an epoch proof verified against the Epoch account; otherwise level 'promised' and ok only as a promise.",
+   "history": [
+    "2026-12-02 r5 opened (code read of 9764610)"
+   ]
   }
  ]
 }
