@@ -538,8 +538,12 @@
    "problem": "The safe-integer check runs only when the literal has no '.' or exponent. 12345678901234567890e0 and ...891e0 both parse to one double and share one commit; an arbitrary-precision provider parser would see two values.",
    "fix": "Refuse any number whose value is integral and |n| > 2^53-1 regardless of notation, or refuse literals with more than 17 significant digits.",
    "history": [
-    "2026-12-02 r1 opened"
-   ]
+    "2026-12-02 r1 opened",
+    "2026-12-02 r2 SDK half fixed (3ccacef); gateway json.mjs still open"
+   ],
+   "progress": {
+    "devx": "fixed in 3ccacef, proof green x2"
+   }
   },
   {
    "id": "AP-24",
@@ -579,8 +583,12 @@
    "problem": "The gateway signs 140-byte heads; the program checks 124-byte heads, so prove_equivocation can never be fed a real head: equivocation is unprovable in practice. The program folds batch leaves the SDK cannot rebuild, so offline epoch proofs fail. Security-relevant because fault proofs and offline verification silently stop working, not because of a forgery.",
    "fix": "One table in CONTRACT §3/§6 frozen by the program agent; program/test/vectors.json carries head, promise, batch leaf, epoch root and sample index; gateway, SDK, verifier and audit run those vectors in CI. The program's batch leaf (with posted_slot and cosigns) is the better one: SDK and verifier should adopt it; the head should carry the after range the gateway signs (so the program can check every post_batch argument) or the gateway drops it.",
    "history": [
-    "2026-12-02 r2 opened (program working tree (uncommitted, read 12-02))"
-   ]
+    "2026-12-02 r2 opened (program working tree (uncommitted, read 12-02))",
+    "2026-12-02 r2 SDK on program batch leaf; head length and verifier epoch leaf still differ"
+   ],
+   "progress": {
+    "devx": "SDK adopted the program's batch leaf (3ccacef)"
+   }
   },
   {
    "id": "AP-26",
