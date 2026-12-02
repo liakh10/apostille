@@ -10,7 +10,7 @@ import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as sdk from "../sdk/dist/index.js";
 import { mockRpc } from "../gateway/test/lib/mocks.mjs";
-import { startGateway, PROGRAM_ID, waitFor } from "../gateway/test/lib/harness.mjs";
+import { startGateway, PROGRAM_ID, DOMAIN, waitFor } from "../gateway/test/lib/harness.mjs";
 import { labBudget } from "../gateway/src/budget.mjs";
 
 if (process.env.APOSTILLE_LIVE !== "1") {
@@ -23,7 +23,7 @@ const key = (process.env.ANTHROPIC_API_KEY || fs.readFileSync(keyFile, "utf8")).
 const rpc = await mockRpc({ startSlot: 9000 });
 const budget = labBudget({ ledger: path.resolve(root, "../../_x/flagship3/MODEL_LEDGER.tsv"), agent: "devx", usd: 2, purpose: "apostille devx live recipes" });
 const g = await startGateway({ rpcUrls: [rpc.url], budget });
-const client = new sdk.ApostilleClient({ api: "http://127.0.0.1:9/v1", gateway: g.url, programId: PROGRAM_ID });
+const client = new sdk.ApostilleClient({ api: "http://127.0.0.1:9/v1", gateway: g.url, programId: PROGRAM_ID, domain: DOMAIN });
 const run = (cmd, args) =>
   new Promise((resolve) =>
     execFile(cmd, args, { cwd: root, timeout: 120_000, env: { PATH: process.env.PATH, HOME: process.env.HOME, ANTHROPIC_API_KEY: key, RECIPE_MODEL: "claude-haiku-5-5", ...sdk.wrapEnv({ gateway: g.url, providers: ["anthropic"] }) } }, (err, stdout, stderr) =>
@@ -35,14 +35,14 @@ try {
     if (r.code) throw new Error(`${file}: ${r.stderr.slice(-600)}`);
     const j = JSON.parse(r.stdout.trim().split("\n").pop());
     for (const id of [j.id, j.stream_id].filter(Boolean)) {
-      const v = await sdk.verifyBundle(await client.fromGateway(id), { programId: PROGRAM_ID });
+      const v = await sdk.verifyBundle(await client.fromGateway(id), { programId: PROGRAM_ID, domain: DOMAIN });
       if (!v.ok) throw new Error(`${file} ${id}: ${JSON.stringify(v.checks.filter((c) => !c.ok))}`);
       out.push({ recipe: file, id, level: v.level, model_reported: v.summary.model_reported, tokens: v.summary.tokens, text: j.text?.slice(0, 40) });
     }
   }
   rpc.setSlot(9000 + 400);
   await waitFor(async () => (await client.fromGateway(out[0].id)).batch, 10_000);
-  for (const o of out) o.level_after_close = (await sdk.verifyBundle(await client.fromGateway(o.id), { programId: PROGRAM_ID })).level;
+  for (const o of out) o.level_after_close = (await sdk.verifyBundle(await client.fromGateway(o.id), { programId: PROGRAM_ID, domain: DOMAIN })).level;
   console.log(JSON.stringify({ ok: out.every((o) => o.level_after_close === "included"), spent_today_usd: budget.spentToday(), calls: out }, null, 1));
 } finally {
   await g.stop();

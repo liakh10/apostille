@@ -1,7 +1,8 @@
 // Test helpers: a local notary that issues receipts, batches them and signs heads, exactly as CONTRACT §3 says.
 import * as sdk from "../dist/index.js";
 
-export const PROGRAM_ID = sdk.encodeBase58(new Uint8Array(32).fill(0xa9)); // placeholder until program commits its id
+export const PROGRAM_ID = sdk.encodeBase58(new Uint8Array(32).fill(0xa9));
+export const DOMAIN = sdk.encodeBase58(new Uint8Array(32).fill(0xd0)); // a test cluster genesis hash // placeholder until program commits its id
 export async function keypair(seedByte) {
   const seed = new Uint8Array(32).fill(seedByte);
   const pub = await sdk.ed25519PublicKey(seed);
@@ -44,16 +45,17 @@ export async function makeBatch(kp, seq, n, programId = PROGRAM_ID, over = () =>
     leaves.push(await sdk.leafOf(r));
   }
   const root = await sdk.merkleRoot(leaves);
-  const headSig = await sdk.ed25519Sign(kp.seed, sdk.headMessage(programId, kp.address, seq, n, root, 1000, 1000));
+  const headSig = await sdk.ed25519Sign(kp.seed, sdk.headMessage(programId, DOMAIN, kp.address, seq, n, root, 1000, 1000));
   const issue = 1005;
   const bundles = [];
   for (let i = 0; i < n; i++) {
-    const sig = await sdk.ed25519Sign(kp.seed, sdk.promiseMessage(programId, kp.address, seq, i, leaves[i], issue));
+    const sig = await sdk.ed25519Sign(kp.seed, sdk.promiseMessage(programId, DOMAIN, kp.address, seq, i, leaves[i], issue));
     const path = await sdk.inclusionPath(i, leaves);
     bundles.push({
       format: sdk.BUNDLE_FORMAT,
       id: `${kp.address.slice(0, 8)}-${seq}-${i}`,
       program_id: programId,
+      domain: DOMAIN,
       receipt: receipts[i],
       receipt_bytes: sdk.toBase64(sdk.encodeReceipt(receipts[i])),
       leaf: sdk.toHex(leaves[i]),

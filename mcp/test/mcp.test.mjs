@@ -9,7 +9,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import * as sdk from "../../sdk/dist/index.js";
-import { makeWorld, startApi, PROGRAM_ID } from "../../api/v1/_test/fixtures.mjs";
+import { makeWorld, startApi, PROGRAM_ID, DOMAIN } from "../../api/v1/_test/fixtures.mjs";
 import { mcpHttp, setRate } from "../http.js";
 import { localBackend, handleMessage, configFromEnv } from "../core.js";
 
@@ -34,7 +34,7 @@ before(async () => {
     res.end(JSON.stringify({ id: "msg_1", model: "claude-haiku-5-5-20261101", content: [{ type: "text", text: "Yes, 7 is prime." }], usage: { input_tokens: 9, output_tokens: 6 } }));
   });
   await new Promise((r) => gw.listen(0, "127.0.0.1", r));
-  const config = { gateway: `http://127.0.0.1:${gw.address().port}`, site: "https://apostille.test", tabToken: await sdk.makeTabToken({ programId: PROGRAM_ID, tab: w.tab, expiresSlot: 99999, sessionSecretKey: w.session.seed }), providerKeys: { anthropic: FAKE_KEY, openai: FAKE_KEY } };
+  const config = { gateway: `http://127.0.0.1:${gw.address().port}`, site: "https://apostille.test", tabToken: await sdk.makeTabToken({ programId: PROGRAM_ID, domain: DOMAIN, tab: w.tab, expiresSlot: 99999, sessionSecretKey: w.session.seed }), providerKeys: { anthropic: FAKE_KEY, openai: FAKE_KEY } };
   const backend = await localBackend(w.source, config);
   httpServer = http.createServer((req, res) => mcpHttp(req, res, backend));
   await new Promise((r) => httpServer.listen(0, "127.0.0.1", r));
@@ -128,7 +128,7 @@ test("stdio: the official client against the real binary over a deployed /v1", a
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [path.join(here, "..", "stdio.js")],
-    env: { PATH: process.env.PATH, APOSTILLE_API: api.url, APOSTILLE_GATEWAY: `http://127.0.0.1:${gw.address().port}`, APOSTILLE_SITE: "https://apostille.test", APOSTILLE_TAB: await sdk.makeTabToken({ programId: PROGRAM_ID, tab: w.tab, expiresSlot: 99999, sessionSecretKey: w.session.seed }), ANTHROPIC_API_KEY: FAKE_KEY, OPENAI_API_KEY: FAKE_KEY },
+    env: { PATH: process.env.PATH, APOSTILLE_API: api.url, APOSTILLE_GATEWAY: `http://127.0.0.1:${gw.address().port}`, APOSTILLE_SITE: "https://apostille.test", APOSTILLE_TAB: await sdk.makeTabToken({ programId: PROGRAM_ID, domain: DOMAIN, tab: w.tab, expiresSlot: 99999, sessionSecretKey: w.session.seed }), ANTHROPIC_API_KEY: FAKE_KEY, OPENAI_API_KEY: FAKE_KEY },
     stderr: "pipe",
   });
   const client = new Client({ name: "test", version: "1" });

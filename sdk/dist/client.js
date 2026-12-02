@@ -58,7 +58,7 @@ export class ApostilleClient {
         const body = await res.json().catch(() => null);
         if (!res.ok)
             throw new ApiError(res.status, body?.error?.message ?? body?.error ?? `HTTP ${res.status}`, body);
-        return toBundle(body, this.opts.programId);
+        return toBundle(body, this.opts.programId, this.opts.domain);
     }
     receipts(query = {}) {
         return this.get(`/receipts`, query);
@@ -93,7 +93,7 @@ export class ApostilleClient {
     /** Fetch a bundle and verify it offline. Network is used only to fetch; every check runs locally. */
     async verify(id, reveal) {
         const bundle = await this.receipt(id);
-        const r = await verifyBundle(bundle, { programId: this.opts.programId, reveal });
+        const r = await verifyBundle(bundle, { programId: this.opts.programId, domain: this.opts.domain, reveal });
         return { ...r, bundle };
     }
 }

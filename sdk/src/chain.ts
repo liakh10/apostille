@@ -195,7 +195,7 @@ export interface ChainResult extends VerifyResult {
  * root in its BatchLog ring (pinned, so "included" means the root that is on chain), or, for a batch that left the ring, the bundle's
  * epoch proof against the Epoch account's root. Neither on chain: the result is a valid promise at most (audit AP-32).
  */
-export async function verifyOnChain(bundle: Bundle, opts: { rpc: Rpc; programId?: string; reveal?: Reveal }): Promise<ChainResult> {
+export async function verifyOnChain(bundle: Bundle, opts: { rpc: Rpc; programId?: string; domain?: string; reveal?: Reveal }): Promise<ChainResult> {
   const programId = opts.programId ?? bundle.program_id ?? PROGRAM_ID;
   const r = bundle.receipt;
   const notary = await readNotary(opts.rpc, r.notary, programId);
@@ -212,9 +212,11 @@ export async function verifyOnChain(bundle: Bundle, opts: { rpc: Rpc; programId?
     if (e && e.owner === programId) epochRoot = toHex(decodeAccount(IDL, "Epoch", e.data).root as Uint8Array);
   }
   const config = await readConfig(opts.rpc, programId);
+  // the chain's own domain (Config.domain, A2-09) pins which cluster the promise and head must be bound to
+  const chainDomain = config?.domain ? toHex(config.domain as Uint8Array) : undefined;
   const quorum = config?.params?.witness_quorum ?? null;
   const registered: Grade | "unknown" | null = notary ? ((GRADES[notary.grade] as Grade | undefined) ?? "unknown") : null;
-  const offline = await verifyBundle(bundle, { programId, reveal: opts.reveal, expectRoot: entry?.root, ...(registered && registered !== ("unknown" as string) ? { registeredGrade: registered as Grade } : {}) });
+  const offline = await verifyBundle(bundle, { programId, domain: chainDomain ?? opts.domain, reveal: opts.reveal, expectRoot: entry?.root, ...(registered && registered !== ("unknown" as string) ? { registeredGrade: registered as Grade } : {}) });
   const faulted = !!notary && notary.status === 3 && BigInt(r.batch_seq) >= BigInt(notary.fault_seq);
   const checks = [...offline.checks];
   checks.push({ name: "notary registered on chain", ok: !!notary && notary.status !== 0, detail: notary ? notary.status_name : "no Notary account" });

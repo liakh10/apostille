@@ -4,13 +4,13 @@
 //   apostille wrap [--gateway <url>] [--tab <token>] [--path] [--publish] -- <command> [args…]
 //   apostille env  [--gateway <url>] [--tab <token>] [--path] [--publish]        print `export` lines for a shell
 //   apostille tab session [--out <file>]                                         a new session key (file chmod 600; prints only the pubkey + hash)
-//   apostille tab token --tab <address> --expires <slot> [--session <file>]       a tab token for the gateway
+//   apostille tab token --tab <address> --expires <slot> [--session <file>] [--domain <genesis hash>]   a tab token (TAB-2)
 //   apostille tab show [<address>]                                               the tab's balance and usage
 //   apostille tab open --owner <address> --id <n> --deposit <lamports> --cap <lamports> [--session <file>] [--min-grade A|B]
 //                                                                                  prints the open_tab instruction (JSON) for your wallet to sign
 //   apostille receipt <id> · apostille stats · apostille census [--window day|week|all]
 //   apostille mcp                                                                run the MCP server over stdio
-// Env: APOSTILLE_API (default http://127.0.0.1:5892/v1), APOSTILLE_GATEWAY, APOSTILLE_TAB, APOSTILLE_PROGRAM_ID.
+// Env: APOSTILLE_API (default http://127.0.0.1:5892/v1), APOSTILLE_GATEWAY, APOSTILLE_TAB, APOSTILLE_PROGRAM_ID, APOSTILLE_DOMAIN.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -47,7 +47,7 @@ function parse(argv) {
 
 const env = process.env;
 const apiBase = (f) => f.api ?? env.APOSTILLE_API ?? "http://127.0.0.1:5892/v1";
-const client = (f) => new sdk.ApostilleClient({ api: apiBase(f), programId: f["program-id"] ?? env.APOSTILLE_PROGRAM_ID, gateway: f.gateway ?? env.APOSTILLE_GATEWAY });
+const client = (f) => new sdk.ApostilleClient({ api: apiBase(f), programId: f["program-id"] ?? env.APOSTILLE_PROGRAM_ID, domain: f.domain ?? env.APOSTILLE_DOMAIN, gateway: f.gateway ?? env.APOSTILLE_GATEWAY });
 const readJsonArg = (v) => (v === undefined ? undefined : fs.existsSync(v) ? JSON.parse(fs.readFileSync(v, "utf8")) : JSON.parse(v));
 
 function wrapOpts(f) {
@@ -87,8 +87,8 @@ async function main() {
       const reveal = f.salt ? { salt: f.salt, request: readJsonArg(f.request), response: readJsonArg(f.response) } : undefined;
       const rpcUrl = f.rpc ?? env.APOSTILLE_RPC;
       const v = rpcUrl
-        ? await sdk.verifyOnChain(bundle, { rpc: sdk.httpRpc(rpcUrl), programId: f["program-id"] ?? env.APOSTILLE_PROGRAM_ID, reveal })
-        : await sdk.verifyBundle(bundle, { programId: f["program-id"] ?? env.APOSTILLE_PROGRAM_ID, reveal });
+        ? await sdk.verifyOnChain(bundle, { rpc: sdk.httpRpc(rpcUrl), programId: f["program-id"] ?? env.APOSTILLE_PROGRAM_ID, domain: f.domain ?? env.APOSTILLE_DOMAIN, reveal })
+        : await sdk.verifyBundle(bundle, { programId: f["program-id"] ?? env.APOSTILLE_PROGRAM_ID, domain: f.domain ?? env.APOSTILLE_DOMAIN, reveal });
       if (f.json) out(JSON.stringify({ ...v, status: bundle.status ?? null, id: bundle.id ?? null }, null, 2));
       else {
         for (const c of v.checks) out(`${c.ok ? "ok  " : "FAIL"} ${c.name}${c.detail ? `  (${c.detail})` : ""}`);
@@ -125,9 +125,10 @@ async function main() {
       if (sub === "token") {
         if (!f.tab || !f.expires) die("usage: apostille tab token --tab <address> --expires <slot> [--session <file>] [--program-id <id>]");
         const programId = f["program-id"] ?? env.APOSTILLE_PROGRAM_ID;
-        if (!programId) die("set --program-id or APOSTILLE_PROGRAM_ID (the token's audience)");
+        const domain = f.domain ?? env.APOSTILLE_DOMAIN;
+        if (!programId || !domain) die("set --program-id/APOSTILLE_PROGRAM_ID and --domain/APOSTILLE_DOMAIN (the cluster genesis hash; mainnet " + sdk.MAINNET_DOMAIN + "): the token's audience");
         const seed = await readSession(f.session ?? defaultSessionFile());
-        out(await sdk.makeTabToken({ programId, tab: f.tab, expiresSlot: BigInt(f.expires), sessionSecretKey: seed }));
+        out(await sdk.makeTabToken({ programId, domain, tab: f.tab, expiresSlot: BigInt(f.expires), sessionSecretKey: seed }));
         return;
       }
       if (sub === "open") {

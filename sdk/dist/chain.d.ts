@@ -117,5 +117,6 @@ export interface ChainResult extends VerifyResult {
 export declare function verifyOnChain(bundle: Bundle, opts: {
     rpc: Rpc;
     programId?: string;
+    domain?: string;
     reveal?: Reveal;
 }): Promise<ChainResult>;

@@ -12,6 +12,7 @@ import crypto from "node:crypto";
 export const INDEXER_SHAPE = {
   slot: "number: the last slot the indexer has seen",
   program_id: "base58",
+  domain: "base58: the cluster genesis hash (Config.domain)",
   config: "{ calls_paid, calls_exempt, tokens_in, tokens_out, batches, epochs, faults, witness_quorum, fee_lamports }",
   pools: "{ ops, witness_pool, fidelity, treasury } lamports",
   batches: "{ '<notary>/<seq>': { slot, tx, root, size, first_after_slot, last_after_slot, cosigns: [{ witness, slot }] } }",

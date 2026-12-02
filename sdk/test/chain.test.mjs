@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import * as sdk from "../dist/index.js";
-import { keypair, makeBatch } from "./helpers.mjs";
+import { keypair, makeBatch, DOMAIN } from "./helpers.mjs";
 
 const V = JSON.parse(execFileSync("git", ["show", "HEAD:program/test/vectors.json"], { cwd: new URL("..", import.meta.url).pathname }).toString());
 const programIdl = JSON.parse(execFileSync("git", ["show", "HEAD:program/idl/apostille.json"], { cwd: new URL("..", import.meta.url).pathname }).toString());
@@ -55,7 +55,7 @@ test("verifyOnChain: registered grade, ring root, cosigns, faulted notary", asyn
   bl[at + 45] = 1;
   dv.setBigUint64(at + 48, 1200n, true);
   dv.setBigUint64(at + 88, 300_000_000n, true);
-  const config = sdk.borsh.encodeAccountPartial(sdk.APOSTILLE_IDL, "Config", { params: { ...sdk.borsh.zeroValue(sdk.APOSTILLE_IDL, { defined: { name: "Params" } }), witness_quorum: 3 } });
+  const config = sdk.borsh.encodeAccountPartial(sdk.APOSTILLE_IDL, "Config", { domain: sdk.decodeBase58(DOMAIN), params: { ...sdk.borsh.zeroValue(sdk.APOSTILLE_IDL, { defined: { name: "Params" } }), witness_quorum: 3 } });
   const [notaryPda] = await sdk.notaryAddress(kp.address, PID);
   const [configPda] = await sdk.configAddress(PID);
   let notaryData = mkNotary({});

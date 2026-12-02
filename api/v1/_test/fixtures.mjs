@@ -9,6 +9,7 @@ import { filesSource } from "../_source.js";
 import { serveV1 } from "../_http.js";
 
 export const PROGRAM_ID = sdk.encodeBase58(new Uint8Array(32).fill(0xa9));
+export const DOMAIN = sdk.encodeBase58(new Uint8Array(32).fill(0xd0));
 const MODELS = [
   [1, 1, "claude-haiku-5-5", "claude-haiku-5-5-20261101"],
   [2, 2, "gpt-6-mini", "gpt-6-mini-2026-10-01"],
@@ -35,6 +36,7 @@ export async function makeWorld({ batches = [5, 3], onchain = [true, false], cos
   const ix = {
     slot: 5000,
     program_id: PROGRAM_ID,
+    domain: DOMAIN,
     config: { witness_quorum: 3, faults: 0 },
     pools: { ops: 1000, witness_pool: 300, fidelity: 400000, treasury: 200 },
     batches: {},
@@ -66,7 +68,7 @@ export async function makeWorld({ batches = [5, 3], onchain = [true, false], cos
       const leaf = await sdk.leafOf(bytes);
       receipts.push(bytes);
       leaves.push(leaf);
-      promises.push(await sdk.ed25519Sign(notary.seed, sdk.promiseMessage(PROGRAM_ID, notary.address, s, i, leaf, firstAfter + i + 1)));
+      promises.push(await sdk.ed25519Sign(notary.seed, sdk.promiseMessage(PROGRAM_ID, DOMAIN, notary.address, s, i, leaf, firstAfter + i + 1)));
       const id = sdk.encodeBase58(new Uint8Array(16).fill(s * 16 + i + 1));
       bid.push(id);
       ids.push(id);
@@ -74,7 +76,7 @@ export async function makeWorld({ batches = [5, 3], onchain = [true, false], cos
       if (i === 0) published.push(JSON.stringify({ index: i, salt, request, response }));
     }
     const root = await sdk.merkleRoot(leaves);
-    const headSig = await sdk.ed25519Sign(notary.seed, sdk.headMessage(PROGRAM_ID, notary.address, s, n, root, firstAfter, lastAfter));
+    const headSig = await sdk.ed25519Sign(notary.seed, sdk.headMessage(PROGRAM_ID, DOMAIN, notary.address, s, n, root, firstAfter, lastAfter));
     const bd = path.join(logDir, notary.address, String(s));
     fs.mkdirSync(bd, { recursive: true });
     fs.writeFileSync(path.join(bd, "leaves.bin"), Buffer.concat(leaves.map((l) => Buffer.from(l))));

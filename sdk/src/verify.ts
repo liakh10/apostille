@@ -5,7 +5,7 @@
 import { fromBase64, toBase64, toHex, equalBytes, fromHex } from "./bytes.js";
 import { requestCommit, responseCommit } from "./canonical.js";
 import { verifyInclusion } from "./merkle.js";
-import { decodeFlags, batchLeaf, decodeReceipt, describe, encodeReceipt, epochLeaf, EPOCH_BATCHES, leafOf, verifyHead, verifyPromise, type Grade, type Receipt } from "./receipt.js";
+import { decodeFlags, domainBytes, batchLeaf, decodeReceipt, describe, encodeReceipt, epochLeaf, EPOCH_BATCHES, leafOf, verifyHead, verifyPromise, type Grade, type Receipt } from "./receipt.js";
 
 export const BUNDLE_FORMAT = "apostille-bundle-1";
 
@@ -17,6 +17,8 @@ export interface Bundle {
   format?: string;
   id?: string;
   program_id?: string;
+  /** the cluster domain (genesis hash, base58 or hex) the promise and head sign (A2-09) */
+  domain?: string;
   grade?: string;
   status?: "promised" | "batched" | "witnessed" | "faulted";
   provider?: string;
@@ -93,7 +95,7 @@ function fail(checks: Check[], leaf = ""): VerifyResult {
  * receipt_hex, receipt, status, head{seq,size,root,first_after_slot,last_after_slot,head_sig}|null, proof}`. The receipt fields are
  * re-decoded from `receipt_hex`, so nothing in the view's JSON is trusted.
  */
-export function toBundle(view: any, programId?: string): Bundle {
+export function toBundle(view: any, programId?: string, domain?: string): Bundle {
   if (!view || typeof view !== "object") throw new Error("not a receipt view");
   if (view.format === BUNDLE_FORMAT || (view.receipt && !view.receipt_hex)) return view as Bundle;
   if (typeof view.receipt_hex !== "string") throw new Error("not a receipt view: no receipt or receipt_hex");
@@ -104,6 +106,7 @@ export function toBundle(view: any, programId?: string): Bundle {
     format: BUNDLE_FORMAT,
     id: view.id,
     program_id: programId ?? view.program_id,
+    domain: domain ?? view.domain,
     status: view.status === "closed" ? "promised" : view.status,
     receipt,
     receipt_bytes: toBase64(bytes),
@@ -116,10 +119,10 @@ export function toBundle(view: any, programId?: string): Bundle {
   };
 }
 
-export async function verifyBundle(bundle: Bundle, opts: { programId?: string; reveal?: Reveal; expectRoot?: string; registeredGrade?: Grade } = {}): Promise<VerifyResult> {
+export async function verifyBundle(bundle: Bundle, opts: { programId?: string; domain?: string; reveal?: Reveal; expectRoot?: string; registeredGrade?: Grade } = {}): Promise<VerifyResult> {
   const checks: Check[] = [];
   try {
-    bundle = toBundle(bundle, opts.programId);
+    bundle = toBundle(bundle, opts.programId, opts.domain);
   } catch (e) {
     return fail([{ name: "format", ok: false, detail: (e as Error).message }]);
   }
@@ -147,10 +150,13 @@ export async function verifyBundle(bundle: Bundle, opts: { programId?: string; r
   const programId = opts.programId ?? bundle.program_id;
   if (!programId) return fail([...checks, { name: "program id", ok: false, detail: "pass programId: promises and heads are bound to one deployment (AP-01)" }], leafHex);
   if (opts.programId && bundle.program_id && opts.programId !== bundle.program_id) checks.push({ name: "bundle is for the expected program", ok: false, detail: `${bundle.program_id} ≠ ${opts.programId}` });
+  const domain = opts.domain ?? bundle.domain;
+  if (!domain) return fail([...checks, { name: "cluster domain", ok: false, detail: "pass domain (the cluster genesis hash; MAINNET_DOMAIN for mainnet): promises and heads are bound to one cluster (A2-09)" }], leafHex);
+  if (opts.domain && bundle.domain && toHex(domainBytes(opts.domain)) !== toHex(domainBytes(bundle.domain))) checks.push({ name: "bundle is for the expected cluster", ok: false, detail: `${bundle.domain} ≠ ${opts.domain}` });
   if (bundle.issue_slot === undefined || bundle.issue_slot === null) return fail([...checks, { name: "promise signature", ok: false, detail: "no issue_slot in the bundle" }], leafHex);
   let promiseOk = false;
   try {
-    promiseOk = await verifyPromise({ programId, notary: r.notary, batchSeq: r.batch_seq, leafIndex: r.leaf_index, leaf, issueSlot: bundle.issue_slot, signature: bundle.promise_sig });
+    promiseOk = await verifyPromise({ programId, domain, notary: r.notary, batchSeq: r.batch_seq, leafIndex: r.leaf_index, leaf, issueSlot: bundle.issue_slot, signature: bundle.promise_sig });
   } catch (e) {
     checks.push({ name: "promise signature", ok: false, detail: (e as Error).message });
   }
@@ -169,7 +175,7 @@ export async function verifyBundle(bundle: Bundle, opts: { programId?: string; r
     if (b.head_sig) {
       let headOk = false;
       try {
-        headOk = await verifyHead({ programId, notary: r.notary, batchSeq: b.seq, size: b.size, root: b.root, firstAfterSlot: b.first_after_slot, lastAfterSlot: b.last_after_slot, signature: b.head_sig });
+        headOk = await verifyHead({ programId, domain, notary: r.notary, batchSeq: b.seq, size: b.size, root: b.root, firstAfterSlot: b.first_after_slot as string, lastAfterSlot: b.last_after_slot as string, signature: b.head_sig });
       } catch {
         headOk = false;
       }

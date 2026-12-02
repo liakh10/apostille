@@ -34,7 +34,7 @@ const schemas = {
     type: "object",
     properties: {
       notary: b58, seq: u64, size: { type: "integer" }, root: hex32, first_after_slot: u64, last_after_slot: u64,
-      head_sig: { type: "string", description: "ed25519 over APOSTILLE-HEAD-1 ‖ program_id ‖ notary ‖ u64 seq ‖ u32 size ‖ root (hex; CONTRACT §3)" },
+      head_sig: { type: "string", description: "ed25519 over APOSTILLE-HEAD-2 ‖ program_id ‖ domain ‖ notary ‖ u64 seq ‖ u32 size ‖ root ‖ u64 first_after_slot ‖ u64 last_after_slot (hex; CONTRACT §3)" },
       slot: { type: ["integer", "null"], description: "slot of the post_batch transaction; null until it lands" }, tx: { type: ["string", "null"] },
       cosigns: { type: "array", items: ref("Cosign") }, quorum: { type: "integer" },
     },
@@ -47,11 +47,12 @@ const schemas = {
     required: ["format", "id", "grade", "status", "receipt", "leaf", "promise_sig", "issue_slot"],
     properties: {
       format: { type: "string", const: "apostille-bundle-1" }, id: { type: "string" }, program_id: { type: ["string", "null"] },
+      domain: { type: ["string", "null"], description: "the cluster genesis hash (base58) every promise and head signs (A2-09)" },
       grade: { type: "string", enum: ["A", "B", "A+", "unknown"] },
       status: { type: "string", enum: ["promised", "batched", "witnessed", "faulted"] },
       provider: { type: "string" }, endpoint: { type: "string" }, receipt: ref("Receipt"),
       receipt_bytes: { type: "string", contentEncoding: "base64" }, leaf: hex32,
-      promise_sig: { type: "string", description: "ed25519 over APOSTILLE-PROMISE-1 ‖ program_id ‖ notary ‖ u64 seq ‖ u32 index ‖ leaf ‖ u64 issue_slot (hex)" },
+      promise_sig: { type: "string", description: "ed25519 over APOSTILLE-PROMISE-2 ‖ program_id ‖ domain ‖ notary ‖ u64 seq ‖ u32 index ‖ leaf ‖ u64 issue_slot (hex)" },
       issue_slot: { ...u64, description: "the notary's slot when the leaf became final (signed in the promise)" },
       batch: ref("BatchRef"), proof: ref("Proof"),
       epoch: { type: ["object", "null"], properties: { n: u64, root: hex32, index: { type: "integer" }, size: { type: "integer" }, path: { type: "array", items: hex32 } } },

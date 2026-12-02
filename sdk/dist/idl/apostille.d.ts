@@ -538,8 +538,50 @@ export declare const APOSTILLE_IDL: {
             readonly type: "u64";
         }];
     }, {
+        readonly name: "free_meter";
+        readonly docs: readonly ["Permissionless (A2-05): frees a tab's meter slot held by a faulted notary, or by a retired one after `retire_settle_slots`."];
+        readonly discriminator: readonly [68, 201, 176, 201, 142, 139, 173, 109];
+        readonly accounts: readonly [{
+            readonly name: "config";
+            readonly pda: {
+                readonly seeds: readonly [{
+                    readonly kind: "const";
+                    readonly value: readonly [99, 111, 110, 102, 105, 103];
+                }];
+            };
+        }, {
+            readonly name: "notary";
+            readonly pda: {
+                readonly seeds: readonly [{
+                    readonly kind: "const";
+                    readonly value: readonly [110, 111, 116, 97, 114, 121];
+                }, {
+                    readonly kind: "account";
+                    readonly path: "notary";
+                }];
+            };
+        }, {
+            readonly name: "tab";
+            readonly writable: true;
+            readonly pda: {
+                readonly seeds: readonly [{
+                    readonly kind: "const";
+                    readonly value: readonly [116, 97, 98];
+                }, {
+                    readonly kind: "account";
+                    readonly path: "tab.owner";
+                    readonly account: "Tab";
+                }, {
+                    readonly kind: "account";
+                    readonly path: "tab.id";
+                    readonly account: "Tab";
+                }];
+            };
+        }];
+        readonly args: readonly [];
+    }, {
         readonly name: "init_config";
-        readonly docs: readonly ["The program's upgrade authority makes the config (launch parameters, CONTRACT §2) and the four pools; it becomes admin and dev."];
+        readonly docs: readonly ["The program's upgrade authority makes the config (launch parameters, CONTRACT §2) and the four pools; it becomes admin and dev.", "`domain`: the cluster's genesis hash (A2-09: every signed message carries it, so none counts on another cluster)."];
         readonly discriminator: readonly [23, 235, 115, 232, 168, 96, 1, 231];
         readonly accounts: readonly [{
             readonly name: "admin";
@@ -569,7 +611,12 @@ export declare const APOSTILLE_IDL: {
             readonly name: "system_program";
             readonly address: "11111111111111111111111111111111";
         }];
-        readonly args: readonly [];
+        readonly args: readonly [{
+            readonly name: "domain";
+            readonly type: {
+                readonly array: readonly ["u8", 32];
+            };
+        }];
     }, {
         readonly name: "open_tab";
         readonly docs: readonly ["A prepaid SOL tab. The fee per call is snapshotted; `session_key_hash` = sha256(session public key) for tab tokens;", "`min_grade`: only notaries of this grade or above settle it (AP-11)."];
@@ -1009,7 +1056,7 @@ export declare const APOSTILLE_IDL: {
         }];
     }, {
         readonly name: "refresh_exempt";
-        readonly docs: readonly ["Permissionless: the tab owner's token account of the root mint holding at least `holder_min` whole tokens points the owner's", "one exemption (`[\"holder\", owner]`, AP-13: one bag, one quota) at this tab until now + `exempt_slots`. The token account is", "passed explicitly (no account scans). The caller pays the holder account's rent the first time (back at close)."];
+        readonly docs: readonly ["The tab owner (signer, A2-02: nobody else re-points it) shows its token account of the root mint holding at least", "`holder_min` whole tokens: the owner's one exemption (`[\"holder\", owner]`, AP-13: one bag, one quota) points at this tab until", "now + `exempt_slots`. The token account is passed explicitly (no account scans). The owner pays the record's rent the first time."];
         readonly discriminator: readonly [0, 42, 73, 178, 209, 139, 172, 219];
         readonly accounts: readonly [{
             readonly name: "payer";
@@ -1195,7 +1242,7 @@ export declare const APOSTILLE_IDL: {
         readonly args: readonly [];
     }, {
         readonly name: "retire_notary";
-        readonly docs: readonly ["No more batches or settles from this notary; its posted batches keep verifying, its promises stay provable."];
+        readonly docs: readonly ["No more batches from this notary; its final settles only within `retire_settle_slots` (A2-07); its unassigned witness accrual", "goes to the treasury (no batch of it will ever carry a budget). Its posted batches keep verifying, its promises stay provable."];
         readonly discriminator: readonly [108, 186, 233, 216, 137, 7, 67, 153];
         readonly accounts: readonly [{
             readonly name: "admin";
@@ -1221,6 +1268,12 @@ export declare const APOSTILLE_IDL: {
                     readonly path: "notary";
                 }];
             };
+        }, {
+            readonly name: "witness_pool";
+            readonly writable: true;
+        }, {
+            readonly name: "treasury";
+            readonly writable: true;
         }];
         readonly args: readonly [];
     }, {
@@ -1785,178 +1838,174 @@ export declare const APOSTILLE_IDL: {
         readonly msg: "batch size outside 1..=max_leaves";
     }, {
         readonly code: 6018;
-        readonly name: "TooSoon";
-        readonly msg: "too soon after the previous batch (batch_slots) for a batch that is not full";
-    }, {
-        readonly code: 6019;
         readonly name: "BadAfterRange";
         readonly msg: "after slots must satisfy first <= last <= now";
     }, {
-        readonly code: 6020;
+        readonly code: 6019;
         readonly name: "FoldFirst";
         readonly msg: "the ring slot still holds a batch of an epoch not folded yet: fold it first";
     }, {
-        readonly code: 6021;
+        readonly code: 6020;
         readonly name: "NotInRing";
         readonly msg: "this batch is not in the notary's ring";
     }, {
-        readonly code: 6022;
+        readonly code: 6021;
         readonly name: "CosignClosed";
         readonly msg: "the cosign window of this batch is over";
     }, {
-        readonly code: 6023;
+        readonly code: 6022;
         readonly name: "AlreadyCosigned";
         readonly msg: "this witness already cosigned this batch";
     }, {
-        readonly code: 6024;
+        readonly code: 6023;
         readonly name: "CosignsFull";
         readonly msg: "this batch has its maximum number of cosigns";
     }, {
-        readonly code: 6025;
+        readonly code: 6024;
         readonly name: "WrongSample";
         readonly msg: "the receipt is not the derived sample leaf of this batch";
     }, {
-        readonly code: 6026;
+        readonly code: 6025;
         readonly name: "BadProof";
         readonly msg: "the Merkle proof does not lead to the root";
     }, {
-        readonly code: 6027;
+        readonly code: 6026;
         readonly name: "BadReceipt";
         readonly msg: "malformed APOSTILLE-1 receipt";
     }, {
-        readonly code: 6028;
+        readonly code: 6027;
         readonly name: "ReceiptMismatch";
         readonly msg: "the receipt names another notary or batch";
     }, {
-        readonly code: 6029;
+        readonly code: 6028;
         readonly name: "GradeAboveNotary";
         readonly msg: "the receipt claims a grade above the notary's";
     }, {
-        readonly code: 6030;
+        readonly code: 6029;
         readonly name: "AfterBeyondBatch";
         readonly msg: "the receipt's after slot is later than its batch";
     }, {
-        readonly code: 6031;
+        readonly code: 6030;
         readonly name: "FaultedBatch";
         readonly msg: "the notary is faulted: batches from its fault seq on do not verify";
     }, {
-        readonly code: 6032;
+        readonly code: 6031;
         readonly name: "NeedEpoch";
         readonly msg: "the batch left the ring: pass its epoch and an epoch proof";
     }, {
-        readonly code: 6033;
+        readonly code: 6032;
         readonly name: "WrongEpoch";
         readonly msg: "wrong epoch account for this batch";
     }, {
-        readonly code: 6034;
+        readonly code: 6033;
         readonly name: "EpochNotReady";
         readonly msg: "this epoch is not ready to fold (batches missing or cosign window open)";
     }, {
-        readonly code: 6035;
+        readonly code: 6034;
         readonly name: "EpochOrder";
         readonly msg: "epochs fold in order";
     }, {
-        readonly code: 6036;
+        readonly code: 6035;
         readonly name: "NoSignature";
         readonly msg: "no Ed25519 instruction where expected";
     }, {
-        readonly code: 6037;
+        readonly code: 6036;
         readonly name: "BadSignatureLayout";
         readonly msg: "the Ed25519 instruction is not in the one accepted layout";
     }, {
-        readonly code: 6038;
+        readonly code: 6037;
         readonly name: "WrongSigner";
         readonly msg: "signed by another key";
     }, {
-        readonly code: 6039;
+        readonly code: 6038;
         readonly name: "WrongMessage";
         readonly msg: "the signed message is not the expected one";
     }, {
-        readonly code: 6040;
+        readonly code: 6039;
         readonly name: "NoFault";
         readonly msg: "no fault: the evidence is consistent";
     }, {
-        readonly code: 6041;
+        readonly code: 6040;
         readonly name: "AlreadyFaulted";
         readonly msg: "the notary is already faulted";
     }, {
-        readonly code: 6042;
+        readonly code: 6041;
         readonly name: "BadDeposit";
         readonly msg: "deposit outside the tab limits";
     }, {
-        readonly code: 6043;
+        readonly code: 6042;
         readonly name: "BadCap";
         readonly msg: "daily cap below one call's fee";
     }, {
-        readonly code: 6044;
+        readonly code: 6043;
         readonly name: "TabClosing";
         readonly msg: "the tab is closing";
     }, {
-        readonly code: 6045;
+        readonly code: 6044;
         readonly name: "TabNotClosable";
         readonly msg: "the tab is not closing or its close delay has not passed";
     }, {
-        readonly code: 6046;
+        readonly code: 6045;
         readonly name: "NotTabOwner";
         readonly msg: "not the tab's owner";
     }, {
-        readonly code: 6047;
+        readonly code: 6046;
         readonly name: "MeterBackwards";
         readonly msg: "a meter count went backwards";
     }, {
-        readonly code: 6048;
+        readonly code: 6047;
         readonly name: "MeterFull";
         readonly msg: "the tab's meter slots are full";
     }, {
-        readonly code: 6049;
+        readonly code: 6048;
         readonly name: "ExemptQuota";
         readonly msg: "over the holder-exempt quota for today";
     }, {
-        readonly code: 6050;
+        readonly code: 6049;
         readonly name: "NotExempt";
         readonly msg: "exempt calls on a tab that is not exempt";
     }, {
-        readonly code: 6051;
+        readonly code: 6050;
         readonly name: "NothingToSettle";
         readonly msg: "nothing to settle";
     }, {
-        readonly code: 6052;
+        readonly code: 6051;
         readonly name: "NotHolder";
         readonly msg: "not a holder account of the root mint owned by the tab owner with enough tokens";
     }, {
-        readonly code: 6053;
+        readonly code: 6052;
         readonly name: "NoRootMint";
         readonly msg: "the root mint is not set";
     }, {
-        readonly code: 6054;
+        readonly code: 6053;
         readonly name: "NotOpsPayer";
         readonly msg: "only the notary's ops payer may draw";
     }, {
-        readonly code: 6055;
+        readonly code: 6054;
         readonly name: "NothingToMove";
         readonly msg: "nothing to draw or withdraw";
     }, {
-        readonly code: 6056;
+        readonly code: 6055;
         readonly name: "NotWitness";
         readonly msg: "not this witness";
     }, {
-        readonly code: 6057;
+        readonly code: 6056;
         readonly name: "StillLive";
         readonly msg: "live accounts remain: close them first";
     }, {
-        readonly code: 6058;
+        readonly code: 6057;
         readonly name: "Overflow";
         readonly msg: "arithmetic overflow";
     }, {
-        readonly code: 6059;
+        readonly code: 6058;
         readonly name: "NotEligible";
         readonly msg: "this witness may not vouch or cosign (bond, age or leaving)";
     }, {
-        readonly code: 6060;
+        readonly code: 6059;
         readonly name: "BadSlotHashes";
         readonly msg: "not the SlotHashes sysvar, or the seed slot is not in it";
     }, {
-        readonly code: 6061;
+        readonly code: 6060;
         readonly name: "WrongRecipient";
         readonly msg: "wrong recipient";
     }];
@@ -2032,6 +2081,12 @@ export declare const APOSTILLE_IDL: {
             }, {
                 readonly name: "root_decimals";
                 readonly type: "u8";
+            }, {
+                readonly name: "domain";
+                readonly docs: readonly ["A2-09: the cluster's genesis hash, inside every signed promise, head and settle message."];
+                readonly type: {
+                    readonly array: readonly ["u8", 32];
+                };
             }, {
                 readonly name: "params";
                 readonly type: {
@@ -2673,7 +2728,7 @@ export declare const APOSTILLE_IDL: {
                 readonly type: "u64";
             }, {
                 readonly name: "batch_slots";
-                readonly docs: readonly ["A batch every `batch_slots` or at `max_leaves`: post_batch refuses a batch sooner than `batch_slots` after the notary's previous", "one unless it is full (AP-26: no stream of tiny batches)."];
+                readonly docs: readonly ["Informational for the gateway: a batch every `batch_slots` or at `max_leaves` (A2-01: not enforced on chain; tiny batches earn", "witnesses nothing extra since the AP-26 budget comes from settled fees)."];
                 readonly type: "u64";
             }, {
                 readonly name: "max_leaves";
@@ -2722,6 +2777,10 @@ export declare const APOSTILLE_IDL: {
             }, {
                 readonly name: "unbond_slots";
                 readonly docs: readonly ["Slots after `retire_notary` before its bond can be withdrawn."];
+                readonly type: "u64";
+            }, {
+                readonly name: "retire_settle_slots";
+                readonly docs: readonly ["A2-07: a retired notary settles only this many slots after retiring; then its meter slots can be freed (`free_meter`)."];
                 readonly type: "u64";
             }, {
                 readonly name: "witness_bond";
@@ -2820,6 +2879,10 @@ export declare const APOSTILLE_IDL: {
                 readonly type: "u64";
             }, {
                 readonly name: "exempt";
+                readonly type: "u64";
+            }, {
+                readonly name: "exempt_dropped";
+                readonly docs: readonly ["A2-02/03: exempt calls not admitted (no fresh holder record on this tab, or over today's quota): dropped, never blocking."];
                 readonly type: "u64";
             }, {
                 readonly name: "tokens_in";

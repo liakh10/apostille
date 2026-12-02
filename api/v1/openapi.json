@@ -879,7 +879,7 @@
      },
      "head_sig": {
       "type": "string",
-      "description": "ed25519 over APOSTILLE-HEAD-1 ‖ program_id ‖ notary ‖ u64 seq ‖ u32 size ‖ root (hex; CONTRACT §3)"
+      "description": "ed25519 over APOSTILLE-HEAD-2 ‖ program_id ‖ domain ‖ notary ‖ u64 seq ‖ u32 size ‖ root ‖ u64 first_after_slot ‖ u64 last_after_slot (hex; CONTRACT §3)"
      },
      "slot": {
       "type": [
@@ -968,6 +968,13 @@
        "null"
       ]
      },
+     "domain": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "the cluster genesis hash (base58) every promise and head signs (A2-09)"
+     },
      "grade": {
       "type": "string",
       "enum": [
@@ -1005,7 +1012,7 @@
      },
      "promise_sig": {
       "type": "string",
-      "description": "ed25519 over APOSTILLE-PROMISE-1 ‖ program_id ‖ notary ‖ u64 seq ‖ u32 index ‖ leaf ‖ u64 issue_slot (hex)"
+      "description": "ed25519 over APOSTILLE-PROMISE-2 ‖ program_id ‖ domain ‖ notary ‖ u64 seq ‖ u32 index ‖ leaf ‖ u64 issue_slot (hex)"
      },
      "issue_slot": {
       "type": "string",

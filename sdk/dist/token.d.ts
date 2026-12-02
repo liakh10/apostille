@@ -1,8 +1,10 @@
 import { type AddressLike } from "./base58.js";
+import { type DomainLike } from "./receipt.js";
 export declare const TOKEN_LEN: number;
-export declare function tabTokenMessage(programId: AddressLike, tab: AddressLike, sessionPublicKey: AddressLike, expiresSlot: bigint | number | string): Uint8Array;
+export declare function tabTokenMessage(programId: AddressLike, domain: DomainLike, tab: AddressLike, sessionPublicKey: AddressLike, expiresSlot: bigint | number | string): Uint8Array;
 export declare function makeTabToken(args: {
     programId: AddressLike;
+    domain: DomainLike;
     tab: AddressLike;
     expiresSlot: bigint | number | string;
     sessionSecretKey: Uint8Array;
@@ -20,6 +22,7 @@ export declare function parseTabToken(token: string): ParsedTabToken;
  */
 export declare function verifyTabToken(token: string, opts: {
     programId: AddressLike;
+    domain: DomainLike;
     currentSlot?: bigint | number;
     sessionKeyHash?: string;
 }): Promise<{

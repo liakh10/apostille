@@ -3,7 +3,7 @@
 //   APOSTILLE_SEAL_CALL       run one model call through the Apostille gateway; returns the answer, the receipt id and the link
 //   APOSTILLE_VERIFY_RECEIPT  verify a receipt offline (leaf, promise, batch proof, signed head)
 // Config on the agent: ANTHROPIC_API_KEY or OPENAI_API_KEY (your own), APOSTILLE_GATEWAY, APOSTILLE_TAB (a tab token),
-// APOSTILLE_API (public /v1, optional), APOSTILLE_SITE (for receipt links), APOSTILLE_PROGRAM_ID.
+// APOSTILLE_API (public /v1, optional), APOSTILLE_SITE (for receipt links), APOSTILLE_PROGRAM_ID, APOSTILLE_DOMAIN (cluster genesis hash).
 import { z } from "zod";
 import * as sdk from "../../sdk/dist/index.js"; // in your project: import * as sdk from "@apostille/sdk"
 
@@ -38,7 +38,7 @@ async function sealCall(agent, { prompt, model = "claude-haiku-5-5", provider = 
 }
 
 async function verifyReceipt(agent, { id }) {
-  const client = new sdk.ApostilleClient({ api: cfg(agent, "APOSTILLE_API") ?? "http://127.0.0.1:5892/v1", gateway: cfg(agent, "APOSTILLE_GATEWAY"), programId: cfg(agent, "APOSTILLE_PROGRAM_ID") });
+  const client = new sdk.ApostilleClient({ api: cfg(agent, "APOSTILLE_API") ?? "http://127.0.0.1:5892/v1", gateway: cfg(agent, "APOSTILLE_GATEWAY"), programId: cfg(agent, "APOSTILLE_PROGRAM_ID"), domain: cfg(agent, "APOSTILLE_DOMAIN") });
   const r = await client.verify(id);
   return { valid: r.ok, level: r.level, chain_status: r.bundle.status ?? null, claimed_grade: r.claimed_grade, failed: r.checks.filter((c) => !c.ok).map((c) => c.name) };
 }

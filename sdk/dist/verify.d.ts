@@ -8,6 +8,8 @@ export interface Bundle {
     format?: string;
     id?: string;
     program_id?: string;
+    /** the cluster domain (genesis hash, base58 or hex) the promise and head sign (A2-09) */
+    domain?: string;
     grade?: string;
     status?: "promised" | "batched" | "witnessed" | "faulted";
     provider?: string;
@@ -91,9 +93,10 @@ export interface VerifyResult {
  * receipt_hex, receipt, status, head{seq,size,root,first_after_slot,last_after_slot,head_sig}|null, proof}`. The receipt fields are
  * re-decoded from `receipt_hex`, so nothing in the view's JSON is trusted.
  */
-export declare function toBundle(view: any, programId?: string): Bundle;
+export declare function toBundle(view: any, programId?: string, domain?: string): Bundle;
 export declare function verifyBundle(bundle: Bundle, opts?: {
     programId?: string;
+    domain?: string;
     reveal?: Reveal;
     expectRoot?: string;
     registeredGrade?: Grade;

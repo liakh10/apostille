@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as sdk from "../dist/index.js";
-import { keypair, makeBatch, sampleReceipt, PROGRAM_ID } from "./helpers.mjs";
+import { keypair, makeBatch, sampleReceipt, PROGRAM_ID, DOMAIN } from "./helpers.mjs";
 
 test("receipt round-trips through borsh and rejects bad input", async () => {
   const kp = await keypair(7);
@@ -64,6 +64,8 @@ test("a whole batch verifies offline; every tamper is caught", async () => {
   assert.equal((await bad((c) => (c.issue_slot = "1006"))).ok, false, "issue slot is signed");
   assert.equal((await bad((c) => (c.receipt.after_slot = "2000"))).ok, false, "issued before the call started");
   assert.equal((await bad((c) => delete c.program_id)).ok, false, "a program id is required");
+  assert.equal((await bad((c) => delete c.domain)).ok, false, "a cluster domain is required");
+  assert.equal((await sdk.verifyBundle(b, { domain: sdk.MAINNET_DOMAIN })).ok, false, "A2-09: a test-cluster receipt never counts on mainnet");
   assert.equal((await sdk.verifyBundle(b, { programId: sdk.encodeBase58(new Uint8Array(32).fill(1)) })).ok, false, "another deployment");
   assert.equal((await bad((c) => (c.leaf = "00".repeat(32)))).ok, false, "bad leaf claim");
   assert.equal((await bad((c) => (c.format = "other"))).ok, false, "format");
@@ -73,7 +75,7 @@ test("a whole batch verifies offline; every tamper is caught", async () => {
   const forged = await bad(async () => {});
   assert.equal(forged.ok, true);
   const leaf = sdk.fromHex(b.leaf);
-  const sig = await sdk.ed25519Sign(other.seed, sdk.promiseMessage(PROGRAM_ID, kp.address, 42, 2, leaf, 1005));
+  const sig = await sdk.ed25519Sign(other.seed, sdk.promiseMessage(PROGRAM_ID, DOMAIN, kp.address, 42, 2, leaf, 1005));
   assert.equal((await bad((c) => (c.promise_sig = sdk.toHex(sig)))).ok, false, "foreign promise");
   // a promise alone (no batch yet) is level "promised"
   const p = structuredClone(b);
@@ -195,6 +197,7 @@ test("the gateway's /r/:id view verifies as it is", async () => {
     proof: b.proof,
     issue_slot: "1005",
     program_id: PROGRAM_ID,
+    domain: DOMAIN,
   };
   const v = await sdk.verifyBundle(view, { programId: PROGRAM_ID });
   assert.equal(v.ok, true, JSON.stringify(v.checks));

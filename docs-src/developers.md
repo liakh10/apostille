@@ -146,24 +146,25 @@ The gateway never sees your wallet: you open the tab once, then a throwaway sess
 
 ```sh
 npx apostille tab session                                  # ~/.config/apostille/session.json (chmod 600); prints the pubkey and its hash
-npx apostille tab token --tab <tab address> --expires <slot> --program-id <program id>
+npx apostille tab token --tab <tab address> --expires <slot> --program-id <program id> --domain <cluster genesis hash>
 npx apostille tab show <tab address>                      # deposit, settled, remaining, calls
 ```
 
 Token bytes: `base64url(tab ‖ session_pubkey ‖ u64 expires_slot ‖ signature)`, the signature over
-`"APOSTILLE-TAB-1" ‖ program_id ‖ tab ‖ session_pubkey ‖ expires_slot`, so a token works on one deployment only.
+`"APOSTILLE-TAB-2" ‖ program_id ‖ domain ‖ tab ‖ session_pubkey ‖ expires_slot` (domain = the cluster's genesis hash), so a token
+works on one deployment and one cluster only. A tab is served by one notary.
 
 ## Verify with the SDK
 
 ```js
 import { ApostilleClient, verifyBundle } from "@apostille/sdk";
-const client = new ApostilleClient({ api: "https://apostille.ai/v1", programId: PROGRAM_ID });
+const client = new ApostilleClient({ api: "https://apostille.ai/v1", programId: PROGRAM_ID, domain: MAINNET_DOMAIN });
 const r = await client.verify(id, { salt, request, response });   // fetch, then check everything locally
 console.log(r.ok, r.level, r.checks);
 ```
 
-What `verifyBundle` checks, with no network: the receipt bytes, the leaf, the notary's promise (bound to the program id, the notary,
-the batch place and the issue slot), the RFC 9162 path into the batch root, the notary's signed head, an epoch proof when present, and,
+What `verifyBundle` checks, with no network: the receipt bytes, the leaf, the notary's promise (bound to the program id, the
+cluster, the notary, the batch place and the issue slot), the RFC 9162 path into the batch root, the notary's signed head, an epoch proof when present, and,
 with your salt, the request and response commits. Levels: `promised` → `included` (only for a root the notary signed or you pinned) →
 `epoch`. The grade is `unverified` offline: the registered grade comes from the Notary account (the receipt page and `verify` by CPI read
 it). A receipt proves what a provider's API endpoint returned for a request and a model string in a slot window. It does not prove

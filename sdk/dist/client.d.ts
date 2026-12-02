@@ -6,6 +6,8 @@ export interface ClientOptions {
     fetch?: typeof fetch;
     /** program id used to check signed heads when a bundle does not carry it */
     programId?: string;
+    /** cluster domain (genesis hash) the receipts must be bound to; MAINNET_DOMAIN on mainnet */
+    domain?: string;
     /** gateway origin: fresh receipts (not yet in the API's log copy) are read from its GET /r/:id */
     gateway?: string;
 }

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import * as sdk from "../../../sdk/dist/index.js";
 import { handleV1, ENDPOINTS } from "../_core.js";
 import { buildTree, treeRoot, treePath } from "../_source.js";
-import { makeWorld, startApi, PROGRAM_ID } from "./fixtures.mjs";
+import { makeWorld, startApi, PROGRAM_ID, DOMAIN } from "./fixtures.mjs";
 
 const openapi = JSON.parse(fs.readFileSync(new URL("../openapi.json", import.meta.url), "utf8"));
 let w, api;
@@ -127,13 +127,13 @@ test("a faulted notary's later batches read as faulted", async () => {
 });
 
 test("POST /v1/feeds: tab token required, checked against the tab's session key", async () => {
-  const token = await sdk.makeTabToken({ programId: PROGRAM_ID, tab: w.tab, expiresSlot: 9999, sessionSecretKey: w.session.seed });
+  const token = await sdk.makeTabToken({ programId: PROGRAM_ID, domain: DOMAIN, tab: w.tab, expiresSlot: 9999, sessionSecretKey: w.session.seed });
   const post = (headers, body) => handleV1({ method: "POST", path: "/v1/feeds", headers, body, source: w.source }).then((r) => ({ status: r.status, body: JSON.parse(r.body) }));
   assert.equal((await post({}, { name: "x" })).status, 401);
   assert.equal((await post({ "Apostille-Tab": "garbage" }, { name: "x" })).status, 401);
-  const stranger = await sdk.makeTabToken({ programId: PROGRAM_ID, tab: w.tab, expiresSlot: 9999, sessionSecretKey: new Uint8Array(32).fill(99) });
+  const stranger = await sdk.makeTabToken({ programId: PROGRAM_ID, domain: DOMAIN, tab: w.tab, expiresSlot: 9999, sessionSecretKey: new Uint8Array(32).fill(99) });
   assert.equal((await post({ "apostille-tab": stranger }, { name: "x" })).body.error.message, "session key is not this tab's");
-  const expired = await sdk.makeTabToken({ programId: PROGRAM_ID, tab: w.tab, expiresSlot: 10, sessionSecretKey: w.session.seed });
+  const expired = await sdk.makeTabToken({ programId: PROGRAM_ID, domain: DOMAIN, tab: w.tab, expiresSlot: 10, sessionSecretKey: w.session.seed });
   assert.equal((await post({ "apostille-tab": expired }, { name: "x" })).status, 401);
   assert.equal((await post({ "apostille-tab": token }, { name: "" })).status, 400);
   assert.equal((await post({ "apostille-tab": token }, { name: "a<b" })).status, 400);

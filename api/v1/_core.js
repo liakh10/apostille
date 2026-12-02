@@ -84,6 +84,7 @@ export function receiptView(src, batch, index, { withProof = true } = {}) {
     format: sdk.BUNDLE_FORMAT,
     id: batch.ids?.[index] ?? hex(batch.leaves[index]),
     program_id: ix.program_id ?? null,
+    domain: ix.domain ?? head.domain ?? null,
     grade: flags.grade,
     status: statusOf(ix, batch, onchain),
     provider: sdk.PROVIDERS[r.provider_id] ?? `provider#${r.provider_id}`,
@@ -236,8 +237,8 @@ async function registerFeed(src, body, headers) {
   const token = headers["apostille-tab"] ?? body?.tab_token;
   if (!token) throw new HttpError(401, "tab_token_required", "send your tab token in the Apostille-Tab header");
   const ix = src.indexer();
-  if (!ix.program_id) throw new HttpError(503, "no_program", "the indexer has not reported the program id yet");
-  const t = await sdk.verifyTabToken(String(token), { programId: ix.program_id, ...(ix.slot ? { currentSlot: ix.slot } : {}) });
+  if (!ix.program_id || !ix.domain) throw new HttpError(503, "no_program", "the indexer has not reported the program id and cluster domain yet");
+  const t = await sdk.verifyTabToken(String(token), { programId: ix.program_id, domain: ix.domain, ...(ix.slot ? { currentSlot: ix.slot } : {}) });
   if (!t.ok) throw new HttpError(401, "bad_tab_token", `tab token: ${t.reason}`);
   const tab = ix.tabs?.[t.tab];
   if (!tab || tab.closed) throw new HttpError(404, "unknown_tab", "no open tab with this address");
@@ -284,7 +285,7 @@ export async function handleV1(req) {
     }
     if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, "method_not_allowed", "GET or POST /v1/feeds");
     const [a, b, c] = parts;
-    if (!a) return json(200, { name: "Apostille API", version: API_VERSION, program_id: src.indexer().program_id ?? null, endpoints: ENDPOINTS }, cache(300));
+    if (!a) return json(200, { name: "Apostille API", version: API_VERSION, program_id: src.indexer().program_id ?? null, domain: src.indexer().domain ?? null, endpoints: ENDPOINTS }, cache(300));
     if (a === "openapi.json" && !b) return json(200, req.openapi ?? {}, cache(3600));
     if (a === "stats" && !b) return json(200, stats(src), cache(5));
     if (a === "census" && !b) return json(200, census(src, q), cache(60));

@@ -22,7 +22,10 @@ test("receipt layout, fixed length, flags and tags match the program", { skip },
   assert.equal(V.tags.leaf.ascii, sdk.TAG_LEAF);
   assert.equal(V.tags.promise.ascii, sdk.TAG_PROMISE);
   assert.equal(V.tags.head.ascii, sdk.TAG_HEAD);
-  assert.equal(V.tags.tab.ascii, sdk.TAG_TAB);
+  assert.equal(V.tags.settle.ascii, sdk.TAG_SETTLE);
+  assert.equal(V.domain.genesis_b58, sdk.MAINNET_DOMAIN);
+  // the program's vectors still name the on-chain tab tag; the gateway's token uses APOSTILLE-TAB-2 (A2-09)
+  assert.match(V.tags.tab.ascii, /^APOSTILLE-TAB-[12]$/);
   assert.equal(V.tags.batch.ascii, sdk.TAG_BATCH);
   assert.equal(V.tags.cosign.ascii, sdk.TAG_COSIGN);
 });
@@ -47,13 +50,13 @@ test("batch root, every proof, promises and the head", { skip }, async () => {
   const notary = V.keys.notary.public_b58;
   for (const p of V.batch.promises) {
     const r = V.batch.receipts[p.leaf_index];
-    const msg = sdk.promiseMessage(V.program_id, notary, V.batch.seq, p.leaf_index, r.leaf, p.issue_slot ?? r.fields.after_slot);
-    assert.equal(sdk.toHex(msg), p.msg, `promise ${p.leaf_index}: SDK FORMS.promise=${sdk.FORMS.promise} vs a ${p.msg.length / 2}-byte vector`);
+    const msg = sdk.promiseMessage(V.program_id, V.domain.genesis_b58, notary, V.batch.seq, p.leaf_index, r.leaf, p.issue_slot ?? r.fields.after_slot);
+    assert.equal(sdk.toHex(msg), p.msg, `promise ${p.leaf_index}`);
     assert.ok(await sdk.ed25519Verify(sdk.fromHex(V.keys.notary.public_hex), msg, sdk.fromHex(p.sig)));
   }
   const h = V.batch.head;
-  const hm = sdk.headMessage(V.program_id, notary, V.batch.seq, h.size, h.root, h.first_after_slot, h.last_after_slot);
-  assert.equal(sdk.toHex(hm), h.msg, `head: SDK headWithAfter=${sdk.FORMS.headWithAfter} vs a ${h.msg.length / 2}-byte vector`);
+  const hm = sdk.headMessage(V.program_id, V.domain.hex, notary, V.batch.seq, h.size, h.root, h.first_after_slot, h.last_after_slot);
+  assert.equal(sdk.toHex(hm), h.msg, "head");
   assert.ok(await sdk.ed25519Verify(sdk.fromHex(V.keys.notary.public_hex), hm, sdk.fromHex(h.sig)));
 });
 
@@ -76,7 +79,7 @@ test("trees of every size, epoch batch leaves and paths, cosign samples, report_
   for (const [i, b] of e.batches.entries()) if (b.path) assert.ok(await sdk.verifyInclusion({ leafHash: bl[i], index: i, treeSize: bl.length, path: b.path, rootHash: eroot }), `epoch path ${b.seq}`);
   if (V.settle) {
     const st = V.settle;
-    const m = sdk.settleMessage(V.program_id, st.tab_b58 ?? sdk.encodeBase58(sdk.fromHex(st.tab)), st.generation, st.paid_calls, st.exempt_calls, st.tokens_in, st.tokens_out, st.meter_root);
+    const m = sdk.settleMessage(V.program_id, V.domain.genesis_b58, st.tab_b58 ?? sdk.encodeBase58(sdk.fromHex(st.tab)), st.generation, st.paid_calls, st.exempt_calls, st.tokens_in, st.tokens_out, st.meter_root);
     assert.equal(sdk.toHex(m), st.msg, "settle message");
   }
   for (const c of V.cosign_samples) assert.equal(await sdk.sampleIndex(c.seed, c.root, sdk.fromHex(c.witness), c.size), c.index);

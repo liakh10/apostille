@@ -5,14 +5,14 @@
 import { equalBytes } from "./bytes.js";
 import { type AddressLike } from "./base58.js";
 export declare const TAG_LEAF = "APOSTILLE-1";
-export declare const TAG_PROMISE = "APOSTILLE-PROMISE-1";
-export declare const TAG_HEAD = "APOSTILLE-HEAD-1";
-export declare const TAG_TAB = "APOSTILLE-TAB-1";
+export declare const TAG_PROMISE = "APOSTILLE-PROMISE-2";
+export declare const TAG_HEAD = "APOSTILLE-HEAD-2";
+export declare const TAG_TAB = "APOSTILLE-TAB-2";
 export declare const TAG_EPOCH = "APOSTILLE-EPOCH-1";
 export declare const TAG_COSIGN = "APOSTILLE-COSIGN-2";
 export declare const TAG_NOTARY = "APOSTILLE-NOTARY-1";
 export declare const TAG_BATCH = "APOSTILLE-BATCH-2";
-export declare const TAG_SETTLE = "APOSTILLE-SETTLE-1";
+export declare const TAG_SETTLE = "APOSTILLE-SETTLE-2";
 export declare const EPOCH_BATCHES = 576;
 export declare const MAX_MODEL_BYTES = 64;
 /** The decoded receipt. Bytes are lowercase hex, pubkeys base58, u64 as decimal strings (JSON-safe). */
@@ -64,19 +64,17 @@ export declare function decodeReceipt(b: Uint8Array): Receipt;
 export declare function leafOf(receipt: Receipt | Uint8Array): Promise<Uint8Array>;
 type U64 = string | number | bigint;
 /**
- * Byte forms still being settled between program and gateway (BOARD 12-02). One switch each, flipped to whatever
- * program/test/vectors.json holds; sdk/test/vectors.test.mjs fails the moment the SDK and the vectors disagree.
- *   promise "short" (63 B):  "APOSTILLE-PROMISE-1" ‖ u64 seq ‖ u32 index ‖ leaf
- *   promise "bound" (135 B): "APOSTILLE-PROMISE-1" ‖ program_id ‖ notary ‖ u64 seq ‖ u32 index ‖ leaf ‖ u64 issue_slot (audit AP-01/AP-02)
+ * The cluster domain (audit2 A2-09, program e50e888): Config.domain = the cluster's genesis hash. Promise, head, settle and tab token
+ * all sign it after the program id, so a devnet or localnet signature never counts on mainnet. Base58 (as the RPC gives it) or hex.
  */
-export declare const FORMS: {
-    promise: "short" | "bound";
-    headWithAfter: boolean;
-};
-/** The promise message a notary signs when it issues a receipt (the index is fixed at issuance). */
-export declare function promiseMessage(programId: AddressLike, notary: AddressLike, batchSeq: U64, leafIndex: number, leaf: Uint8Array | string, issueSlot: U64): Uint8Array;
+export declare const MAINNET_DOMAIN = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+export type DomainLike = AddressLike;
+export declare function domainBytes(d: DomainLike): Uint8Array;
+/** promise (167 B) = "APOSTILLE-PROMISE-2" ‖ program_id ‖ domain ‖ notary ‖ u64 seq ‖ u32 index ‖ leaf ‖ u64 issue_slot */
+export declare function promiseMessage(programId: AddressLike, domain: DomainLike, notary: AddressLike, batchSeq: U64, leafIndex: number, leaf: Uint8Array | string, issueSlot: U64): Uint8Array;
 export declare function verifyPromise(args: {
     programId: AddressLike;
+    domain: DomainLike;
     notary: AddressLike;
     batchSeq: U64;
     leafIndex: number;
@@ -84,20 +82,17 @@ export declare function verifyPromise(args: {
     issueSlot: U64;
     signature: Uint8Array | string;
 }): Promise<boolean>;
-/**
- * The signed head. FORMS.headWithAfter selects the form while program and gateway settle it (BOARD 12-02):
- *   plain (124 B): "APOSTILLE-HEAD-1" ‖ program_id ‖ notary ‖ u64 seq ‖ u32 size ‖ root
- *   with after slots (140 B): … ‖ u64 first_after_slot ‖ u64 last_after_slot
- */
-export declare function headMessage(programId: AddressLike, notary: AddressLike, batchSeq: U64, size: number, root: Uint8Array | string, firstAfterSlot?: U64, lastAfterSlot?: U64): Uint8Array;
+/** head (172 B) = "APOSTILLE-HEAD-2" ‖ program_id ‖ domain ‖ notary ‖ u64 seq ‖ u32 size ‖ root ‖ u64 first_after_slot ‖ u64 last_after_slot */
+export declare function headMessage(programId: AddressLike, domain: DomainLike, notary: AddressLike, batchSeq: U64, size: number, root: Uint8Array | string, firstAfterSlot: U64, lastAfterSlot: U64): Uint8Array;
 export declare function verifyHead(args: {
     programId: AddressLike;
+    domain: DomainLike;
     notary: AddressLike;
     batchSeq: U64;
     size: number;
     root: Uint8Array | string;
-    firstAfterSlot?: U64;
-    lastAfterSlot?: U64;
+    firstAfterSlot: U64;
+    lastAfterSlot: U64;
     signature: Uint8Array | string;
 }): Promise<boolean>;
 /**
@@ -118,8 +113,8 @@ export declare function epochLeaf(batchSeq: U64, size: number, root: Uint8Array 
 export declare function batchLeaf(batchSeq: U64, size: number, root: Uint8Array | string, postedSlot: U64, cosigns: number, signersHash: Uint8Array | string): Promise<Uint8Array>;
 /** The cosigner chain: signers_hash starts at 32 zero bytes, then h = sha256(h ‖ witness) per cosign in order. */
 export declare function signersHash(witnesses: AddressLike[]): Promise<Uint8Array>;
-/** The 154-byte settle message a notary signs: "APOSTILLE-SETTLE-1" ‖ program_id ‖ tab ‖ u64 generation, paid, exempt, tokens_in, tokens_out ‖ meter_root. */
-export declare function settleMessage(programId: AddressLike, tab: AddressLike, generation: U64, paid: U64, exempt: U64, tokensIn: U64, tokensOut: U64, meterRoot: Uint8Array | string): Uint8Array;
+/** The 186-byte settle message a notary signs: "APOSTILLE-SETTLE-2" ‖ program_id ‖ domain ‖ tab ‖ u64 generation, paid, exempt, tokens_in, tokens_out ‖ meter_root. */
+export declare function settleMessage(programId: AddressLike, domain: DomainLike, tab: AddressLike, generation: U64, paid: U64, exempt: U64, tokensIn: U64, tokensOut: U64, meterRoot: Uint8Array | string): Uint8Array;
 /** Signatures travel as hex (128 chars) or base58 (Solana style). */
 export declare function decodeSig(s: string): Uint8Array;
 /** Human summary of a receipt's fixed facts (no network). */

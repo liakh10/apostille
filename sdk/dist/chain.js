@@ -174,9 +174,11 @@ export async function verifyOnChain(bundle, opts) {
             epochRoot = toHex(decodeAccount(IDL, "Epoch", e.data).root);
     }
     const config = await readConfig(opts.rpc, programId);
+    // the chain's own domain (Config.domain, A2-09) pins which cluster the promise and head must be bound to
+    const chainDomain = config?.domain ? toHex(config.domain) : undefined;
     const quorum = config?.params?.witness_quorum ?? null;
     const registered = notary ? (GRADES[notary.grade] ?? "unknown") : null;
-    const offline = await verifyBundle(bundle, { programId, reveal: opts.reveal, expectRoot: entry?.root, ...(registered && registered !== "unknown" ? { registeredGrade: registered } : {}) });
+    const offline = await verifyBundle(bundle, { programId, domain: chainDomain ?? opts.domain, reveal: opts.reveal, expectRoot: entry?.root, ...(registered && registered !== "unknown" ? { registeredGrade: registered } : {}) });
     const faulted = !!notary && notary.status === 3 && BigInt(r.batch_seq) >= BigInt(notary.fault_seq);
     const checks = [...offline.checks];
     checks.push({ name: "notary registered on chain", ok: !!notary && notary.status !== 0, detail: notary ? notary.status_name : "no Notary account" });

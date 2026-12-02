@@ -8,6 +8,8 @@ export interface ClientOptions {
   fetch?: typeof fetch;
   /** program id used to check signed heads when a bundle does not carry it */
   programId?: string;
+  /** cluster domain (genesis hash) the receipts must be bound to; MAINNET_DOMAIN on mainnet */
+  domain?: string;
   /** gateway origin: fresh receipts (not yet in the API's log copy) are read from its GET /r/:id */
   gateway?: string;
 }
@@ -63,7 +65,7 @@ export class ApostilleClient {
     const res = await this.f(`${this.opts.gateway.replace(/\/+$/, "")}/r/${encodeURIComponent(id)}`, { headers: { accept: "application/json" } });
     const body: any = await res.json().catch(() => null);
     if (!res.ok) throw new ApiError(res.status, body?.error?.message ?? body?.error ?? `HTTP ${res.status}`, body);
-    return toBundle(body, this.opts.programId);
+    return toBundle(body, this.opts.programId, this.opts.domain);
   }
   receipts(query: { limit?: number; before?: string; provider?: string; model?: string; tab?: string } = {}) {
     return this.get(`/receipts`, query);
@@ -99,7 +101,7 @@ export class ApostilleClient {
   /** Fetch a bundle and verify it offline. Network is used only to fetch; every check runs locally. */
   async verify(id: string, reveal?: Reveal): Promise<VerifyResult & { bundle: Bundle }> {
     const bundle = await this.receipt(id);
-    const r = await verifyBundle(bundle, { programId: this.opts.programId, reveal });
+    const r = await verifyBundle(bundle, { programId: this.opts.programId, domain: this.opts.domain, reveal });
     return { ...r, bundle };
   }
 }

@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as sdk from "../../sdk/dist/index.js";
 import { mockUpstream, mockRpc } from "../../gateway/test/lib/mocks.mjs";
-import { startGateway, PROGRAM_ID, waitFor } from "../../gateway/test/lib/harness.mjs";
+import { startGateway, PROGRAM_ID, DOMAIN, waitFor } from "../../gateway/test/lib/harness.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "..");
@@ -22,12 +22,12 @@ before(async () => {
   up = await mockUpstream();
   rpc = await mockRpc({ startSlot: 5000 });
   g = await startGateway({ upstreamUrl: up.url, rpcUrls: [rpc.url] });
-  client = new sdk.ApostilleClient({ api: "http://127.0.0.1:9/v1", gateway: g.url, programId: PROGRAM_ID });
+  client = new sdk.ApostilleClient({ api: "http://127.0.0.1:9/v1", gateway: g.url, programId: PROGRAM_ID, domain: DOMAIN });
   // a funded tab in the gateway's tab file and a session-key token for it, exactly what a user gets from `apostille tab token`
   const session = await sdk.newSessionKey();
   const tab = sdk.encodeBase58(new Uint8Array(32).fill(0x5a));
   fs.writeFileSync(g.tabsFile, JSON.stringify({ [tab]: { session_key_hash: await sdk.sessionKeyHash(session.publicKey), deposit: "1000000000", settled: "0", daily_cap: "500000000", exempt_until_slot: "0" } }));
-  token = await sdk.makeTabToken({ programId: PROGRAM_ID, tab, expiresSlot: 10_000_000, sessionSecretKey: session.seed });
+  token = await sdk.makeTabToken({ programId: PROGRAM_ID, domain: DOMAIN, tab, expiresSlot: 10_000_000, sessionSecretKey: session.seed });
 });
 after(async () => {
   await g.stop();
@@ -44,7 +44,7 @@ const lastJson = (s) => JSON.parse(s.trim().split("\n").filter((l) => l.startsWi
 async function checkId(id, label) {
   assert.ok(id, `${label}: no Apostille-Id`);
   const b = await client.fromGateway(id);
-  const v = await sdk.verifyBundle(b, { programId: PROGRAM_ID });
+  const v = await sdk.verifyBundle(b, { programId: PROGRAM_ID, domain: DOMAIN });
   assert.equal(v.ok, true, `${label}: ${JSON.stringify(v.checks.filter((c) => !c.ok))}`);
   sealed.push({ id, label });
   return b;
@@ -129,7 +129,7 @@ test("recipe: Eliza (plugin-anthropic 2.x reads ANTHROPIC_BASE_URL with /v1, thr
 test("recipe: Solana Agent Kit plugin (seal + verify actions)", async () => {
   const { default: plugin } = await import("../solana-agent-kit/apostille-plugin.mjs");
   assert.equal(plugin.name, "apostille");
-  const agent = { config: { ANTHROPIC_API_KEY: DUMMY.ANTHROPIC_API_KEY, APOSTILLE_GATEWAY: g.url, APOSTILLE_TAB: token, APOSTILLE_PROGRAM_ID: PROGRAM_ID } };
+  const agent = { config: { ANTHROPIC_API_KEY: DUMMY.ANTHROPIC_API_KEY, APOSTILLE_GATEWAY: g.url, APOSTILLE_TAB: token, APOSTILLE_PROGRAM_ID: PROGRAM_ID, APOSTILLE_DOMAIN: DOMAIN } };
   plugin.initialize(agent);
   const seal = plugin.actions.find((a) => a.name === "APOSTILLE_SEAL_CALL");
   const verify = plugin.actions.find((a) => a.name === "APOSTILLE_VERIFY_RECEIPT");
@@ -146,7 +146,7 @@ test("recipe: Solana Agent Kit plugin (seal + verify actions)", async () => {
 test("MCP seal_call and verify_receipt against the real gateway", async () => {
   const { handleMessage, localBackend } = await import("../../mcp/core.js");
   const { memorySource } = await import("../../api/v1/_source.js");
-  const backend = await localBackend(memorySource({}), { gateway: g.url, tabToken: token, programId: PROGRAM_ID, site: "https://apostille.test", providerKeys: { anthropic: DUMMY.ANTHROPIC_API_KEY } });
+  const backend = await localBackend(memorySource({}), { gateway: g.url, tabToken: token, programId: PROGRAM_ID, domain: DOMAIN, site: "https://apostille.test", providerKeys: { anthropic: DUMMY.ANTHROPIC_API_KEY } });
   const call = async (name, args) => (await handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, backend)).result;
   const r = await call("seal_call", { model: "claude-haiku-5-5", prompt: "Is 7919 prime?", max_tokens: 16 });
   assert.equal(r.isError, false, r.content[0].text);
@@ -167,7 +167,7 @@ test("after the batch closes every recipe's receipt is inside the notary's signe
     return b.batch;
   }, 10_000);
   for (const { id, label } of sealed) {
-    const v = await sdk.verifyBundle(await client.fromGateway(id), { programId: PROGRAM_ID });
+    const v = await sdk.verifyBundle(await client.fromGateway(id), { programId: PROGRAM_ID, domain: DOMAIN });
     assert.equal(v.ok, true, label);
     assert.equal(v.level, "included", `${label}: ${v.level}`);
   }

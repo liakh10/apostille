@@ -122,8 +122,8 @@ export async function callTool(name, args = {}, backend) {
       // pin the batch root to the indexer's on-chain copy when the API reports the batch on chain
       // with an RPC configured, the chain pins the root and supplies the registered grade; otherwise offline checks only
       const v = cfg.rpc
-        ? await sdk.verifyOnChain(bundle, { rpc: sdk.httpRpc(cfg.rpc), programId: cfg.programId ?? bundle.program_id ?? undefined, reveal })
-        : await sdk.verifyBundle(bundle, { programId: cfg.programId ?? bundle.program_id ?? undefined, reveal });
+        ? await sdk.verifyOnChain(bundle, { rpc: sdk.httpRpc(cfg.rpc), programId: cfg.programId ?? bundle.program_id ?? undefined, domain: cfg.domain ?? undefined, reveal })
+        : await sdk.verifyBundle(bundle, { programId: cfg.programId ?? bundle.program_id ?? undefined, domain: cfg.domain ?? bundle.domain ?? undefined, reveal });
       const failed = v.checks.filter((c) => !c.ok).map((c) => c.name);
       const levelText = { promised: "signed by the notary (promise), not yet in a verified batch", included: "inside a batch root the notary signed", epoch: "inside an epoch root", invalid: "INVALID" }[v.level];
       const text = v.ok

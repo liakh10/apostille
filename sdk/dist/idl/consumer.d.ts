@@ -182,7 +182,7 @@ export declare const CONSUMER_IDL: {
         }];
     }, {
         readonly name: "stage_open";
-        readonly docs: readonly ["A staging account for the canonical response the claimer received (its rent comes back at claim)."];
+        readonly docs: readonly ["A staging account for the canonical request and response of the call (request first; its rent comes back at claim)."];
         readonly discriminator: readonly [41, 9, 126, 139, 3, 148, 177, 177];
         readonly accounts: readonly [{
             readonly name: "claimer";
@@ -211,6 +211,9 @@ export declare const CONSUMER_IDL: {
         }];
         readonly args: readonly [{
             readonly name: "len";
+            readonly type: "u32";
+        }, {
+            readonly name: "request_len";
             readonly type: "u32";
         }];
     }, {
@@ -396,6 +399,9 @@ export declare const CONSUMER_IDL: {
             readonly fields: readonly [{
                 readonly name: "owner";
                 readonly type: "pubkey";
+            }, {
+                readonly name: "request_len";
+                readonly type: "u32";
             }, {
                 readonly name: "data";
                 readonly type: "bytes";

@@ -5,14 +5,14 @@
 import { concat, ed25519Verify, equalBytes, fromHex, sha256, toHex, u16le, u32le, u64le, utf8 } from "./bytes.js";
 import { decodeBase58, encodeBase58, toAddressBytes } from "./base58.js";
 export const TAG_LEAF = "APOSTILLE-1";
-export const TAG_PROMISE = "APOSTILLE-PROMISE-1";
-export const TAG_HEAD = "APOSTILLE-HEAD-1";
-export const TAG_TAB = "APOSTILLE-TAB-1";
+export const TAG_PROMISE = "APOSTILLE-PROMISE-2";
+export const TAG_HEAD = "APOSTILLE-HEAD-2";
+export const TAG_TAB = "APOSTILLE-TAB-2";
 export const TAG_EPOCH = "APOSTILLE-EPOCH-1";
 export const TAG_COSIGN = "APOSTILLE-COSIGN-2";
 export const TAG_NOTARY = "APOSTILLE-NOTARY-1";
 export const TAG_BATCH = "APOSTILLE-BATCH-2";
-export const TAG_SETTLE = "APOSTILLE-SETTLE-1";
+export const TAG_SETTLE = "APOSTILLE-SETTLE-2";
 export const EPOCH_BATCHES = 576;
 export const MAX_MODEL_BYTES = 64;
 /** CONTRACT §3 field order. Edit here (and only here) when the program agent fixes the layout. */
@@ -180,38 +180,32 @@ export function leafOf(receipt) {
     return sha256(Uint8Array.of(0), utf8(TAG_LEAF), bytes);
 }
 /**
- * Byte forms still being settled between program and gateway (BOARD 12-02). One switch each, flipped to whatever
- * program/test/vectors.json holds; sdk/test/vectors.test.mjs fails the moment the SDK and the vectors disagree.
- *   promise "short" (63 B):  "APOSTILLE-PROMISE-1" ‖ u64 seq ‖ u32 index ‖ leaf
- *   promise "bound" (135 B): "APOSTILLE-PROMISE-1" ‖ program_id ‖ notary ‖ u64 seq ‖ u32 index ‖ leaf ‖ u64 issue_slot (audit AP-01/AP-02)
+ * The cluster domain (audit2 A2-09, program e50e888): Config.domain = the cluster's genesis hash. Promise, head, settle and tab token
+ * all sign it after the program id, so a devnet or localnet signature never counts on mainnet. Base58 (as the RPC gives it) or hex.
  */
-export const FORMS = { promise: "bound", headWithAfter: true };
-/** The promise message a notary signs when it issues a receipt (the index is fixed at issuance). */
-export function promiseMessage(programId, notary, batchSeq, leafIndex, leaf, issueSlot) {
-    if (FORMS.promise === "short")
-        return concat(utf8(TAG_PROMISE), u64le(BigInt(batchSeq)), u32le(leafIndex), hex32(leaf, "leaf"));
-    return concat(utf8(TAG_PROMISE), toAddressBytes(programId), toAddressBytes(notary), u64le(BigInt(batchSeq)), u32le(leafIndex), hex32(leaf, "leaf"), u64le(BigInt(issueSlot)));
+export const MAINNET_DOMAIN = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+export function domainBytes(d) {
+    if (typeof d === "string" && /^[0-9a-fA-F]{64}$/.test(d))
+        return fromHex(d);
+    return toAddressBytes(d);
+}
+/** promise (167 B) = "APOSTILLE-PROMISE-2" ‖ program_id ‖ domain ‖ notary ‖ u64 seq ‖ u32 index ‖ leaf ‖ u64 issue_slot */
+export function promiseMessage(programId, domain, notary, batchSeq, leafIndex, leaf, issueSlot) {
+    return concat(utf8(TAG_PROMISE), toAddressBytes(programId), domainBytes(domain), toAddressBytes(notary), u64le(BigInt(batchSeq)), u32le(leafIndex), hex32(leaf, "leaf"), u64le(BigInt(issueSlot)));
 }
 export function verifyPromise(args) {
     const sig = typeof args.signature === "string" ? decodeSig(args.signature) : args.signature;
-    return ed25519Verify(toAddressBytes(args.notary), promiseMessage(args.programId, args.notary, args.batchSeq, args.leafIndex, args.leaf, args.issueSlot), sig);
+    return ed25519Verify(toAddressBytes(args.notary), promiseMessage(args.programId, args.domain, args.notary, args.batchSeq, args.leafIndex, args.leaf, args.issueSlot), sig);
 }
-/**
- * The signed head. FORMS.headWithAfter selects the form while program and gateway settle it (BOARD 12-02):
- *   plain (124 B): "APOSTILLE-HEAD-1" ‖ program_id ‖ notary ‖ u64 seq ‖ u32 size ‖ root
- *   with after slots (140 B): … ‖ u64 first_after_slot ‖ u64 last_after_slot
- */
-export function headMessage(programId, notary, batchSeq, size, root, firstAfterSlot, lastAfterSlot) {
-    const base = concat(utf8(TAG_HEAD), toAddressBytes(programId), toAddressBytes(notary), u64le(BigInt(batchSeq)), u32le(size), hex32(root, "root"));
-    if (!FORMS.headWithAfter)
-        return base;
+/** head (172 B) = "APOSTILLE-HEAD-2" ‖ program_id ‖ domain ‖ notary ‖ u64 seq ‖ u32 size ‖ root ‖ u64 first_after_slot ‖ u64 last_after_slot */
+export function headMessage(programId, domain, notary, batchSeq, size, root, firstAfterSlot, lastAfterSlot) {
     if (firstAfterSlot === undefined || lastAfterSlot === undefined)
         throw new Error("head: first/last after slots are part of the signed head");
-    return concat(base, u64le(BigInt(firstAfterSlot)), u64le(BigInt(lastAfterSlot)));
+    return concat(utf8(TAG_HEAD), toAddressBytes(programId), domainBytes(domain), toAddressBytes(notary), u64le(BigInt(batchSeq)), u32le(size), hex32(root, "root"), u64le(BigInt(firstAfterSlot)), u64le(BigInt(lastAfterSlot)));
 }
 export function verifyHead(args) {
     const sig = typeof args.signature === "string" ? decodeSig(args.signature) : args.signature;
-    return ed25519Verify(toAddressBytes(args.notary), headMessage(args.programId, args.notary, args.batchSeq, args.size, args.root, args.firstAfterSlot, args.lastAfterSlot), sig);
+    return ed25519Verify(toAddressBytes(args.notary), headMessage(args.programId, args.domain, args.notary, args.batchSeq, args.size, args.root, args.firstAfterSlot, args.lastAfterSlot), sig);
 }
 /**
  * Cosign sample (audit AP-16, program f80f968): u32_le(sha256("APOSTILLE-COSIGN-2" ‖ seed ‖ root ‖ witness)[0..4]) mod size, where seed is
@@ -247,9 +241,9 @@ export async function signersHash(witnesses) {
         h = await sha256(h, toAddressBytes(w));
     return h;
 }
-/** The 154-byte settle message a notary signs: "APOSTILLE-SETTLE-1" ‖ program_id ‖ tab ‖ u64 generation, paid, exempt, tokens_in, tokens_out ‖ meter_root. */
-export function settleMessage(programId, tab, generation, paid, exempt, tokensIn, tokensOut, meterRoot) {
-    return concat(utf8(TAG_SETTLE), toAddressBytes(programId), toAddressBytes(tab), ...[generation, paid, exempt, tokensIn, tokensOut].map((v) => u64le(BigInt(v))), hex32(meterRoot, "meter_root"));
+/** The 186-byte settle message a notary signs: "APOSTILLE-SETTLE-2" ‖ program_id ‖ domain ‖ tab ‖ u64 generation, paid, exempt, tokens_in, tokens_out ‖ meter_root. */
+export function settleMessage(programId, domain, tab, generation, paid, exempt, tokensIn, tokensOut, meterRoot) {
+    return concat(utf8(TAG_SETTLE), toAddressBytes(programId), domainBytes(domain), toAddressBytes(tab), ...[generation, paid, exempt, tokensIn, tokensOut].map((v) => u64le(BigInt(v))), hex32(meterRoot, "meter_root"));
 }
 /** Signatures travel as hex (128 chars) or base58 (Solana style). */
 export function decodeSig(s) {
