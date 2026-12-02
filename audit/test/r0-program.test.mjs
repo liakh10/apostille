@@ -30,3 +30,4 @@ todo('AP-29', 'a streamed answer carries apostille-sealed: pending until the tra
 todo('AP-30', 'init_config succeeds on the launch and quick builds (covered by audit/chain setup once the program fix lands)');
 todo('AP-31', 'the example bounty refuses a claim whose claimer does not sign and is not bound to the receipt');
 todo('AP-32', 'verifyOnChain does not report ok/included for a receipt whose batch is absent from the ring and has no epoch proof');
+todo('AP-33', 'the example treasury refuses execute when the proposal has no request_commit');

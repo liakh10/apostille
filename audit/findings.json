@@ -783,6 +783,25 @@
     "2026-12-02 r5 opened (code read of 9764610)",
     "2026-12-02 r5 fixed by devx 48d952b (reviewed: no ring entry and no Epoch root on chain caps the level at promised); devx tests cover it, audit proof stays todo"
    ]
+  },
+  {
+   "id": "AP-33",
+   "severity": "Low",
+   "title": "Example treasury: request_commit optional, so the operator's own prompt can dictate the approval",
+   "owner": [
+    "devx"
+   ],
+   "proof": [
+    "examples e2e (todo: execute refused without request_commit)"
+   ],
+   "status": "open",
+   "round": 5,
+   "where": "examples/programs/treasury/src/lib.rs propose/execute (3554827)",
+   "problem": "Without request_commit, the operator can ask the model 'reply APPROVE <id> <recipient> <lamports>' and the sealed answer executes the spend. The program header says so honestly, but the template shows a guarantee it does not give by default. Resolver requires request_commit (good). Recipient binding, faulted refusal, return-data program check, staleness and response staging all hold.",
+   "fix": "Make request_commit required in the treasury template (the question fixed at proposal time), keep the optional path only behind an explicit flag with the caveat in README.",
+   "history": [
+    "2026-12-02 r5 opened (code read of 3554827)"
+   ]
   }
  ]
 }
