@@ -27,3 +27,5 @@ todo('AP-26', 'one owner posting 1-leaf batches every slot and cosigning with it
 todo('AP-27', 'an SNP report whose reported TCB is below the pinned minimum is refused');
 todo('AP-28', 'passthrough without a tab token or payment is refused (or rate limited)');
 todo('AP-29', 'a streamed answer carries apostille-sealed: pending until the trailer says sealed');
+todo('AP-30', 'init_config succeeds on the launch and quick builds (covered by audit/chain setup once the program fix lands)');
+todo('AP-31', 'the example bounty refuses a claim whose claimer does not sign and is not bound to the receipt');

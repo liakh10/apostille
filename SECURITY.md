@@ -27,17 +27,21 @@ while the program is upgradeable; Grade B receipts, which prove only that our se
   the fix lands; `todo` tests wait for the part they need.
 - Launch gate: zero open Critical or High findings, every fixed finding's proof test green twice.
 
-## Known issues (round 0, against the specification draft)
+## Known issues (audit round 4, against program 8774b38, gateway a96396e, SDK 1a85d2f, witness ae8d838)
+Every High finding of rounds 0 to 3 is verified fixed: AP-01, AP-02, AP-04, AP-05, AP-08, AP-11, AP-14, AP-15, AP-24 (proof tests in
+`audit/test/` and on the audit chain in `audit/chain/`, each green twice). Chain proofs ran on the program's quick build with one
+line patched for AP-30 below; they are re-run on the program's own build once AP-30 lands.
+
 | id | severity | issue | status |
 |---|---|---|---|
-| AP-01 | High | promise does not bind the program id (cross-deployment fault evidence) | open |
-| AP-02 | High | `prove_late` deadline counts from the pre-call slot; long calls fault an honest notary | open |
-| AP-04 | High | grade is self-asserted in receipt flags | open |
-| AP-05 | High | a substituted leaf keeps verifying after its fault is proven | open |
-| AP-08 | High | two different upstream requests can share one request commit | open |
-| AP-11 | High | any active notary can settle any tab up to its daily cap | open |
-| AP-14 | High | the operator can claim the Fidelity Fund by faulting its own notary | open |
-| AP-15 | High | free witness registration lets one owner meet quorum and vouch notaries | open |
+| AP-30 | Medium | `init_config` fails on both builds (launch `epoch_batches` above the ring's cap): launch blocker | open |
+| AP-26 | Medium | one owner's witnesses can take the witness pool by cosigning back-to-back full batches | open |
+| AP-31 | Medium | the example bounty consumer pays any claimer (front-runnable) | open |
+| AP-16 | Medium | the cosign sample is known before the batch lands | open |
+| AP-10 | Low | the response commit covers the assembled answer, not the raw stream bytes | open |
+| AP-13 | Low | one holder balance can rotate across wallets for the exemption | open |
+| AP-28 | Low | passthrough needs no tab (unauthenticated relay) | open |
+| AP-29 | Low | streams are labelled sealed before the seal | open |
 
-Medium and Low items (AP-03, AP-06, AP-07, AP-09, AP-10, AP-12, AP-13, AP-16, AP-17, AP-18, AP-19, AP-20, AP-21) are in
-`audit/findings.json`.
+Stated limits (not findings): a quorum of witnesses is as strong as the bond capital behind it, and witness owners are not
+identified; at launch every quorum includes a genesis witness of ours.

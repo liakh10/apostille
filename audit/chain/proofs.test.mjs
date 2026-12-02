@@ -1,0 +1,223 @@
+// Apostille audit: proof tests on the local chain (the program's quick build). Each test states the SECURE behaviour: it fails while
+// its finding is open and passes once the fix holds on chain.
+//   zsh audit/chain/chain.sh start && node --test --test-concurrency=1 audit/chain/ ; zsh audit/chain/chain.sh stop
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { world, notaryKey, B, web3, PublicKey } from './world.mjs';
+
+const W = await world();
+const C = W.chain;
+const params = await (async () => {
+  await W.init();
+  return W.setParams({ notary_delay: 2n, measurement_delay: 2n, max_merge_slots: 20n, cosign_window: 40n, epoch_batches: 2, close_delay: 2n, max_leaves: 8, fault_cap: 1_000_000_000n, fault_bps: 1000 });
+})();
+const prover = await W.kp(5);
+const transferIx = (from, to, lamports) => web3.SystemProgram.transfer({ fromPubkey: from.publicKey, toPubkey: new PublicKey(to), lamports });
+const ok = (r, what) => assert.ok(r.ok, `${what}: ${r.code || r.err}`);
+
+test('AP-24: a later self-fault does not shield an earlier substituted leaf (fault_seq goes down, verify refuses the leaf)', async () => {
+  const N = await W.newNotary();
+  const s = await W.slot();
+  const promised = W.receipts(N, 0, 1, { afterSlot: s, over: () => ({ usage_in: 111 }) })[0];
+  const swapped = W.receipts(N, 0, 1, { afterSlot: s, over: () => ({ usage_in: 222 }) })[0];
+  const L = B.leafHash(promised);
+  const promise = W.promise(N, 0, 0, L, s);
+  const p0 = await W.post(N, 0, [swapped]); ok(p0.res, 'post seq 0 (with the substituted leaf)');
+  const p1 = await W.post(N, 1, W.receipts(N, 1, 1, { afterSlot: s })); ok(p1.res, 'post seq 1');
+  // the notary pre-empts: a head for seq 1 that contradicts the chain, proven from its own second wallet
+  const fake = W.head(N, 1, 1, crypto.randomBytes(32), s, s);
+  ok(await W.proveEquivocation(N, prover, 1, fake), 'self-proven equivocation at seq 1');
+  assert.equal(String((await W.notary(N.key.pk)).fault_seq), '1');
+  const om = await W.proveOmission(N, prover, { seq: 0, index: 0, leaf: L, issueSlot: s, other: p0.leaves[0], proof: [], promise });
+  assert.ok(om.ok, `the omission at seq 0 can no longer be proven: ${om.code || om.err}`);
+  assert.equal(String((await W.notary(N.key.pk)).fault_seq), '0', 'fault_seq did not move down to the omission');
+  const v = await W.verify(N, swapped, []);
+  assert.ok(!v.ok, 'verify still accepts the substituted leaf at seq 0');
+  assert.equal(v.code, 'FaultedBatch', `refused for another reason: ${v.code}`);
+});
+
+test('AP-14: a self-fault by a fresh notary never shrinks the Fidelity Fund', async () => {
+  await W.send([transferIx(W.admin, W.pool(2), 5_000_000_000)], [W.admin]);
+  const N = await W.newNotary();
+  const s = await W.slot();
+  const p0 = await W.post(N, 0, W.receipts(N, 0, 1, { afterSlot: s })); ok(p0.res, 'post');
+  const before = await W.lamports(W.pool(2));
+  const self = await W.kp(1);
+  const pBefore = await W.lamports(self.publicKey);
+  ok(await W.proveEquivocation(N, self, 0, W.head(N, 0, 1, crypto.randomBytes(32), s, s)), 'self-proven equivocation');
+  const after = await W.lamports(W.pool(2));
+  assert.ok(after >= before, `fund ${before} -> ${after}`);
+  assert.ok((await W.lamports(self.publicKey)) <= pBefore, 'the self-prover gained lamports');
+});
+
+test('AP-01: a promise signed for another program id is not fault evidence here', async () => {
+  const N = await W.newNotary();
+  const s = await W.slot();
+  const p0 = await W.post(N, 0, W.receipts(N, 0, 1, { afterSlot: s })); ok(p0.res, 'post');
+  const labLeaf = crypto.randomBytes(32);
+  const other = new PublicKey(crypto.randomBytes(32));
+  const promise = W.promise(N, 0, 0, labLeaf, s, other);
+  const r = await W.proveOmission(N, prover, { seq: 0, index: 0, leaf: labLeaf, issueSlot: s, other: p0.leaves[0], proof: [], promise });
+  assert.ok(!r.ok, 'a promise made for another deployment faulted this notary');
+  assert.equal(r.code, 'WrongMessage', `refused for another reason: ${r.code || r.err}`);
+  assert.equal((await W.notary(N.key.pk)).status, 1);
+});
+
+test('AP-02: a call that ran long (after_slot far behind) is not late when its batch lands within max_merge of the issue slot', async () => {
+  const N = await W.newNotary();
+  const s = await W.slot();
+  const rc = W.receipts(N, 0, 1, { afterSlot: Math.max(0, s - 5000) });
+  const L = B.leafHash(rc[0]);
+  const promise = W.promise(N, 0, 0, L, s);
+  ok((await W.post(N, 0, rc)).res, 'post');
+  await W.waitSlot(s + Number(params.max_merge_slots) + 2);
+  const r = await W.proveLate(N, prover, { seq: 0, index: 0, leaf: L, issueSlot: s, promise });
+  assert.ok(!r.ok, 'an honest long call was proven late');
+  assert.equal(r.code, 'NoFault', `refused for another reason: ${r.code || r.err}`);
+});
+
+test('AP-03: a promise over a future slot is a provable fault', async () => {
+  const N = await W.newNotary();
+  const s = await W.slot();
+  const L = crypto.randomBytes(32);
+  const r = await W.proveLate(N, prover, { seq: 0, index: 0, leaf: L, issueSlot: s + 100_000, promise: W.promise(N, 0, 0, L, s + 100_000) });
+  ok(r, 'future-dated promise');
+});
+
+test('P1: an Ed25519 instruction whose offsets name another instruction is refused even though the precompile accepts it', async () => {
+  const N = await W.newNotary();
+  const s = await W.slot();
+  const p0 = await W.post(N, 0, W.receipts(N, 0, 1, { afterSlot: s })); ok(p0.res, 'post');
+  const L = crypto.randomBytes(32);
+  const promise = W.promise(N, 0, 0, L, s);
+  const ed = W.ed(N.key.publicKey, promise.msg, promise.sig);
+  ed.data = Buffer.from(ed.data);
+  for (const at of [4, 8, 14]) ed.data.writeUInt16LE(0, at); // signature/key/message instruction index = 0 (this one, by number)
+  const ix = C.ix('prove_omission', { seq: 0n, index: 0, leaf: L, issue_slot: BigInt(s), other: p0.leaves[0], proof: [] }, W.faultAccounts(N, prover));
+  const r = await W.try([ed, ix], [prover]);
+  assert.ok(!r.ok, 'accepted an Ed25519 layout that points by index');
+  assert.ok(/BadSignatureLayout/.test(r.code || r.err + JSON.stringify(r.logs)), `refused for another reason: ${r.code || r.err}`);
+});
+
+test('P2: a proof of another leaf at another index does not fault an honest notary', async () => {
+  const N = await W.newNotary();
+  const s = await W.slot();
+  const rc = W.receipts(N, 0, 2, { afterSlot: s });
+  const p0 = await W.post(N, 0, rc); ok(p0.res, 'post');
+  const promise = W.promise(N, 0, 0, p0.leaves[0], s);
+  const proof1 = B.inclusionProof(1, p0.leaves);
+  const r = await W.proveOmission(N, prover, { seq: 0, index: 0, leaf: p0.leaves[0], issueSlot: s, other: p0.leaves[1], proof: proof1, promise });
+  assert.ok(!r.ok, 'an honest notary was faulted with a proof for index 1');
+  assert.equal(r.code, 'BadProof', `refused for another reason: ${r.code || r.err}`);
+});
+
+async function openTab(owner, id, minGrade) {
+  const tab = C.tabPda(owner.publicKey, id);
+  const r = await W.try([C.ix('open_tab', { id: BigInt(id), deposit: 100_000_000n, session_key_hash: Buffer.alloc(32, 9), daily_cap: 50_000_000n, min_grade: minGrade },
+    { owner: owner.publicKey, config: C.configPda, tab, system_program: web3.SystemProgram.programId })], [owner]);
+  ok(r, 'open_tab');
+  return tab;
+}
+async function settle(N, tab, paid, payer = prover) {
+  const t = await C.decoded('Tab', tab);
+  const msg = B.settleMsg(W.program, tab, t.opened_slot, paid, 0, 0, 0, Buffer.alloc(32));
+  const ix = C.ix('settle', { paid_calls: BigInt(paid), exempt_calls: 0n, tokens_in: 0n, tokens_out: 0n, meter_root: Buffer.alloc(32) },
+    { config: C.configPda, notary: N.pda, tab, witness_pool: W.pool(1), fidelity: W.pool(2), treasury: W.pool(3), instructions: web3.SYSVAR_INSTRUCTIONS_PUBKEY });
+  return { r: await W.try([W.ed(N.key.publicKey, msg, N.key.sign(msg)), ix], [payer]), msg, sig: N.key.sign(msg), ix };
+}
+
+test('AP-11: a Grade B notary cannot settle a tab that asked for Grade A', async () => {
+  const N = await W.newNotary();
+  const owner = await W.kp(2);
+  const control = await openTab(owner, 1, 0);
+  ok((await settle(N, control, 3)).r, 'control: Grade B settles a tab that allows B');
+  const tabA = await openTab(owner, 2, 1);
+  const { r } = await settle(N, tabA, 3);
+  assert.ok(!r.ok, 'a Grade B notary settled a min_grade A tab');
+  assert.equal(r.code, 'BadGrade', `refused for another reason: ${r.code || r.err}`);
+});
+
+test('AP-12: a settle signed for a closed tab does not bill the tab reopened under the same id', async () => {
+  const N = await W.newNotary();
+  const owner = await W.kp(2);
+  const tab = await openTab(owner, 5, 0);
+  const old = await settle(N, tab, 2);
+  ok(old.r, 'settle on the first tab');
+  ok(await W.try([C.ix('request_close', {}, { owner: owner.publicKey, config: C.configPda, tab })], [owner]), 'request_close');
+  await W.waitSlot((await W.slot()) + Number(params.close_delay) + 2);
+  ok(await W.try([C.ix('close_tab', {}, { config: C.configPda, tab, owner: owner.publicKey })], [prover]), 'close_tab');
+  await openTab(owner, 5, 0);
+  const replay = await W.try([W.ed(N.key.publicKey, old.msg, old.sig), old.ix], [prover]);
+  assert.ok(!replay.ok, 'the old tab\'s signed settle billed the reopened tab');
+  assert.equal(replay.code, 'WrongMessage', `refused for another reason: ${replay.code || replay.err}`);
+});
+
+test('AP-26: back-to-back full batches cannot pay the cosign share more than once per batch_slots window', async () => {
+  const N = await W.newNotary();
+  await W.send([transferIx(W.admin, W.pool(1), 5_000_000_000)], [W.admin]);
+  const owner = await W.kp(1);
+  const wits = [];
+  for (let i = 0; i < 3; i++) {
+    const k = await W.kp(1);
+    ok(await W.try([C.ix('register_witness', { owner: owner.publicKey, bond: BigInt((await W.config()).params.witness_bond) }, { key: k.publicKey, config: C.configPda, witness: C.witnessPda(k.publicKey), system_program: web3.SystemProgram.programId })], [k]), 'register witness');
+    wits.push(k);
+  }
+  const free0 = await W.lamports(W.pool(1));
+  const s = await W.slot();
+  let paid = 0n;
+  for (let seq = 0; seq < 3; seq++) {
+    const rc = W.receipts(N, seq, params.max_leaves, { afterSlot: s });
+    const p = await W.post(N, seq, rc);
+    if (!p.res.ok) break; // a refused back-to-back post is the secure outcome
+    for (const k of wits) {
+      const i = B.sampleIndex(p.root, k.publicKey, rc.length);
+      const r = await W.try([C.ix('cosign', { seq: BigInt(seq), receipt: rc[i], proof: B.inclusionProof(i, p.leaves) }, { key: k.publicKey, config: C.configPda, witness: C.witnessPda(k.publicKey), notary: N.pda, batch_log: N.batchLog, witness_pool: W.pool(1) })], [k]);
+      ok(r, `cosign ${seq}`);
+    }
+  }
+  for (const k of wits) paid += BigInt((await C.witness(k.publicKey)).earned);
+  const onePass = (BigInt(free0) * BigInt(params.cosign_bps) / 10_000n) * BigInt(wits.length);
+  const slots = (await W.slot()) - s;
+  assert.ok(paid <= onePass * 11n / 10n || slots >= Number(params.batch_slots), `one owner's witnesses took ${paid} lamports in ${slots} slots (one batch window pays at most ~${onePass})`);
+});
+
+test('AP-04: verify returns the registered grade and refuses a Grade B notary\'s leaf whose flags claim Grade A', async () => {
+  const N = await W.newNotary();
+  const s = await W.slot();
+  const rc = W.receipts(N, 0, 2, { afterSlot: s, over: i => ({ flags: 2 | (i === 1 ? B.gradeBits(1) : 0) }) });
+  const p = await W.post(N, 0, rc); ok(p.res, 'post');
+  const good = await W.verify(N, rc[0], B.inclusionProof(0, p.leaves));
+  assert.ok(good.ok, `control verify: ${good.code}`);
+  assert.equal(good.result.grade, 0);
+  const claimed = await W.verify(N, rc[1], B.inclusionProof(1, p.leaves));
+  assert.ok(!claimed.ok, 'a leaf claiming Grade A verified under a Grade B notary');
+  assert.equal(claimed.code, 'GradeAboveNotary');
+});
+
+test('AP-15: fresh witnesses of one owner cannot vouch a Grade A notary into activation', async () => {
+  const digest = crypto.randomBytes(32);
+  ok(await W.try([C.ix('propose_measurement', { digest, platform: 1, source_commit: Buffer.alloc(20, 1), build_hash: Buffer.alloc(32, 2) },
+    { admin: W.admin.publicKey, config: C.configPda, measurement: C.measurementPda(digest), system_program: web3.SystemProgram.programId })], [W.admin]), 'propose_measurement');
+  await W.waitSlot((await W.slot()) + 4);
+  ok(await W.try([C.ix('activate_measurement', {}, { measurement: C.measurementPda(digest) })], [W.admin]), 'activate_measurement');
+  const key = notaryKey();
+  const space = (await C.info((await W.notary((await W.newNotary()).key.pk)).batch_log)).data.length;
+  const log = web3.Keypair.generate();
+  const rent = await W.chain.conn.getMinimumBalanceForRentExemption(space);
+  ok(await W.try([web3.SystemProgram.createAccount({ fromPubkey: W.admin.publicKey, newAccountPubkey: log.publicKey, lamports: rent, space, programId: W.program }),
+    C.ix('propose_notary', { key: key.pk, grade: 1, measurement: digest, quote_hash: Buffer.alloc(32, 3), ops_payer: W.admin.publicKey },
+      { admin: W.admin.publicKey, config: C.configPda, notary: C.notaryPda(key.pk), batch_log: log.publicKey, measurement: C.measurementPda(digest), system_program: web3.SystemProgram.programId })], [W.admin, log]), 'propose Grade A notary');
+  const owner = await W.kp(1);
+  const cfg = await W.config();
+  let vouched = 0;
+  for (let i = 0; i < 4; i++) {
+    const k = await W.kp(3);
+    ok(await W.try([C.ix('register_witness', { owner: owner.publicKey, bond: BigInt(cfg.params.vouch_weight_cap) }, { key: k.publicKey, config: C.configPda, witness: C.witnessPda(k.publicKey), system_program: web3.SystemProgram.programId })], [k]), 'register');
+    const v = await W.try([C.ix('vouch_notary', {}, { key: k.publicKey, config: C.configPda, witness: C.witnessPda(k.publicKey), notary: C.notaryPda(key.pk) })], [k]);
+    if (v.ok) vouched++;
+  }
+  await W.waitSlot((await W.slot()) + 4);
+  const act = await W.try([C.ix('activate_notary', {}, { config: C.configPda, notary: C.notaryPda(key.pk), measurement: C.measurementPda(digest) })], [W.admin]);
+  assert.ok(!act.ok, `a Grade A notary went active on ${vouched} vouches by fresh witnesses of one owner`);
+});
