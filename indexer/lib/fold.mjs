@@ -3,6 +3,9 @@
    signature always gives the same state. Account snapshots (Config counters, pools, notaries, witnesses, tabs) are merged
    by the poller after the events; they never invent entries the events did not name. */
 
+import { signersNext } from '../../log/lib/receipt.mjs';
+import { fromB58, fromHex, hex } from '../../log/lib/bytes.mjs';
+
 const str = v => (typeof v === 'bigint' ? v.toString() : v);
 const num = v => (typeof v === 'bigint' ? Number(v) : v);
 const hexOf = v => (v instanceof Uint8Array ? Buffer.from(v).toString('hex') : v);
@@ -52,7 +55,7 @@ export function apply(s, ev, ctx) {
     }
     case 'BatchPosted': {
       const key = `${d.notary}/${str(d.seq)}`;
-      s.batches[key] = { notary: d.notary, seq: str(d.seq), slot: num(d.slot), tx: ctx.sig, root: hexOf(d.root), size: d.size, first_after_slot: str(d.first_after_slot), last_after_slot: str(d.last_after_slot), cosigns: [] };
+      s.batches[key] = { notary: d.notary, seq: str(d.seq), slot: num(d.slot), tx: ctx.sig, root: hexOf(d.root), size: d.size, first_after_slot: str(d.first_after_slot), last_after_slot: str(d.last_after_slot), cosigns: [], signers_hash: '00'.repeat(32) };
       const n = notaryOf(s, d.notary);
       n.next_seq = Math.max(n.next_seq ?? 0, num(d.seq) + 1);
       n.last_batch_slot = num(d.slot);
@@ -61,7 +64,10 @@ export function apply(s, ev, ctx) {
     case 'Cosigned': {
       const key = `${d.notary}/${str(d.seq)}`;
       const b = s.batches[key];
-      if (b && !b.cosigns.some(c => c.witness === d.witness)) b.cosigns.push({ witness: d.witness, slot: ctx.slot, tx: ctx.sig, credit: str(d.credit) });
+      if (b && !b.cosigns.some(c => c.witness === d.witness)) {
+        b.cosigns.push({ witness: d.witness, slot: ctx.slot, tx: ctx.sig, credit: str(d.credit) });
+        b.signers_hash = hex(signersNext(fromHex(b.signers_hash, 32), fromB58(d.witness, 32)));
+      }
       const w = witnessOf(s, d.witness);
       w.cosigns++; w.last_cosigned_seq = str(d.seq); w.last_cosign_slot = ctx.slot;
       break;

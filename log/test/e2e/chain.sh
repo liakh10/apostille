@@ -37,10 +37,10 @@ halt
 n=0
 while (( $(pgrep -x solana-test-validator | wc -l) >= 3 )); do (( n++ % 12 == 0 )) && echo "3 validators run on this machine: waiting"; sleep 5; done
 if busy; then echo "ports $base/$((base+1))/$faucet/$gossip in use by something else: not starting"; rm -rf $lock; exit 1; fi
-so=$repo/program/target/quick
+so=${APOSTILLE_PROGRAM_SO_DIR:-$repo/program/target/quick}
 [[ -f $so/apostille.so ]] || { echo "no $so/apostille.so: the program part builds it (program/test/build.sh)"; rm -rf $lock; exit 1; }
 cp $so/apostille.so $so/consumer.so $run/
-idl=$repo/program/idl/apostille.json; [[ -f $idl ]] || idl=$repo/program/target/idl/apostille.json
+idl=${APOSTILLE_PROGRAM_IDL:-$repo/program/idl/apostille.json}; [[ -f $idl ]] || idl=$repo/program/target/idl/apostille.json
 cp $idl $run/apostille.json
 [[ -f $run/authority.json ]] || solana-keygen new --no-bip39-passphrase -s -o $run/authority.json >/dev/null
 pid=$(solana-keygen pubkey $repo/program/target/deploy/apostille-keypair.json)

@@ -10,8 +10,8 @@ import { SimNotary } from '../lib/sim.mjs';
 import { LogService } from '../lib/server.mjs';
 import { readBatch, checkBatch } from '../lib/batch.mjs';
 import { verifyInclusion, root as mroot } from '../lib/merkle.mjs';
-import { batchLeaf } from '../lib/receipt.mjs';
-import { fromHex, hex, b58 } from '../lib/bytes.mjs';
+import { batchLeaf, signersHash } from '../lib/receipt.mjs';
+import { fromHex, fromB58, hex, b58 } from '../lib/bytes.mjs';
 import { newKey } from './helpers.mjs';
 
 test('log service: proofs by id and by leaf, epoch paths from the indexer state, raw mirror, refusals', async () => {
@@ -24,8 +24,11 @@ test('log service: proofs by id and by leaf, epoch paths from the indexer state,
   for (let s = 0n; s < 4n; s++) written.push(await sim.writeBatch(s, 3 + Number(s) * 5, { afterSlot: 1000n + s * 10n }));
   // an indexer state: all four landed, epoch 0 = seqs 0..1 (epoch_batches 2), batch 1 cosigned twice
   const st = { v: 1, slot: 5000, program_id: b58(PROGRAM), params: { epoch_batches: 2 }, config: { witness_quorum: 2 }, notaries: [{ pubkey: key.address, grade: 0, epoch_batches: 2, status: 'active' }], batches: {}, epochs: {} };
-  written.forEach((w, s) => { st.batches[`${key.address}/${s}`] = { notary: key.address, seq: String(s), slot: 2000 + s, tx: 'sig' + s, root: hex(w.head.root), size: w.head.size, cosigns: s === 1 ? [{ witness: 'a', slot: 1 }, { witness: 'b', slot: 2 }] : [] }; });
-  const eleaves = [0, 1].map(s => batchLeaf(BigInt(s), written[s].head.size, written[s].head.root, BigInt(2000 + s), s === 1 ? 2 : 0));
+  written.forEach((w, s) => { st.batches[`${key.address}/${s}`] = { notary: key.address, seq: String(s), slot: 2000 + s, tx: 'sig' + s, root: hex(w.head.root), size: w.head.size, cosigns: [] }; });
+  const wa = newKey().address, wb = newKey().address;
+  st.batches[`${key.address}/1`].cosigns = [{ witness: wa, slot: 1 }, { witness: wb, slot: 2 }];
+  const sh = s => signersHash(s === 1 ? [fromB58(wa), fromB58(wb)] : []);
+  const eleaves = [0, 1].map(s => batchLeaf(BigInt(s), written[s].head.size, written[s].head.root, BigInt(2000 + s), s === 1 ? 2 : 0, sh(s)));
   st.epochs[`${key.address}/0`] = { notary: key.address, n: '0', root: hex(mroot(eleaves)), first_seq: '0', last_seq: '1', count: 2 };
   const stateFile = path.join(dir, 'state.json');
   fs.writeFileSync(stateFile, JSON.stringify(st));
@@ -38,7 +41,8 @@ test('log service: proofs by id and by leaf, epoch paths from the indexer state,
   assert.ok(verifyInclusion(fromHex(p.leaf), p.index, p.proof.size, p.proof.path.map(x => fromHex(x)), b1.head.root));
   assert.equal(p.batch.root_matches, true);
   assert.equal(p.epoch.cosigns, 2);
-  assert.ok(verifyInclusion(batchLeaf(1n, p.epoch.batch_size, b1.head.root, BigInt(p.epoch.posted_slot), p.epoch.cosigns), p.epoch.index, p.epoch.size, p.epoch.path.map(x => fromHex(x)), fromHex(p.epoch.root)));
+  assert.equal(p.epoch.signers_hash, hex(sh(1)));
+  assert.ok(verifyInclusion(batchLeaf(1n, p.epoch.batch_size, b1.head.root, BigInt(p.epoch.posted_slot), p.epoch.cosigns, fromHex(p.epoch.signers_hash)), p.epoch.index, p.epoch.size, p.epoch.path.map(x => fromHex(x)), fromHex(p.epoch.root)));
   const byLeaf = await svc.proof(hex(b1.leaves[2]));
   assert.equal(byLeaf.index, 2);
   const late = await svc.proof(b58((await readBatch(store, key.address, 3n)).idsRaw.slice(0, 16)));

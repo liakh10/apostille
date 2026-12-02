@@ -9,7 +9,7 @@
    problems and no proof. */
 import fs from 'node:fs';
 import { readBatch, checkBatch, splitReceipts, headJson } from './batch.mjs';
-import { decodeReceipt, receiptView, batchLeaf, promiseMsg } from './receipt.mjs';
+import { decodeReceipt, receiptView, batchLeaf, promiseMsg, signersHash } from './receipt.mjs';
 import { inclusionPath } from './merkle.mjs';
 import { b58, fromB58, hex, fromHex } from './bytes.mjs';
 import { isStorePath } from './store.mjs';
@@ -88,11 +88,12 @@ export class LogService {
         for (let s = BigInt(ep.first_seq); s <= BigInt(ep.last_seq); s++) {
           const x = state.batches[`${loc.notary}/${s}`];
           if (!x) { leaves.length = 0; break; }
-          leaves.push(batchLeaf(s, x.size, fromHex(x.root, 32), BigInt(x.slot), x.cosigns.length));
+          leaves.push(batchLeaf(s, x.size, fromHex(x.root, 32), BigInt(x.slot), x.cosigns.length, fromHex(x.signers_hash ?? hex(signersHash(x.cosigns.map(c => fromB58(c.witness, 32)))), 32)));
         }
         if (leaves.length === ep.count) {
           const at = Number(BigInt(loc.seq) - BigInt(ep.first_seq));
-          out.epoch = { n: ep.n, root: ep.root, index: at, size: ep.count, batch_size: batch.size, posted_slot: batch.slot, cosigns: batch.cosigns.length, path: inclusionPath(leaves, at).map(hex) };
+          out.epoch = { n: ep.n, root: ep.root, index: at, size: ep.count, batch_size: batch.size, posted_slot: batch.slot, cosigns: batch.cosigns.length,
+            signers_hash: batch.signers_hash ?? hex(signersHash(batch.cosigns.map(c => fromB58(c.witness, 32)))), path: inclusionPath(leaves, at).map(hex) };
         }
       }
     }

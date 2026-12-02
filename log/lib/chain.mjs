@@ -21,7 +21,7 @@ export function loadIdl(path) {
 export const keypairFromFile = f => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(f, 'utf8'))));
 
 /* BatchLog raw layout */
-const LOG_HEADER = 64, ENTRY_LEN = 56, CENTRY_LEN = 80, COSIGN_SLOTS = 16;
+const LOG_HEADER = 64, ENTRY_LEN = 88, CENTRY_LEN = 80, COSIGN_SLOTS = 16;
 export function parseBatchLog(d) {
   const data = Uint8Array.from(d);
   const notary = b58(data.slice(8, 40));
@@ -29,7 +29,7 @@ export function parseBatchLog(d) {
   const ringAt = 8 + LOG_HEADER, cringAt = ringAt + ring * ENTRY_LEN;
   const entry = seq => {
     const at = ringAt + Number(BigInt(seq) % BigInt(ring)) * ENTRY_LEN;
-    const e = { seq: readU64(data, at), root: data.slice(at + 8, at + 40), size: readU32(data, at + 40), cosigns: data[at + 44], posted: data[at + 45] === 1, posted_slot: readU64(data, at + 48) };
+    const e = { seq: readU64(data, at), root: data.slice(at + 8, at + 40), size: readU32(data, at + 40), cosigns: data[at + 44], posted: data[at + 45] === 1, posted_slot: readU64(data, at + 48), signers_hash: data.slice(at + 56, at + 88) };
     return e.posted && e.seq === BigInt(seq) ? e : null;
   };
   const cosigners = seq => {
@@ -152,18 +152,21 @@ export class Chain {
   static ed25519(publicKey, message, signature) {
     return Ed25519Program.createInstructionWithPublicKey({ publicKey: Uint8Array.from(publicKey), message: Uint8Array.from(message), signature: Uint8Array.from(signature) });
   }
-  proveOmissionIxs({ prover, recipient, notary, batchLog, seq, index, leaf, other, proof, promiseMsg, promiseSig }) {
+  /** the promise's (seq, index, leaf, issue_slot) as the program reads them; the Ed25519 instruction over the 135 B promise first */
+  proveOmissionIxs({ prover, recipient, notary, batchLog, seq, index, leaf, issueSlot, other, proof, promiseMsg, promiseSig }) {
     return [Chain.ed25519(pk(notary).toBytes(), promiseMsg, promiseSig),
-      this.ix('prove_omission', { seq: BigInt(seq), index, leaf: Uint8Array.from(leaf), other: Uint8Array.from(other), proof: proof.map(p => Uint8Array.from(p)) }, this.faultAccounts({ prover, recipient, notary, batchLog }))];
+      this.ix('prove_omission', { seq: BigInt(seq), index, leaf: Uint8Array.from(leaf), issue_slot: BigInt(issueSlot), other: Uint8Array.from(other), proof: proof.map(p => Uint8Array.from(p)) }, this.faultAccounts({ prover, recipient, notary, batchLog }))];
   }
-  proveLateIxs({ prover, recipient, notary, batchLog, receipt, promiseMsg, promiseSig }) {
-    return [Chain.ed25519(pk(notary).toBytes(), promiseMsg, promiseSig), this.ix('prove_late', { receipt: Uint8Array.from(receipt) }, this.faultAccounts({ prover, recipient, notary, batchLog }))];
+  proveLateIxs({ prover, recipient, notary, batchLog, seq, index, leaf, issueSlot, promiseMsg, promiseSig }) {
+    return [Chain.ed25519(pk(notary).toBytes(), promiseMsg, promiseSig),
+      this.ix('prove_late', { seq: BigInt(seq), index, leaf: Uint8Array.from(leaf), issue_slot: BigInt(issueSlot) }, this.faultAccounts({ prover, recipient, notary, batchLog }))];
   }
-  /** heads: [{size, root, msg, sig}] one or two */
+  /** heads: [{size, root, first_after_slot, last_after_slot, msg, sig}] one (against the chain) or two */
   proveEquivocationIxs({ prover, recipient, notary, batchLog, seq, heads }) {
+    const h = x => ({ size: x.size, root: Uint8Array.from(x.root), first_after_slot: BigInt(x.first_after_slot), last_after_slot: BigInt(x.last_after_slot) });
     const [a, b] = heads;
-    return [...heads.map(h => Chain.ed25519(pk(notary).toBytes(), h.msg, h.sig)),
-      this.ix('prove_equivocation', { seq: BigInt(seq), a: { size: a.size, root: Uint8Array.from(a.root) }, b: b ? { size: b.size, root: Uint8Array.from(b.root) } : null }, this.faultAccounts({ prover, recipient, notary, batchLog }))];
+    return [...heads.map(x => Chain.ed25519(pk(notary).toBytes(), x.msg, x.sig)),
+      this.ix('prove_equivocation', { seq: BigInt(seq), a: h(a), b: b ? h(b) : null }, this.faultAccounts({ prover, recipient, notary, batchLog }))];
   }
 
   /** a confirmed transaction with logs (maxSupportedTransactionVersion: 1, the Agave rule) */

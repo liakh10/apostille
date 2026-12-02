@@ -24,13 +24,14 @@ test('idl coder: instruction data = discriminator ‖ borsh args, accounts in ID
   ch.foldEpochIx({ payer: notary, notary, n: 0n, batchLog: log });
   ch.registerWitnessIx({ key: notary, owner: notary, bond: 1n });
   ch.vouchNotaryIx({ witness: notary, notary });
-  const pm = randomBytes(63), sig = randomBytes(64);
-  const [ed, pr] = ch.proveOmissionIxs({ prover: notary, recipient: notary, notary, batchLog: log, seq: 1n, index: 0, leaf: root, other: root, proof: [], promiseMsg: pm, promiseSig: sig });
+  const sig = randomBytes(64);
+  const pm135 = randomBytes(135);
+  const [ed, pr] = ch.proveOmissionIxs({ prover: notary, recipient: notary, notary, batchLog: log, seq: 1n, index: 0, leaf: root, issueSlot: 5n, other: root, proof: [], promiseMsg: pm135, promiseSig: sig });
   assert.equal(ed.programId.toBase58(), 'Ed25519SigVerify111111111111111111111111111');
-  assert.equal(ed.data.length, 112 + 63);
+  assert.equal(ed.data.length, 112 + 135);
   assert.equal(pr.keys.at(-1).pubkey.toBase58(), 'Sysvar1nstructions1111111111111111111111111');
-  ch.proveLateIxs({ prover: notary, recipient: notary, notary, batchLog: log, receipt: randomBytes(300), promiseMsg: pm, promiseSig: sig });
-  const eq = ch.proveEquivocationIxs({ prover: notary, recipient: notary, notary, batchLog: log, seq: 1n, heads: [{ size: 3, root, msg: randomBytes(124), sig }, { size: 4, root, msg: randomBytes(124), sig }] });
+  ch.proveLateIxs({ prover: notary, recipient: notary, notary, batchLog: log, seq: 1n, index: 0, leaf: root, issueSlot: 5n, promiseMsg: pm135, promiseSig: sig });
+  const eq = ch.proveEquivocationIxs({ prover: notary, recipient: notary, notary, batchLog: log, seq: 1n, heads: [{ size: 3, root, first_after_slot: 1n, last_after_slot: 2n, msg: randomBytes(140), sig }, { size: 4, root, first_after_slot: 1n, last_after_slot: 2n, msg: randomBytes(140), sig }] });
   assert.equal(eq.length, 3);
 });
 
@@ -54,17 +55,17 @@ test('idl coder: events decode from "Program data:" logs, nested CPI callers are
 
 test('BatchLog raw layout: entries and cosigner sets by seq', () => {
   const ring = 16, cring = 8;
-  const d = new Uint8Array(8 + 64 + ring * 56 + cring * 80);
+  const d = new Uint8Array(8 + 64 + ring * 88 + cring * 80);
   const notary = randomBytes(32);
   d.set(notary, 8); d.set(u32le(ring), 40); d.set(u32le(cring), 44);
-  const at = 72 + (21 % ring) * 56, root = randomBytes(32);
-  d.set(u64le(21), at); d.set(root, at + 8); d.set(u32le(5), at + 40); d[at + 44] = 2; d[at + 45] = 1; d.set(u64le(999), at + 48);
-  const cat = 72 + ring * 56 + (21 % cring) * 80;
+  const at = 72 + (21 % ring) * 88, root = randomBytes(32);
+  d.set(u64le(21), at); d.set(root, at + 8); d.set(u32le(5), at + 40); d[at + 44] = 2; d[at + 45] = 1; d.set(u64le(999), at + 48); d.set(root, at + 56);
+  const cat = 72 + ring * 88 + (21 % cring) * 80;
   d.set(u64le(21), cat); d.set(u32le(4), cat + 8); d.set(u32le(9), cat + 12); d[cat + 72] = 2;
   const p = parseBatchLog(d);
   assert.equal(p.notary, b58(notary));
   const e = p.entry(21n);
-  assert.equal(e.size, 5); assert.equal(e.posted_slot, 999n); assert.deepEqual(e.root, Uint8Array.from(root));
+  assert.equal(e.size, 5); assert.equal(e.posted_slot, 999n); assert.deepEqual(e.signers_hash, Uint8Array.from(root)); assert.deepEqual(e.root, Uint8Array.from(root));
   assert.equal(p.entry(5n), null);
   assert.deepEqual(p.cosigners(21n).signers, [4, 9]);
   assert.equal(p.cosigners(13n), null);

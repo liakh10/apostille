@@ -64,6 +64,10 @@ test('receipt: borsh round trip, strict decode, view round trip, leaf tag', () =
   assert.ok(equal(encodeReceipt(receiptFromView(JSON.parse(JSON.stringify(receiptView(d))))), b));
   assert.ok(equal(leafOf(b), sha256(Uint8Array.of(0), 'APOSTILLE-1', b)));
   assert.throws(() => encodeReceipt({ ...r, model_reported: 'x'.repeat(65) }), /64/);
+  assert.throws(() => encodeReceipt({ ...r, usage_in: 2 ** 32 }), /range/);
+  assert.throws(() => encodeReceipt({ ...r, usage_in: -1 }), /range/);
+  assert.throws(() => decodeReceipt(encodeReceipt({ ...r, flags: 0x100 })), /reserved/);
+  assert.throws(() => decodeReceipt(encodeReceipt({ ...r, flags: 3 << 3 })), /grade/);
 });
 
 test('derived values: sample index in range and witness-specific, epoch leaf, measurement, report_data', () => {
@@ -72,8 +76,8 @@ test('derived values: sample index in range and witness-specific, epoch leaf, me
   for (let i = 0; i < 50; i++) { const s = sampleIndex(rt, randomBytes(32), 4096); assert.ok(s >= 0 && s < 4096); seen.add(s); }
   assert.ok(seen.size > 40);
   assert.equal(sampleIndex(rt, randomBytes(32), 1), 0);
-  assert.equal(batchLeaf(5n, 9, rt, 100n, 3).length, 32);
-  assert.notDeepEqual(batchLeaf(5n, 9, rt, 100n, 3), batchLeaf(5n, 10, rt, 100n, 3));
+  assert.equal(batchLeaf(5n, 9, rt, 100n, 3, new Uint8Array(32)).length, 32);
+  assert.notDeepEqual(batchLeaf(5n, 9, rt, 100n, 3, new Uint8Array(32)), batchLeaf(5n, 10, rt, 100n, 3, new Uint8Array(32)));
   assert.equal(measurementDigest('tdx', new Uint8Array(224)).length, 32);
   assert.throws(() => measurementDigest('snp', new Uint8Array(81)));
   const rd = reportData(PROGRAM, randomBytes(32));

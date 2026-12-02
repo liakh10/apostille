@@ -5,7 +5,7 @@ import { concat, sha256, u8, u16le, u32le, u64le, enc, dec, equal, edVerify32, b
 
 export const TAG = {
   LEAF: 'APOSTILLE-1', PROMISE: 'APOSTILLE-PROMISE-1', HEAD: 'APOSTILLE-HEAD-1', NOTARY: 'APOSTILLE-NOTARY-1',
-  COSIGN: 'APOSTILLE-COSIGN-1', BATCH: 'APOSTILLE-BATCH-1', MEASURE: 'APOSTILLE-MEASURE-1',
+  COSIGN: 'APOSTILLE-COSIGN-1', BATCH: 'APOSTILLE-BATCH-2', MEASURE: 'APOSTILLE-MEASURE-1',
 };
 export const FLAG = { STREAMED: 1, SALTED: 2, PUBLISHED: 4, GRADE_SHIFT: 3, GRADE_MASK: 0b11000, UPSTREAM_ERROR: 32, EXEMPT: 64, X402: 128 };
 export const gradeOf = flags => (flags & FLAG.GRADE_MASK) >> FLAG.GRADE_SHIFT; // 0 B, 1 A, 2 A+
@@ -25,11 +25,12 @@ export function encodeReceipt(r) {
   for (const [k, t] of FIELDS) {
     const v = r[k];
     if (v === undefined || v === null) throw new Error(`receipt field ${k} missing`);
+    const range = (max) => { const n = BigInt(v); if (n < 0n || n > max) throw new Error(`${k} out of range`); return n; };
     switch (t) {
-      case 'u8': parts.push(u8(v)); break;
-      case 'u16': parts.push(u16le(v)); break;
-      case 'u32': parts.push(u32le(v)); break;
-      case 'u64': parts.push(u64le(BigInt(v))); break;
+      case 'u8': parts.push(u8(range(0xffn))); break;
+      case 'u16': parts.push(u16le(range(0xffffn))); break;
+      case 'u32': parts.push(u32le(range(0xffffffffn))); break;
+      case 'u64': parts.push(u64le(range(0xffffffffffffffffn))); break;
       case 'pk': case 'b32': if (v.length !== 32) throw new Error(`${k} must be 32 bytes`); parts.push(Uint8Array.from(v)); break;
       case 'str64': { const b = typeof v === 'string' ? enc.encode(v) : v; if (b.length > 64) throw new Error(`${k} over 64 bytes`); parts.push(u8(b.length), b); break; }
     }
@@ -55,6 +56,8 @@ export function decodeReceipt(b) {
   }
   if (o !== b.length) throw new Error(`receipt has ${b.length - o} trailing bytes`);
   if (r.version !== 1) throw new Error(`receipt version ${r.version}`);
+  if (r.flags & 0xff00) throw new Error('reserved flag bits set');
+  if (gradeOf(r.flags) > 2) throw new Error('grade 3 is reserved');
   return r;
 }
 
@@ -78,9 +81,12 @@ export function sampleIndex(root, witness, size) {
   return v % size;
 }
 
-/** CONTRACT §6 as the program folds it (bytes.rs batch_leaf): sha256(0x00 ‖ "APOSTILLE-BATCH-1" ‖ u64 seq ‖ u32 size ‖ root ‖
-    u64 posted_slot ‖ u8 cosigns), cosigns frozen when the cosign window ends (fold_epoch waits for it) */
-export const batchLeaf = (seq, size, root, postedSlot, cosigns) => sha256(Uint8Array.of(0), TAG.BATCH, u64le(seq), u32le(size), root, u64le(postedSlot), u8(cosigns));
+/** CONTRACT §6 as the program folds it (bytes.rs batch_leaf, v2): sha256(0x00 ‖ "APOSTILLE-BATCH-2" ‖ u64 seq ‖ u32 size ‖ root ‖
+    u64 posted_slot ‖ u8 cosigns ‖ signers_hash), frozen when the cosign window ends (fold_epoch waits for it) */
+export const batchLeaf = (seq, size, root, postedSlot, cosigns, signersHash) => sha256(Uint8Array.of(0), TAG.BATCH, u64le(seq), u32le(size), root, u64le(postedSlot), u8(cosigns), signersHash);
+/** the cosigner chain (FZ-04): h0 = 32 zero bytes, h(i+1) = sha256(h(i) ‖ witness) in cosign order */
+export const signersNext = (h, witness) => sha256(h, witness);
+export const signersHash = witnesses => witnesses.reduce((h, w) => signersNext(h, w), new Uint8Array(32));
 
 /** CONTRACT §5 */
 export const reportData = (programId, notary) => concat(sha256(TAG.NOTARY, programId, notary), new Uint8Array(32));

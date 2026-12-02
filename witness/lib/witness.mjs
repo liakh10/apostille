@@ -120,7 +120,7 @@ export class Witness {
       if (this.prove && batch && (codes.includes('CHAIN_ROOT') || codes.includes('CHAIN_SIZE')) && !codes.includes('HEAD_SIG') && !this.state.proven[`${notaryKey}/${seq}`]) {
         try {
           const msg = headMsg(this.chain.program.toBytes(), fromB58(notaryKey, 32), batch.head);
-          const sig = await this.chain.send(this.chain.proveEquivocationIxs({ prover: this.me, recipient: this.owner, notary: notaryKey, batchLog: n.batch_log, seq: BigInt(seq), heads: [{ size: batch.head.size, root: batch.head.root, msg, sig: batch.head.head_sig }] }), [this.key]);
+          const sig = await this.chain.send(this.chain.proveEquivocationIxs({ prover: this.me, recipient: this.owner, notary: notaryKey, batchLog: n.batch_log, seq: BigInt(seq), heads: [{ ...batch.head, msg, sig: batch.head.head_sig }] }), [this.key]);
           this.state.proven[`${notaryKey}/${seq}`] = sig;
           this.log(`proved equivocation of ${notaryKey} at batch ${seq}: ${sig}`);
           return { refused: { seq: String(seq), codes }, proven: { notary: notaryKey, seq: String(seq), kind: 'equivocation', sig } };
