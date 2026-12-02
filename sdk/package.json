@@ -1,0 +1,24 @@
+{
+  "name": "@apostille/sdk",
+  "version": "0.1.0",
+  "description": "Apostille SDK: verify AI-call receipts offline (leaf, promise, batch proof, signed head, salted commits), decode receipts, make tab tokens, point any AI client at the gateway with one env helper.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "README.md"],
+  "sideEffects": false,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/",
+    "sync-idl": "node scripts/sync-idl.mjs"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

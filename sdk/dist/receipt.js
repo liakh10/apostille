@@ -1,0 +1,217 @@
+/**
+ * CONTRACT §3: the APOSTILLE-1 receipt, its leaf, the promise and the signed head.
+ * The field order lives in one table (RECEIPT_LAYOUT) so a contract change is a one-line edit plus new vectors.
+ */
+import { concat, ed25519Verify, equalBytes, fromHex, sha256, toHex, u16le, u32le, u64le, utf8 } from "./bytes.js";
+import { decodeBase58, encodeBase58, toAddressBytes } from "./base58.js";
+export const TAG_LEAF = "APOSTILLE-1";
+export const TAG_PROMISE = "APOSTILLE-PROMISE-1";
+export const TAG_HEAD = "APOSTILLE-HEAD-1";
+export const TAG_TAB = "APOSTILLE-TAB-1";
+export const TAG_FEED = "APOSTILLE-FEED-1";
+export const MAX_MODEL_BYTES = 64;
+/** CONTRACT §3 field order. Edit here (and only here) when the program agent fixes the layout. */
+export const RECEIPT_LAYOUT = [
+    ["version", "u8"],
+    ["notary", "pubkey"],
+    ["batch_seq", "u64"],
+    ["leaf_index", "u32"],
+    ["provider_id", "u16"],
+    ["endpoint_id", "u16"],
+    ["model_requested", "str64"],
+    ["model_reported", "str64"],
+    ["request_commit", "hash"],
+    ["response_commit", "hash"],
+    ["usage_in", "u32"],
+    ["usage_out", "u32"],
+    ["provider_request_id_hash", "hash"],
+    ["tls_spki_hash", "hash"],
+    ["after_blockhash", "hash"],
+    ["after_slot", "u64"],
+    ["t_start_ms", "u64"],
+    ["t_end_ms", "u64"],
+    ["tab", "pubkey"],
+    ["flags", "u16"],
+];
+export const PROVIDERS = { 1: "anthropic", 2: "openai", 3: "google", 4: "xai", 5: "openrouter" };
+export const PROVIDER_IDS = Object.fromEntries(Object.entries(PROVIDERS).map(([k, v]) => [v, Number(k)]));
+export const GRADES = ["B", "A", "A+"];
+export function decodeFlags(flags) {
+    const g = (flags >> 3) & 0b11;
+    return {
+        streamed: (flags & 1) !== 0,
+        salted: (flags & 2) !== 0,
+        published: (flags & 4) !== 0,
+        grade: GRADES[g] ?? "unknown",
+        upstream_error: (flags & 32) !== 0,
+        exempt: (flags & 64) !== 0,
+        x402: (flags & 128) !== 0,
+    };
+}
+export function encodeFlags(f) {
+    const g = f.grade && f.grade !== "unknown" ? GRADES.indexOf(f.grade) : 0;
+    return (f.streamed ? 1 : 0) | (f.salted ? 2 : 0) | (f.published ? 4 : 0) | ((g & 3) << 3) | (f.upstream_error ? 32 : 0) | (f.exempt ? 64 : 0) | (f.x402 ? 128 : 0);
+}
+const ZERO32 = "11111111111111111111111111111111";
+function hex32(v, field) {
+    const b = typeof v === "string" ? fromHex(v) : v;
+    if (b.length !== 32)
+        throw new Error(`${field}: expected 32 bytes, got ${b.length}`);
+    return b;
+}
+function u64(v, field) {
+    const x = BigInt(v);
+    if (x < 0n || x >= 1n << 64n)
+        throw new Error(`${field}: out of u64 range`);
+    return u64le(x);
+}
+function uint(v, bits, field) {
+    if (!Number.isInteger(v) || v < 0 || v >= 2 ** bits)
+        throw new Error(`${field}: out of u${bits} range`);
+    return v;
+}
+/** borsh(Receipt) per RECEIPT_LAYOUT. Throws on any out-of-range field. */
+export function encodeReceipt(r) {
+    const parts = [];
+    for (const [name, kind] of RECEIPT_LAYOUT) {
+        const v = r[name];
+        if (v === undefined || v === null)
+            throw new Error(`receipt.${name} is missing`);
+        switch (kind) {
+            case "u8":
+                parts.push(Uint8Array.of(uint(v, 8, name)));
+                break;
+            case "u16":
+                parts.push(u16le(uint(v, 16, name)));
+                break;
+            case "u32":
+                parts.push(u32le(uint(v, 32, name)));
+                break;
+            case "u64":
+                parts.push(u64(v, name));
+                break;
+            case "pubkey":
+                parts.push(toAddressBytes(v || ZERO32));
+                break;
+            case "hash":
+                parts.push(hex32(v, name));
+                break;
+            case "str64": {
+                const s = utf8(String(v));
+                if (s.length > MAX_MODEL_BYTES)
+                    throw new Error(`${name}: at most ${MAX_MODEL_BYTES} bytes`);
+                parts.push(Uint8Array.of(s.length), s);
+                break;
+            }
+        }
+    }
+    return concat(...parts);
+}
+/** Decode borsh(Receipt). Rejects trailing bytes, invalid UTF-8 and over-long strings. */
+export function decodeReceipt(b) {
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    let o = 0;
+    const need = (n) => {
+        if (o + n > b.length)
+            throw new Error("receipt bytes too short");
+    };
+    const out = {};
+    for (const [name, kind] of RECEIPT_LAYOUT) {
+        switch (kind) {
+            case "u8":
+                need(1);
+                out[name] = b[o];
+                o += 1;
+                break;
+            case "u16":
+                need(2);
+                out[name] = dv.getUint16(o, true);
+                o += 2;
+                break;
+            case "u32":
+                need(4);
+                out[name] = dv.getUint32(o, true);
+                o += 4;
+                break;
+            case "u64":
+                need(8);
+                out[name] = dv.getBigUint64(o, true).toString();
+                o += 8;
+                break;
+            case "pubkey":
+                need(32);
+                out[name] = encodeBase58(b.subarray(o, o + 32));
+                o += 32;
+                break;
+            case "hash":
+                need(32);
+                out[name] = toHex(b.subarray(o, o + 32));
+                o += 32;
+                break;
+            case "str64": {
+                need(1);
+                const n = b[o];
+                o += 1;
+                if (n > MAX_MODEL_BYTES)
+                    throw new Error(`${name}: longer than ${MAX_MODEL_BYTES} bytes`);
+                need(n);
+                out[name] = new TextDecoder("utf-8", { fatal: true }).decode(b.subarray(o, o + n));
+                o += n;
+                break;
+            }
+        }
+    }
+    if (o !== b.length)
+        throw new Error(`receipt has ${b.length - o} trailing bytes`);
+    return out;
+}
+/** leaf = sha256(0x00 ‖ "APOSTILLE-1" ‖ borsh(Receipt)); this is also the RFC 9162 leaf hash in the batch tree. */
+export function leafOf(receipt) {
+    const bytes = receipt instanceof Uint8Array ? receipt : encodeReceipt(receipt);
+    return sha256(Uint8Array.of(0), utf8(TAG_LEAF), bytes);
+}
+/** The 63-byte message a notary signs when it issues a receipt (the index is fixed at issuance). */
+export function promiseMessage(batchSeq, leafIndex, leaf) {
+    return concat(utf8(TAG_PROMISE), u64le(BigInt(batchSeq)), u32le(leafIndex), hex32(leaf, "leaf"));
+}
+export function verifyPromise(args) {
+    const sig = typeof args.signature === "string" ? decodeSig(args.signature) : args.signature;
+    return ed25519Verify(toAddressBytes(args.notary), promiseMessage(args.batchSeq, args.leafIndex, args.leaf), sig);
+}
+/** "APOSTILLE-HEAD-1" ‖ program_id ‖ notary ‖ u64 seq ‖ u32 size ‖ root ‖ u64 first_after_slot ‖ u64 last_after_slot (every post_batch arg is signed). */
+export function headMessage(programId, notary, batchSeq, size, root, firstAfterSlot, lastAfterSlot) {
+    return concat(utf8(TAG_HEAD), toAddressBytes(programId), toAddressBytes(notary), u64le(BigInt(batchSeq)), u32le(size), hex32(root, "root"), u64le(BigInt(firstAfterSlot)), u64le(BigInt(lastAfterSlot)));
+}
+export function verifyHead(args) {
+    const sig = typeof args.signature === "string" ? decodeSig(args.signature) : args.signature;
+    return ed25519Verify(toAddressBytes(args.notary), headMessage(args.programId, args.notary, args.batchSeq, args.size, args.root, args.firstAfterSlot, args.lastAfterSlot), sig);
+}
+/** Signatures travel as hex (128 chars) or base58 (Solana style). */
+export function decodeSig(s) {
+    if (/^[0-9a-fA-F]{128}$/.test(s))
+        return fromHex(s);
+    const b = decodeBase58(s);
+    if (b.length !== 64)
+        throw new Error("a signature is 64 bytes");
+    return b;
+}
+/** Human summary of a receipt's fixed facts (no network). */
+export function describe(r) {
+    const f = decodeFlags(r.flags);
+    return {
+        provider: PROVIDERS[r.provider_id] ?? `provider#${r.provider_id}`,
+        model_requested: r.model_requested,
+        model_reported: r.model_reported,
+        grade: f.grade,
+        streamed: f.streamed,
+        salted: f.salted,
+        published: f.published,
+        upstream_error: f.upstream_error,
+        exempt: f.exempt,
+        x402: f.x402,
+        tokens: { in: r.usage_in, out: r.usage_out },
+        after_slot: r.after_slot,
+        tab: r.tab === ZERO32 ? null : r.tab,
+    };
+}
+export { equalBytes };

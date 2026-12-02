@@ -1,0 +1,159 @@
+/**
+ * Offline verification of a receipt bundle (CONTRACT §10). No network: every check here runs on the bytes in hand.
+ * Chain checks (the batch root is the one on chain, the notary is active, witness count) live in chain.ts.
+ */
+import { fromBase64, toHex, equalBytes, fromHex } from "./bytes.js";
+import { commit } from "./canonical.js";
+import { verifyInclusion } from "./merkle.js";
+import { decodeFlags, decodeReceipt, describe, encodeReceipt, leafOf, verifyHead, verifyPromise, type Grade, type Receipt } from "./receipt.js";
+
+export const BUNDLE_FORMAT = "apostille-bundle-1";
+
+/**
+ * The receipt view (CONTRACT §10): what `GET /v1/receipts/:id` and the gateway's `GET /r/:id` return, what the CLI and MCP verify.
+ * Bytes are lowercase hex, pubkeys base58, u64 decimal strings.
+ */
+export interface Bundle {
+  format?: string;
+  id?: string;
+  program_id?: string;
+  grade?: string;
+  status?: "promised" | "batched" | "witnessed" | "faulted";
+  provider?: string;
+  endpoint?: string;
+  receipt: Receipt;
+  /** borsh(Receipt), base64. When present it must encode to the same bytes as `receipt`. */
+  receipt_bytes?: string;
+  leaf?: string;
+  promise_sig: string;
+  batch?: {
+    seq: string;
+    size: number;
+    root: string;
+    first_after_slot?: string;
+    last_after_slot?: string;
+    head_sig?: string;
+    slot?: number | string;
+    tx?: string;
+    cosigns?: { witness: string; slot: number | string }[];
+    quorum?: number;
+  } | null;
+  proof?: { index: number; size: number; path: string[] } | null;
+  epoch?: { n: string; root: string; index: number; size: number; path: string[] } | null;
+  /** opt-in plaintext: the salt and the canonical request/response, so anyone can recompute both commits */
+  published?: Reveal | null;
+}
+
+export interface Reveal {
+  salt: string;
+  /** canonical request: bytes as base64 under `request_b64`, or a JSON value (canonicalised with JCS) */
+  request?: unknown;
+  request_b64?: string;
+  response?: unknown;
+  response_b64?: string;
+}
+
+export interface Check {
+  name: string;
+  ok: boolean;
+  detail?: string;
+}
+
+export type Level = "invalid" | "promised" | "included" | "epoch";
+
+export interface VerifyResult {
+  ok: boolean;
+  level: Level;
+  grade: Grade | "unknown";
+  leaf: string;
+  checks: Check[];
+  summary: ReturnType<typeof describe> | null;
+}
+
+function fail(checks: Check[], leaf = ""): VerifyResult {
+  return { ok: false, level: "invalid", grade: "unknown", leaf, checks, summary: null };
+}
+
+/**
+ * Verify a bundle offline:
+ *  1. the receipt encodes (and, if given, `receipt_bytes` decode to the same receipt),
+ *  2. the leaf is sha256(0x00 ‖ "APOSTILLE-1" ‖ borsh(receipt)),
+ *  3. the notary's promise signature over (seq, index, leaf),
+ *  4. if a batch is given: the RFC 9162 inclusion proof at `leaf_index` against the batch root, and the notary's signed head,
+ *  5. if an epoch proof is given: the batch root's inclusion in the epoch root,
+ *  6. if a reveal is given (or passed in opts): the salted request/response commits.
+ * The result's `level` says how far it got; `ok` is false if any check that ran failed.
+ */
+export async function verifyBundle(bundle: Bundle, opts: { programId?: string; reveal?: Reveal; expectRoot?: string } = {}): Promise<VerifyResult> {
+  const checks: Check[] = [];
+  if (bundle.format && bundle.format !== BUNDLE_FORMAT) return fail([{ name: "format", ok: false, detail: `unknown format ${bundle.format}` }]);
+
+  let bytes: Uint8Array;
+  let r: Receipt;
+  try {
+    bytes = encodeReceipt(bundle.receipt);
+    r = decodeReceipt(bytes);
+    checks.push({ name: "receipt encodes", ok: true, detail: `${bytes.length} bytes` });
+  } catch (e) {
+    return fail([{ name: "receipt encodes", ok: false, detail: (e as Error).message }]);
+  }
+  if (r.version !== 1) return fail([...checks, { name: "version", ok: false, detail: `version ${r.version}, this SDK knows 1` }]);
+  if (bundle.receipt_bytes) {
+    const given = fromBase64(bundle.receipt_bytes);
+    checks.push({ name: "receipt bytes match fields", ok: equalBytes(given, bytes) });
+  }
+
+  const leaf = await leafOf(bytes);
+  const leafHex = toHex(leaf);
+  if (bundle.leaf) checks.push({ name: "leaf hash", ok: bundle.leaf.toLowerCase() === leafHex, detail: leafHex });
+
+  let promiseOk = false;
+  try {
+    promiseOk = await verifyPromise({ notary: r.notary, batchSeq: r.batch_seq, leafIndex: r.leaf_index, leaf, signature: bundle.promise_sig });
+  } catch (e) {
+    checks.push({ name: "promise signature", ok: false, detail: (e as Error).message });
+  }
+  if (!checks.some((c) => c.name === "promise signature")) checks.push({ name: "promise signature", ok: promiseOk, detail: `notary ${r.notary}` });
+
+  let level: Level = "promised";
+  const b = bundle.batch;
+  if (b && bundle.proof) {
+    const p = bundle.proof;
+    const sameBatch = BigInt(b.seq) === BigInt(r.batch_seq) && p.index === r.leaf_index && p.size === b.size;
+    checks.push({ name: "proof is for this receipt's place", ok: sameBatch, detail: `seq ${b.seq}, index ${p.index} of ${p.size}` });
+    const incl = await verifyInclusion({ leafHash: leaf, index: p.index, treeSize: p.size, path: p.path, rootHash: b.root });
+    checks.push({ name: "inclusion in batch root", ok: incl, detail: b.root });
+    if (opts.expectRoot) checks.push({ name: "batch root equals the expected root", ok: opts.expectRoot.toLowerCase() === b.root.toLowerCase() });
+    const programId = opts.programId ?? bundle.program_id;
+    if (b.head_sig && programId && b.first_after_slot !== undefined && b.last_after_slot !== undefined) {
+      let headOk = false;
+      try {
+        headOk = await verifyHead({ programId, notary: r.notary, batchSeq: b.seq, size: b.size, root: b.root, firstAfterSlot: b.first_after_slot, lastAfterSlot: b.last_after_slot, signature: b.head_sig });
+      } catch {
+        headOk = false;
+      }
+      checks.push({ name: "notary's signed head", ok: headOk });
+      const after = BigInt(r.after_slot);
+      checks.push({ name: "receipt slot inside the batch window", ok: after >= BigInt(b.first_after_slot) && after <= BigInt(b.last_after_slot), detail: `${b.first_after_slot}..${b.last_after_slot}` });
+    }
+    if (sameBatch && incl) level = "included";
+    if (bundle.epoch && level === "included") {
+      const e = bundle.epoch;
+      const ok = await verifyInclusion({ leafHash: fromHex(b.root), index: e.index, treeSize: e.size, path: e.path, rootHash: e.root });
+      checks.push({ name: "batch root in epoch root", ok, detail: `epoch ${e.n}` });
+      if (ok) level = "epoch";
+    }
+  }
+
+  const reveal = opts.reveal ?? bundle.published ?? null;
+  if (reveal) {
+    const salt = fromHex(reveal.salt);
+    const req = reveal.request_b64 !== undefined ? fromBase64(reveal.request_b64) : reveal.request;
+    const res = reveal.response_b64 !== undefined ? fromBase64(reveal.response_b64) : reveal.response;
+    if (req !== undefined) checks.push({ name: "request matches request_commit", ok: (await commit(salt, req as any)) === r.request_commit });
+    if (res !== undefined) checks.push({ name: "response matches response_commit", ok: (await commit(salt, res as any)) === r.response_commit });
+  }
+
+  const ok = checks.every((c) => c.ok);
+  return { ok, level: ok ? level : "invalid", grade: decodeFlags(r.flags).grade, leaf: leafHex, checks, summary: describe(r) };
+}

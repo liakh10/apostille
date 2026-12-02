@@ -1,0 +1,48 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as sdk from "../dist/index.js";
+
+test("tab tokens: make, parse, verify, expire, reject forgeries", async () => {
+  const s = await sdk.newSessionKey();
+  const tab = sdk.encodeBase58(new Uint8Array(32).fill(3));
+  const token = await sdk.makeTabToken({ tab, expiresSlot: 5000n, sessionSecretKey: s.seed });
+  assert.match(token, /^[A-Za-z0-9_-]+$/);
+  assert.equal(sdk.fromBase64Url(token).length, sdk.TOKEN_LEN);
+  const p = sdk.parseTabToken(token);
+  assert.equal(p.tab, tab);
+  assert.equal(p.expiresSlot, "5000");
+  assert.equal(p.sessionPublicKey, s.publicKey);
+  const hash = await sdk.sessionKeyHash(s.publicKey);
+  assert.match(hash, /^[0-9a-f]{64}$/);
+  assert.deepEqual(await sdk.verifyTabToken(token, { currentSlot: 4999, sessionKeyHash: hash }), { ok: true, tab, sessionPublicKey: s.publicKey, expiresSlot: "5000" });
+  assert.equal((await sdk.verifyTabToken(token, { currentSlot: 5001 })).reason, "expired");
+  const other = await sdk.newSessionKey();
+  assert.equal((await sdk.verifyTabToken(token, { sessionKeyHash: await sdk.sessionKeyHash(other.publicKey) })).reason, "session key is not this tab's");
+  const raw = sdk.fromBase64Url(token);
+  raw[67] ^= 1; // bump expires_slot
+  assert.equal((await sdk.verifyTabToken(sdk.toBase64Url(raw))).reason, "bad signature");
+  const swapped = sdk.fromBase64Url(token);
+  swapped.set(sdk.decodeBase58(other.publicKey), 32); // another session key cannot adopt this signature
+  assert.equal((await sdk.verifyTabToken(sdk.toBase64Url(swapped))).ok, false);
+  assert.equal((await sdk.verifyTabToken("abc")).ok, false);
+  // a 64-byte Solana secret key signs the same as its seed
+  const full = sdk.concat(s.seed, sdk.decodeBase58(s.publicKey));
+  assert.equal(await sdk.makeTabToken({ tab, expiresSlot: 5000n, sessionSecretKey: full }), token);
+});
+
+test("wrapEnv sets every client's base URL and keeps provider keys out", () => {
+  const env = sdk.wrapEnv({ gateway: "http://127.0.0.1:5891/", tabToken: "TOK" });
+  assert.equal(env.ANTHROPIC_BASE_URL, "http://127.0.0.1:5891/anthropic");
+  assert.equal(env.ANTHROPIC_CUSTOM_HEADERS, "Apostille-Tab: TOK");
+  assert.equal(env.OPENAI_BASE_URL, "http://127.0.0.1:5891/t/TOK/openai/v1");
+  assert.equal(env.OPENROUTER_BASE_URL, "http://127.0.0.1:5891/t/TOK/openrouter/v1");
+  for (const k of Object.keys(env)) assert.ok(!/API_KEY/.test(k));
+  const p = sdk.wrapEnv({ gateway: "http://g", tabToken: "TOK", mode: "path", providers: ["anthropic"] });
+  assert.deepEqual(p, { APOSTILLE_GATEWAY: "http://g", APOSTILLE_TAB: "TOK", ANTHROPIC_BASE_URL: "http://g/t/TOK/anthropic" });
+  const anon = sdk.wrapEnv({ gateway: "http://g", publish: true });
+  assert.equal(anon.OPENAI_BASE_URL, "http://g/openai/v1");
+  assert.equal(anon.ANTHROPIC_CUSTOM_HEADERS, "Apostille-Publish: 1");
+  assert.equal(sdk.shellExports({ A: "it's" }), "export A='it'\\''s'");
+  assert.deepEqual(sdk.readApostilleHeaders({ "Apostille-Id": "x" }), { id: "x", receiptUrl: null, salt: null, promise: null });
+  assert.equal(sdk.readApostilleHeaders(new Headers({ "apostille-id": "y" })).id, "y");
+});
