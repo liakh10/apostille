@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { cardSVG } from '../ui/card.js';
+import { cardSVG, SPECIMEN } from '../ui/card.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(here, '..');
@@ -72,9 +72,10 @@ export default async function handler(req, res) {
   ready ||= init();
   fonts ||= loadFonts();
   await ready;
-  const view = id === 'home' ? null : await receipt(req, id);
+  const specimen = id === 'specimen';
+  const view = id === 'home' ? null : specimen ? SPECIMEN : await receipt(req, id);
   if (id !== 'home' && !view) { res.statusCode = 404; res.setHeader('content-type', 'text/plain'); return res.end('unknown receipt'); }
-  const svg = cardSVG(view, { host: domain(req) });
+  const svg = cardSVG(view, { host: domain(req), specimen });
   const { Resvg } = require('@resvg/resvg-wasm');
   const fontBuffers = await fonts;
   const r = new Resvg(svg, { fitTo: { mode: 'width', value: 1200 }, font: { fontBuffers, defaultFontFamily: 'Courier Prime', loadSystemFonts: false } });
@@ -82,6 +83,6 @@ export default async function handler(req, res) {
   res.statusCode = 200;
   res.setHeader('content-type', 'image/png');
   // a receipt's card changes only while its batch lands and collects cosigns
-  res.setHeader('cache-control', view && view.status === 'witnessed' ? 'public, max-age=3600, s-maxage=86400' : 'public, max-age=30, s-maxage=60');
+  res.setHeader('cache-control', specimen || (view && view.status === 'witnessed') ? 'public, max-age=3600, s-maxage=86400' : 'public, max-age=30, s-maxage=60');
   res.end(Buffer.from(png));
 }

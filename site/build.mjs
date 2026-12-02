@@ -24,8 +24,11 @@ const cfg = k => (new RegExp(`const ${k}\\s*=\\s*["']([^"']*)["']`).exec(cfgText
 const domain = cfg('DOMAIN').replace(/^https?:\/\//, '').replace(/\/$/, '');
 const gateway = cfg('API_BASE').replace(/\/$/, '');
 // no domain yet: canonical and preview links stay relative to wherever the site is served; no gateway yet: a placeholder
-const site = { origin: domain ? `https://${domain}` : '', domain, api: gateway || 'https://<gateway>', hasGateway: !!gateway, x: cfg('X') };
+const vercelHost = (process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
+const originHost = domain || vercelHost;
+const site = { origin: originHost ? `https://${originHost}` : '', domain, api: gateway || 'https://<gateway>', hasGateway: !!gateway, x: cfg('X') };
 
+if (process.argv.includes('--print-origin')) { console.log(`origin ${site.origin}`); process.exit(0); }
 const outputs = new Map();
 const emit = (p, s) => outputs.set(p, s);
 const pages = new Set(['/', '/v1/openapi.json', '/llms.txt']);   // served by other parts

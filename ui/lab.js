@@ -87,5 +87,13 @@ $('[data-fault]').addEventListener('click', async () => {
   log(r.ok ? 'drill finished' : `drill hook: ${r.status}`, r.body);
 });
 
-health();
-setInterval(health, 10000);
+// the lab is a local harness: on any deployed host it says so and makes no requests
+const LOCAL = /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname);
+if (LOCAL) {
+  health();
+  setInterval(health, 10000);
+} else {
+  $('[data-health]').innerHTML = '<li data-ok="unknown"><i class="lamp"></i><b>Local harness</b><span>run node site/serve.mjs and open it on 127.0.0.1</span></li>';
+  for (const b of document.querySelectorAll('[data-call] button')) b.disabled = true;
+  $('[data-log]').textContent = 'Local harness: run node site/serve.mjs, then open http://127.0.0.1:5893/lab';
+}

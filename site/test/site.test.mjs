@@ -138,6 +138,18 @@ test('config: no domain or gateway we do not own is hardcoded; an unset gateway 
   }
 });
 
+test('specimen: the card says specimen, never sealed; X stays empty until the owner has the account', () => {
+  const svg = cardSVG(SPECIMEN, { specimen: true, host: 'example.test' });
+  assert.match(svg, /SPECIMEN, NOT A REAL CALL/);
+  assert.doesNotMatch(svg, /SEALED AI CALL/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8'), /const X = "";/);
+});
+
+test('build: DOMAIN wins, else the Vercel production URL gives absolute canonical and preview links', () => {
+  const out = execFileSync(process.execPath, ['-e', `process.env.VERCEL_PROJECT_PRODUCTION_URL='apostille-sol.example';process.argv.push('--print-origin');await import('./site/build.mjs')`], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, VERCEL_PROJECT_PRODUCTION_URL: 'apostille-sol.example' } });
+  assert.match(out, /origin https:\/\/apostille-sol\.example/);
+});
+
 test('copy: no em dash or Cyrillic in shipped UI code', () => {
   for (const f of fs.readdirSync(path.join(ROOT, 'ui')).filter(f => f.endsWith('.js') || f.endsWith('.css'))) {
     const s = fs.readFileSync(path.join(ROOT, 'ui', f), 'utf8');
@@ -178,6 +190,10 @@ test('server (fixtures): routes, receipt preview, card, 404', async t => {
   assert.equal(png.readUInt32BE(16), 1200);
   assert.equal(png.readUInt32BE(20), 630);
   assert.equal((await fetch(`${s.base}/api/card?id=nope-0-0`)).status, 404);
+  const sp = await fetch(`${s.base}/api/card?id=specimen`);   // the specimen card never touches the API
+  assert.equal(sp.status, 200);
+  assert.equal(sp.headers.get('content-type'), 'image/png');
+  assert.match(await (await fetch(`${s.base}/r/specimen`)).text(), /api\/card\?id=specimen/);
   assert.equal((await fetch(`${s.base}/nowhere`)).status, 404);
   assert.equal((await fetch(`${s.base}/.git/config`)).status, 404);
   assert.equal((await fetch(`${s.base}/node_modules/@resvg/resvg-wasm/package.json`)).status, 404);

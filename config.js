@@ -7,8 +7,8 @@ const DOMAIN = "";
 // The gateway base URL clients point at (ANTHROPIC_BASE_URL and friends). Empty = the one-setting line shows a placeholder
 // with no copy button. Set it once the lead deploys the gateway (or to https://api.<DOMAIN> after the domain).
 const API_BASE = "";
-// X profile (SPEC §14.1 default). Empty hides the button.
-const X = "https://x.com/apostillesol";
+// X profile. Stays empty until the owner creates the account (house rule); empty hides the button.
+const X = "";
 // Public API origin for /v1/* ("" = same origin as the site).
 const API = "";
 // Program id once deployed (CONTRACT §1).

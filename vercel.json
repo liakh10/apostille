@@ -4,7 +4,7 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "functions": {
-    "api/card.js": { "maxDuration": 30, "memory": 1024, "includeFiles": "{ui/card.js,ui/stamp.js,ui/fmt.js,ui/mark.js,ui/package.json,config.js,api/_card/*.ttf,node_modules/@resvg/resvg-wasm/**}" },
+    "api/card.js": { "maxDuration": 30, "memory": 1024, "includeFiles": "{ui/card.js,ui/specimen.js,ui/stamp.js,ui/fmt.js,ui/mark.js,ui/package.json,config.js,api/_card/*.ttf,node_modules/@resvg/resvg-wasm/**}" },
     "api/r.js": { "maxDuration": 15, "includeFiles": "{r.html,ui/stamp.js,ui/fmt.js}" },
     "api/v1/index.js": { "maxDuration": 15, "includeFiles": "{sdk/dist/**,api/v1/openapi.json,api/v1/package.json}" },
     "api/mcp.mjs": { "maxDuration": 30, "includeFiles": "{sdk/dist/**,mcp/core.js,mcp/tools.js,mcp/http.js,api/v1/*.js,api/v1/openapi.json}" }

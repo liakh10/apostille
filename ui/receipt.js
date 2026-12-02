@@ -3,6 +3,7 @@
 import { verifyBundle, requestCommit, responseCommit, parseStrictJson } from '/sdk/dist/index.js';
 import { receipt, notaries } from './data.js';
 import { normalize, stampSVG } from './stamp.js';
+import { SPECIMEN } from './specimen.js';
 import { esc, group, comma, hashGroups } from './fmt.js';
 import { copy } from './app.js';
 
@@ -40,10 +41,10 @@ const LABEL = {
 let bundle = null;
 let registered = null;
 
-function drawStamp(v) {
-  const s = normalize({ ...v, registered_grade: registered || undefined });
-  $('[data-stamp] .wide').innerHTML = stampSVG(s, { layout: 'wide', uid: 'rw', host: DOMAIN });
-  $('[data-stamp] .tall').innerHTML = stampSVG(s, { layout: 'tall', uid: 'rt', host: DOMAIN });
+function drawStamp(v, specimen = false) {
+  const s = normalize({ ...v, registered_grade: registered || v.registered_grade || undefined });
+  $('[data-stamp] .wide').innerHTML = stampSVG(s, { layout: 'wide', uid: 'rw', host: DOMAIN, specimen });
+  $('[data-stamp] .tall').innerHTML = stampSVG(s, { layout: 'tall', uid: 'rt', host: DOMAIN, specimen });
   return s;
 }
 
@@ -156,6 +157,13 @@ $('[data-reveal-form]').addEventListener('submit', async e => {
 async function main() {
   $('[data-rid]').textContent = id || 'no id';
   if (!id) { $('[data-rstate]').textContent = 'This link has no receipt id.'; return; }
+  if (id === 'specimen') {
+    // the sample stamp from the home page: drawn from built-in values, no API call, nothing to verify
+    drawStamp(SPECIMEN, true);
+    $('[data-rstate]').textContent = 'Specimen: sample values, not a real call. Every real receipt has a page like this one, with its checks.';
+    $('[data-checks]').innerHTML = `<li data-ok="null">${ICON.null}<span class="lbl">Nothing to verify on a specimen</span><span class="det">a real receipt runs every check here: leaf, promise, inclusion, signed head, batch on chain, witnesses, grade</span></li>`;
+    return;
+  }
   const [v, ns] = await Promise.all([receipt(id), notaries()]);
   if (!v || v.__missing) {
     $('[data-rstate]').textContent = v?.__missing ? 'No receipt with this id in the log. Receipts appear here as soon as the gateway issues them.' : 'The API is not answering right now. The receipt is safe in the log; try again shortly.';
