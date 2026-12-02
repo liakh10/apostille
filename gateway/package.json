@@ -4,14 +4,21 @@
   "private": true,
   "description": "Apostille gateway: the base URL that seals every model call (Anthropic, OpenAI Chat + Responses, Google, xAI, OpenRouter)",
   "type": "module",
-  "engines": { "node": ">=20.10" },
-  "bin": { "apostille-gateway": "bin/gateway.mjs" },
+  "engines": {
+    "node": ">=20.10"
+  },
+  "bin": {
+    "apostille-gateway": "bin/gateway.mjs"
+  },
   "scripts": {
     "start": "node bin/gateway.mjs",
     "keys": "node scripts/make-keys.mjs",
-    "test": "node --test --test-concurrency=1 test/*.test.mjs",
+    "test": "node --test --test-concurrency=1 --test-timeout=120000 test/*.test.mjs",
     "vectors": "node scripts/vectors.mjs",
-    "vectors:check": "node scripts/vectors.mjs --check"
+    "vectors:check": "node scripts/vectors.mjs --check",
+    "live": "node test/live/live.mjs --latency 5",
+    "bench": "node test/bench.mjs",
+    "enclave": "cd ../enclave && ./build.sh"
   },
   "dependencies": {}
 }

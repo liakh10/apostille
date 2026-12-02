@@ -1,0 +1,551 @@
+{
+ "about": "Apostille CONTRACT §4 canonicalisation vectors (gateway). request_commit = sha256(\"APOSTILLE-REQ-1\" || salt || JCS(request_envelope)); response_commit = sha256(\"APOSTILLE-RESP-1\" || salt || JCS(response_envelope)). Streams are assembled into the non-streaming shape; a buffered answer of the same content gives the same response commit.",
+ "salt": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+ "cases": [
+  {
+   "label": "anthropic messages",
+   "path": "/v1/messages",
+   "query": "",
+   "provider": "anthropic",
+   "provider_id": 1,
+   "endpoint": "anthropic.messages",
+   "endpoint_id": 1,
+   "request_headers": {
+    "anthropic-version": "2023-06-01",
+    "anthropic-beta": "files-api-2025-04-14",
+    "x-api-key": "never-committed",
+    "authorization": "Bearer never-committed",
+    "user-agent": "not-semantic"
+   },
+   "request_body": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 64,
+    "stream": true,
+    "messages": [
+     {
+      "role": "user",
+      "content": "café ☕ \"quoted\"  "
+     }
+    ],
+    "metadata": {
+     "user_id": "u1"
+    }
+   },
+   "model_requested": "claude-haiku-5-5",
+   "request_envelope_jcs": "{\"body\":{\"max_tokens\":64,\"messages\":[{\"content\":\"café ☕ \\\"quoted\\\"  \",\"role\":\"user\"}],\"metadata\":{\"user_id\":\"u1\"},\"model\":\"claude-haiku-5-5\"},\"endpoint\":\"anthropic.messages\",\"headers\":{\"anthropic-beta\":\"files-api-2025-04-14\",\"anthropic-version\":\"2023-06-01\"},\"model\":\"claude-haiku-5-5\",\"provider\":\"anthropic\",\"query\":{},\"v\":1}",
+   "request_commit": "8b87453aabfd77235d27bd6e1c746e87b6366eaa7d1adaadf1fe76cd3f0b0462",
+   "stream_sse": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_01TestApostille\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-haiku-5-5\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":21,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Sealed: \"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hello there.\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_01\",\"name\":\"stamp\",\"input\":{}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"n\\\": 1, \\\"no\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"te\\\": \\\"ink\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":17}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+   "response_envelope_jcs": "{\"body\":{\"content\":[{\"text\":\"Sealed: hello there.\",\"type\":\"text\"},{\"id\":\"toolu_01\",\"input\":{\"n\":1,\"note\":\"ink\"},\"name\":\"stamp\",\"type\":\"tool_use\"}],\"id\":\"msg_01TestApostille\",\"model\":\"claude-haiku-5-5\",\"role\":\"assistant\",\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"input_tokens\":21,\"output_tokens\":17}},\"status\":200,\"v\":1}",
+   "response_commit": "3652adb4e54a5e4a2c5d63cb5e35582f5cbcb5e32e7e7325bfa348e90a5f49d0",
+   "model_reported": "claude-haiku-5-5",
+   "usage_in": 21,
+   "usage_out": 17,
+   "buffered_body": {
+    "id": "msg_01TestApostille",
+    "type": "message",
+    "role": "assistant",
+    "model": "claude-haiku-5-5",
+    "content": [
+     {
+      "type": "text",
+      "text": "Sealed: hello there."
+     },
+     {
+      "type": "tool_use",
+      "id": "toolu_01",
+      "name": "stamp",
+      "input": {
+       "n": 1,
+       "note": "ink"
+      }
+     }
+    ],
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 21,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "output_tokens": 17
+    }
+   },
+   "buffered_response_commit": "3652adb4e54a5e4a2c5d63cb5e35582f5cbcb5e32e7e7325bfa348e90a5f49d0"
+  },
+  {
+   "label": "anthropic messages thinking + citations",
+   "path": "/anthropic/v1/messages",
+   "query": "?beta=true",
+   "provider": "anthropic",
+   "provider_id": 1,
+   "endpoint": "anthropic.messages",
+   "endpoint_id": 1,
+   "request_headers": {
+    "anthropic-version": "2023-06-01",
+    "anthropic-beta": "files-api-2025-04-14",
+    "x-api-key": "never-committed",
+    "authorization": "Bearer never-committed",
+    "user-agent": "not-semantic"
+   },
+   "request_body": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 64,
+    "stream": true,
+    "messages": [
+     {
+      "role": "user",
+      "content": "x"
+     }
+    ]
+   },
+   "model_requested": "claude-haiku-5-5",
+   "request_envelope_jcs": "{\"body\":{\"max_tokens\":64,\"messages\":[{\"content\":\"x\",\"role\":\"user\"}],\"model\":\"claude-haiku-5-5\"},\"endpoint\":\"anthropic.messages\",\"headers\":{\"anthropic-beta\":\"files-api-2025-04-14\",\"anthropic-version\":\"2023-06-01\"},\"model\":\"claude-haiku-5-5\",\"provider\":\"anthropic\",\"query\":{},\"v\":1}",
+   "request_commit": "b6aecfa56f27baaecba2c344cf03e685bc54e61beb5d825e0c67b5c505d73e3d",
+   "stream_sse": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_02\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-haiku-5-5\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":9,\"output_tokens\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"EqQBCkYIBxgCKkA\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\",\"citations\":[]}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"citations_delta\",\"citation\":{\"type\":\"char_location\",\"cited_text\":\"ink\",\"document_index\":0,\"document_title\":null,\"start_char_index\":0,\"end_char_index\":3}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Ink dries.\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":12}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+   "response_envelope_jcs": "{\"body\":{\"content\":[{\"signature\":\"EqQBCkYIBxgCKkA\",\"thinking\":\"\",\"type\":\"thinking\"},{\"citations\":[{\"cited_text\":\"ink\",\"document_index\":0,\"document_title\":null,\"end_char_index\":3,\"start_char_index\":0,\"type\":\"char_location\"}],\"text\":\"Ink dries.\",\"type\":\"text\"}],\"id\":\"msg_02\",\"model\":\"claude-haiku-5-5\",\"role\":\"assistant\",\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":9,\"output_tokens\":12}},\"status\":200,\"v\":1}",
+   "response_commit": "808f30f504350f3488d1bc0eeb2007b9006f9fc8faf35597fae2ae0cc715ce8a",
+   "model_reported": "claude-haiku-5-5",
+   "usage_in": 9,
+   "usage_out": 12
+  },
+  {
+   "label": "anthropic stream error event",
+   "path": "/v1/messages",
+   "query": "",
+   "provider": "anthropic",
+   "provider_id": 1,
+   "endpoint": "anthropic.messages",
+   "endpoint_id": 1,
+   "request_headers": {
+    "anthropic-version": "2023-06-01",
+    "anthropic-beta": "files-api-2025-04-14",
+    "x-api-key": "never-committed",
+    "authorization": "Bearer never-committed",
+    "user-agent": "not-semantic"
+   },
+   "request_body": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 64,
+    "stream": true,
+    "messages": []
+   },
+   "model_requested": "claude-haiku-5-5",
+   "request_envelope_jcs": "{\"body\":{\"max_tokens\":64,\"messages\":[],\"model\":\"claude-haiku-5-5\"},\"endpoint\":\"anthropic.messages\",\"headers\":{\"anthropic-beta\":\"files-api-2025-04-14\",\"anthropic-version\":\"2023-06-01\"},\"model\":\"claude-haiku-5-5\",\"provider\":\"anthropic\",\"query\":{},\"v\":1}",
+   "request_commit": "4271ed5fd9222ba6f9e25176e47eaf4649424e2bdc27a73a471a57691c94323a",
+   "stream_sse": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_03\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-haiku-5-5\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\nevent: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n",
+   "response_envelope_jcs": "{\"body\":{\"content\":[],\"id\":\"msg_03\",\"model\":\"claude-haiku-5-5\",\"role\":\"assistant\",\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":5,\"output_tokens\":1}},\"error\":{\"error\":{\"message\":\"Overloaded\",\"type\":\"overloaded_error\"},\"type\":\"error\"},\"incomplete\":true,\"status\":200,\"v\":1}",
+   "response_commit": "c885fb31781fc1940b6f201bc58bb8f9453baacf82c3db3b916dcf1a21abf420",
+   "model_reported": "claude-haiku-5-5",
+   "usage_in": 5,
+   "usage_out": 1
+  },
+  {
+   "label": "anthropic openai-compatible chat",
+   "path": "/anthropic/v1/chat/completions",
+   "query": "",
+   "provider": "anthropic",
+   "provider_id": 1,
+   "endpoint": "chat.completions",
+   "endpoint_id": 2,
+   "request_headers": {
+    "anthropic-version": "2023-06-01",
+    "anthropic-beta": "files-api-2025-04-14",
+    "x-api-key": "never-committed",
+    "authorization": "Bearer never-committed",
+    "user-agent": "not-semantic"
+   },
+   "request_body": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 64,
+    "stream": true,
+    "stream_options": {
+     "include_usage": true
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "x"
+     }
+    ]
+   },
+   "model_requested": "claude-haiku-5-5",
+   "request_envelope_jcs": "{\"body\":{\"max_tokens\":64,\"messages\":[{\"content\":\"x\",\"role\":\"user\"}],\"model\":\"claude-haiku-5-5\"},\"endpoint\":\"chat.completions\",\"headers\":{\"anthropic-beta\":\"files-api-2025-04-14\",\"anthropic-version\":\"2023-06-01\"},\"model\":\"claude-haiku-5-5\",\"provider\":\"anthropic\",\"query\":{},\"v\":1}",
+   "request_commit": "6699f3e5cd60dbf2f6e175c675d83636516f969f960e6e887a93cc9646d954d3",
+   "stream_sse": "data: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"gpt-test-mini\",\"system_fingerprint\":\"fp_1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null,\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"gpt-test-mini\",\"system_fingerprint\":\"fp_1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Sealed \"},\"finish_reason\":null,\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"gpt-test-mini\",\"system_fingerprint\":\"fp_1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello.\"},\"finish_reason\":null,\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"gpt-test-mini\",\"system_fingerprint\":\"fp_1\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"stamp\",\"arguments\":\"\"}}]},\"finish_reason\":null,\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"gpt-test-mini\",\"system_fingerprint\":\"fp_1\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"n\\\":\"}}]},\"finish_reason\":null,\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"gpt-test-mini\",\"system_fingerprint\":\"fp_1\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"1}\"}}]},\"finish_reason\":null,\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"gpt-test-mini\",\"system_fingerprint\":\"fp_1\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\",\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"gpt-test-mini\",\"system_fingerprint\":\"fp_1\",\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":7,\"total_tokens\":19}}\n\ndata: [DONE]\n\n",
+   "response_envelope_jcs": "{\"body\":{\"choices\":[{\"finish_reason\":\"tool_calls\",\"index\":0,\"logprobs\":null,\"message\":{\"content\":\"Sealed hello.\",\"role\":\"assistant\",\"tool_calls\":[{\"function\":{\"arguments\":\"{\\\"n\\\":1}\",\"name\":\"stamp\"},\"id\":\"call_1\",\"type\":\"function\"}]}}],\"created\":1764633600,\"id\":\"chatcmpl-T1\",\"model\":\"gpt-test-mini\",\"object\":\"chat.completion\",\"system_fingerprint\":\"fp_1\",\"usage\":{\"completion_tokens\":7,\"prompt_tokens\":12,\"total_tokens\":19}},\"status\":200,\"v\":1}",
+   "response_commit": "86cf9dc1d69d83016804483d8706cd5602949d1383cbbb2e3823134295a302d4",
+   "model_reported": "gpt-test-mini",
+   "usage_in": 12,
+   "usage_out": 7,
+   "buffered_body": {
+    "id": "chatcmpl-T1",
+    "object": "chat.completion",
+    "created": 1764633600,
+    "model": "gpt-test-mini",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "Sealed hello.",
+       "tool_calls": [
+        {
+         "id": "call_1",
+         "type": "function",
+         "function": {
+          "name": "stamp",
+          "arguments": "{\"n\":1}"
+         }
+        }
+       ]
+      },
+      "finish_reason": "tool_calls",
+      "logprobs": null
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 12,
+     "completion_tokens": 7,
+     "total_tokens": 19
+    }
+   },
+   "buffered_response_commit": "86cf9dc1d69d83016804483d8706cd5602949d1383cbbb2e3823134295a302d4"
+  },
+  {
+   "label": "openai chat",
+   "path": "/openai/v1/chat/completions",
+   "query": "",
+   "provider": "openai",
+   "provider_id": 2,
+   "endpoint": "chat.completions",
+   "endpoint_id": 2,
+   "request_headers": {
+    "anthropic-version": "2023-06-01",
+    "anthropic-beta": "files-api-2025-04-14",
+    "x-api-key": "never-committed",
+    "authorization": "Bearer never-committed",
+    "user-agent": "not-semantic"
+   },
+   "request_body": {
+    "model": "gpt-test-mini",
+    "seed": 9007199254740991,
+    "temperature": 0.5,
+    "stream": true,
+    "messages": [
+     {
+      "role": "user",
+      "content": "x"
+     }
+    ]
+   },
+   "model_requested": "gpt-test-mini",
+   "request_envelope_jcs": "{\"body\":{\"messages\":[{\"content\":\"x\",\"role\":\"user\"}],\"model\":\"gpt-test-mini\",\"seed\":9007199254740991,\"temperature\":0.5},\"endpoint\":\"chat.completions\",\"headers\":{},\"model\":\"gpt-test-mini\",\"provider\":\"openai\",\"query\":{},\"v\":1}",
+   "request_commit": "e3bdd16e070b232f35c5f95a52415d6503306eeb7e1991960a6d11da1932dd0a",
+   "stream_sse": "data: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"gpt-test-mini\",\"system_fingerprint\":\"fp_1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null,\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"gpt-test-mini\",\"system_fingerprint\":\"fp_1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Sealed \"},\"finish_reason\":null,\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"gpt-test-mini\",\"system_fingerprint\":\"fp_1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello.\"},\"finish_reason\":null,\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"gpt-test-mini\",\"system_fingerprint\":\"fp_1\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"stamp\",\"arguments\":\"\"}}]},\"finish_reason\":null,\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"gpt-test-mini\",\"system_fingerprint\":\"fp_1\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"n\\\":\"}}]},\"finish_reason\":null,\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"gpt-test-mini\",\"system_fingerprint\":\"fp_1\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"1}\"}}]},\"finish_reason\":null,\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"gpt-test-mini\",\"system_fingerprint\":\"fp_1\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\",\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"gpt-test-mini\",\"system_fingerprint\":\"fp_1\",\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":7,\"total_tokens\":19}}\n\ndata: [DONE]\n\n",
+   "response_envelope_jcs": "{\"body\":{\"choices\":[{\"finish_reason\":\"tool_calls\",\"index\":0,\"logprobs\":null,\"message\":{\"content\":\"Sealed hello.\",\"role\":\"assistant\",\"tool_calls\":[{\"function\":{\"arguments\":\"{\\\"n\\\":1}\",\"name\":\"stamp\"},\"id\":\"call_1\",\"type\":\"function\"}]}}],\"created\":1764633600,\"id\":\"chatcmpl-T1\",\"model\":\"gpt-test-mini\",\"object\":\"chat.completion\",\"system_fingerprint\":\"fp_1\",\"usage\":{\"completion_tokens\":7,\"prompt_tokens\":12,\"total_tokens\":19}},\"status\":200,\"v\":1}",
+   "response_commit": "86cf9dc1d69d83016804483d8706cd5602949d1383cbbb2e3823134295a302d4",
+   "model_reported": "gpt-test-mini",
+   "usage_in": 12,
+   "usage_out": 7,
+   "buffered_body": {
+    "id": "chatcmpl-T1",
+    "object": "chat.completion",
+    "created": 1764633600,
+    "model": "gpt-test-mini",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "Sealed hello.",
+       "tool_calls": [
+        {
+         "id": "call_1",
+         "type": "function",
+         "function": {
+          "name": "stamp",
+          "arguments": "{\"n\":1}"
+         }
+        }
+       ]
+      },
+      "finish_reason": "tool_calls",
+      "logprobs": null
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 12,
+     "completion_tokens": 7,
+     "total_tokens": 19
+    }
+   },
+   "buffered_response_commit": "86cf9dc1d69d83016804483d8706cd5602949d1383cbbb2e3823134295a302d4"
+  },
+  {
+   "label": "openai responses",
+   "path": "/openai/v1/responses",
+   "query": "",
+   "provider": "openai",
+   "provider_id": 2,
+   "endpoint": "responses",
+   "endpoint_id": 3,
+   "request_headers": {
+    "anthropic-version": "2023-06-01",
+    "anthropic-beta": "files-api-2025-04-14",
+    "x-api-key": "never-committed",
+    "authorization": "Bearer never-committed",
+    "user-agent": "not-semantic"
+   },
+   "request_body": {
+    "model": "gpt-test-mini",
+    "input": "x",
+    "stream": true
+   },
+   "model_requested": "gpt-test-mini",
+   "request_envelope_jcs": "{\"body\":{\"input\":\"x\",\"model\":\"gpt-test-mini\"},\"endpoint\":\"responses\",\"headers\":{},\"model\":\"gpt-test-mini\",\"provider\":\"openai\",\"query\":{},\"v\":1}",
+   "request_commit": "29e252eed637673386ac32df9ab7c15a6188c7c51a5381c05c7a430ef6ca4e99",
+   "stream_sse": "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_T1\",\"object\":\"response\",\"created_at\":1764633600,\"status\":\"in_progress\",\"model\":\"gpt-test-mini\",\"output\":[],\"usage\":null}}\n\nevent: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"sequence_number\":1,\"response\":{\"id\":\"resp_T1\",\"object\":\"response\",\"created_at\":1764633600,\"status\":\"in_progress\",\"model\":\"gpt-test-mini\",\"output\":[],\"usage\":null}}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":2,\"item_id\":\"msg_T1\",\"output_index\":0,\"content_index\":0,\"delta\":\"Sealed \"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":3,\"item_id\":\"msg_T1\",\"output_index\":0,\"content_index\":0,\"delta\":\"hello.\"}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":4,\"response\":{\"id\":\"resp_T1\",\"object\":\"response\",\"created_at\":1764633600,\"status\":\"completed\",\"model\":\"gpt-test-mini\",\"output\":[{\"type\":\"message\",\"id\":\"msg_T1\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Sealed hello.\",\"annotations\":[]}]}],\"usage\":{\"input_tokens\":11,\"output_tokens\":4,\"total_tokens\":15}}}\n\n",
+   "response_envelope_jcs": "{\"body\":{\"created_at\":1764633600,\"id\":\"resp_T1\",\"model\":\"gpt-test-mini\",\"object\":\"response\",\"output\":[{\"content\":[{\"annotations\":[],\"text\":\"Sealed hello.\",\"type\":\"output_text\"}],\"id\":\"msg_T1\",\"role\":\"assistant\",\"status\":\"completed\",\"type\":\"message\"}],\"status\":\"completed\",\"usage\":{\"input_tokens\":11,\"output_tokens\":4,\"total_tokens\":15}},\"status\":200,\"v\":1}",
+   "response_commit": "60860e44fb62fc830b6677cce818bdd41c3e8facaec709465c81cbded831f427",
+   "model_reported": "gpt-test-mini",
+   "usage_in": 11,
+   "usage_out": 4,
+   "buffered_body": {
+    "id": "resp_T1",
+    "object": "response",
+    "created_at": 1764633600,
+    "status": "completed",
+    "model": "gpt-test-mini",
+    "output": [
+     {
+      "type": "message",
+      "id": "msg_T1",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "Sealed hello.",
+        "annotations": []
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "input_tokens": 11,
+     "output_tokens": 4,
+     "total_tokens": 15
+    }
+   },
+   "buffered_response_commit": "60860e44fb62fc830b6677cce818bdd41c3e8facaec709465c81cbded831f427"
+  },
+  {
+   "label": "google generateContent (path model, key in query dropped)",
+   "path": "/google/v1beta/models/gemini-test-flash:streamGenerateContent",
+   "query": "?alt=sse&key=never-committed",
+   "provider": "google",
+   "provider_id": 3,
+   "endpoint": "google.generateContent",
+   "endpoint_id": 4,
+   "request_headers": {
+    "anthropic-version": "2023-06-01",
+    "anthropic-beta": "files-api-2025-04-14",
+    "x-api-key": "never-committed",
+    "authorization": "Bearer never-committed",
+    "user-agent": "not-semantic"
+   },
+   "request_body": {
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "x"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 64
+    }
+   },
+   "model_requested": "gemini-test-flash",
+   "request_envelope_jcs": "{\"body\":{\"contents\":[{\"parts\":[{\"text\":\"x\"}],\"role\":\"user\"}],\"generationConfig\":{\"maxOutputTokens\":64}},\"endpoint\":\"google.generateContent\",\"headers\":{},\"model\":\"gemini-test-flash\",\"provider\":\"google\",\"query\":{},\"v\":1}",
+   "request_commit": "d8d4484579c0e648b8e12322cdf53aeb3e61e91797ab74e370864c9de7a340dd",
+   "stream_sse": "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Sealed \"}]},\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":8,\"totalTokenCount\":8},\"modelVersion\":\"gemini-test-flash\",\"responseId\":\"gR1\"}\n\ndata: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"hello.\"}]},\"finishReason\":\"STOP\",\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":8,\"candidatesTokenCount\":4,\"totalTokenCount\":12},\"modelVersion\":\"gemini-test-flash\",\"responseId\":\"gR1\"}\n\n",
+   "response_envelope_jcs": "{\"body\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Sealed hello.\"}],\"role\":\"model\"},\"finishReason\":\"STOP\",\"index\":0}],\"modelVersion\":\"gemini-test-flash\",\"responseId\":\"gR1\",\"usageMetadata\":{\"candidatesTokenCount\":4,\"promptTokenCount\":8,\"totalTokenCount\":12}},\"status\":200,\"v\":1}",
+   "response_commit": "c29be20f57bc0c694223c635e930ac4ead95e73dbb80e1a4cd998b1ec1a2c343",
+   "model_reported": "gemini-test-flash",
+   "usage_in": 8,
+   "usage_out": 4,
+   "buffered_body": {
+    "candidates": [
+     {
+      "content": {
+       "role": "model",
+       "parts": [
+        {
+         "text": "Sealed hello."
+        }
+       ]
+      },
+      "finishReason": "STOP",
+      "index": 0
+     }
+    ],
+    "usageMetadata": {
+     "promptTokenCount": 8,
+     "candidatesTokenCount": 4,
+     "totalTokenCount": 12
+    },
+    "modelVersion": "gemini-test-flash",
+    "responseId": "gR1"
+   },
+   "buffered_response_commit": "c29be20f57bc0c694223c635e930ac4ead95e73dbb80e1a4cd998b1ec1a2c343"
+  },
+  {
+   "label": "xai responses",
+   "path": "/xai/v1/responses",
+   "query": "",
+   "provider": "xai",
+   "provider_id": 4,
+   "endpoint": "responses",
+   "endpoint_id": 3,
+   "request_headers": {
+    "anthropic-version": "2023-06-01",
+    "anthropic-beta": "files-api-2025-04-14",
+    "x-api-key": "never-committed",
+    "authorization": "Bearer never-committed",
+    "user-agent": "not-semantic"
+   },
+   "request_body": {
+    "model": "grok-test",
+    "input": "x",
+    "stream": true
+   },
+   "model_requested": "grok-test",
+   "request_envelope_jcs": "{\"body\":{\"input\":\"x\",\"model\":\"grok-test\"},\"endpoint\":\"responses\",\"headers\":{},\"model\":\"grok-test\",\"provider\":\"xai\",\"query\":{},\"v\":1}",
+   "request_commit": "9b559ed3a94e754992a7bf7340c268c9b2b4fcde68e55b668c93782f046e1e5d",
+   "stream_sse": "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_T1\",\"object\":\"response\",\"created_at\":1764633600,\"status\":\"in_progress\",\"model\":\"gpt-test-mini\",\"output\":[],\"usage\":null}}\n\nevent: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"sequence_number\":1,\"response\":{\"id\":\"resp_T1\",\"object\":\"response\",\"created_at\":1764633600,\"status\":\"in_progress\",\"model\":\"gpt-test-mini\",\"output\":[],\"usage\":null}}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":2,\"item_id\":\"msg_T1\",\"output_index\":0,\"content_index\":0,\"delta\":\"Sealed \"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":3,\"item_id\":\"msg_T1\",\"output_index\":0,\"content_index\":0,\"delta\":\"hello.\"}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":4,\"response\":{\"id\":\"resp_T1\",\"object\":\"response\",\"created_at\":1764633600,\"status\":\"completed\",\"model\":\"gpt-test-mini\",\"output\":[{\"type\":\"message\",\"id\":\"msg_T1\",\"status\":\"completed\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Sealed hello.\",\"annotations\":[]}]}],\"usage\":{\"input_tokens\":11,\"output_tokens\":4,\"total_tokens\":15}}}\n\n",
+   "response_envelope_jcs": "{\"body\":{\"created_at\":1764633600,\"id\":\"resp_T1\",\"model\":\"gpt-test-mini\",\"object\":\"response\",\"output\":[{\"content\":[{\"annotations\":[],\"text\":\"Sealed hello.\",\"type\":\"output_text\"}],\"id\":\"msg_T1\",\"role\":\"assistant\",\"status\":\"completed\",\"type\":\"message\"}],\"status\":\"completed\",\"usage\":{\"input_tokens\":11,\"output_tokens\":4,\"total_tokens\":15}},\"status\":200,\"v\":1}",
+   "response_commit": "60860e44fb62fc830b6677cce818bdd41c3e8facaec709465c81cbded831f427",
+   "model_reported": "gpt-test-mini",
+   "usage_in": 11,
+   "usage_out": 4,
+   "buffered_body": {
+    "id": "resp_T1",
+    "object": "response",
+    "created_at": 1764633600,
+    "status": "completed",
+    "model": "gpt-test-mini",
+    "output": [
+     {
+      "type": "message",
+      "id": "msg_T1",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "Sealed hello.",
+        "annotations": []
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "input_tokens": 11,
+     "output_tokens": 4,
+     "total_tokens": 15
+    }
+   },
+   "buffered_response_commit": "60860e44fb62fc830b6677cce818bdd41c3e8facaec709465c81cbded831f427"
+  },
+  {
+   "label": "openrouter chat (routed provider)",
+   "path": "/openrouter/v1/chat/completions",
+   "query": "",
+   "provider": "openrouter",
+   "provider_id": 5,
+   "endpoint": "chat.completions",
+   "endpoint_id": 2,
+   "request_headers": {
+    "anthropic-version": "2023-06-01",
+    "anthropic-beta": "files-api-2025-04-14",
+    "x-api-key": "never-committed",
+    "authorization": "Bearer never-committed",
+    "user-agent": "not-semantic"
+   },
+   "request_body": {
+    "model": "mock/model-a",
+    "stream": true,
+    "messages": [
+     {
+      "role": "user",
+      "content": "x"
+     }
+    ]
+   },
+   "model_requested": "mock/model-a",
+   "request_envelope_jcs": "{\"body\":{\"messages\":[{\"content\":\"x\",\"role\":\"user\"}],\"model\":\"mock/model-a\"},\"endpoint\":\"chat.completions\",\"headers\":{},\"model\":\"mock/model-a\",\"provider\":\"openrouter\",\"query\":{},\"v\":1}",
+   "request_commit": "f9bcc5b3f5a7c058eb793a915ac1171cf02139532fa229d9ba8bed80db732204",
+   "stream_sse": "data: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"mock/model-a\",\"system_fingerprint\":\"fp_1\",\"provider\":\"MockProvider\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null,\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"mock/model-a\",\"system_fingerprint\":\"fp_1\",\"provider\":\"MockProvider\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Sealed \"},\"finish_reason\":null,\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"mock/model-a\",\"system_fingerprint\":\"fp_1\",\"provider\":\"MockProvider\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello.\"},\"finish_reason\":null,\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"mock/model-a\",\"system_fingerprint\":\"fp_1\",\"provider\":\"MockProvider\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"stamp\",\"arguments\":\"\"}}]},\"finish_reason\":null,\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"mock/model-a\",\"system_fingerprint\":\"fp_1\",\"provider\":\"MockProvider\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"n\\\":\"}}]},\"finish_reason\":null,\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"mock/model-a\",\"system_fingerprint\":\"fp_1\",\"provider\":\"MockProvider\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"1}\"}}]},\"finish_reason\":null,\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"mock/model-a\",\"system_fingerprint\":\"fp_1\",\"provider\":\"MockProvider\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\",\"logprobs\":null}]}\n\ndata: {\"id\":\"chatcmpl-T1\",\"object\":\"chat.completion.chunk\",\"created\":1764633600,\"model\":\"mock/model-a\",\"system_fingerprint\":\"fp_1\",\"provider\":\"MockProvider\",\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":7,\"total_tokens\":19}}\n\ndata: [DONE]\n\n",
+   "response_envelope_jcs": "{\"body\":{\"choices\":[{\"finish_reason\":\"tool_calls\",\"index\":0,\"logprobs\":null,\"message\":{\"content\":\"Sealed hello.\",\"role\":\"assistant\",\"tool_calls\":[{\"function\":{\"arguments\":\"{\\\"n\\\":1}\",\"name\":\"stamp\"},\"id\":\"call_1\",\"type\":\"function\"}]}}],\"created\":1764633600,\"id\":\"chatcmpl-T1\",\"model\":\"mock/model-a\",\"object\":\"chat.completion\",\"provider\":\"MockProvider\",\"system_fingerprint\":\"fp_1\",\"usage\":{\"completion_tokens\":7,\"prompt_tokens\":12,\"total_tokens\":19}},\"status\":200,\"v\":1}",
+   "response_commit": "74bd9007a52b9465b57e831bb6601ca1ecbf9bf4396e20aa47d2651984065536",
+   "model_reported": "mock/model-a@MockProvider",
+   "usage_in": 12,
+   "usage_out": 7,
+   "buffered_body": {
+    "id": "chatcmpl-T1",
+    "object": "chat.completion",
+    "created": 1764633600,
+    "model": "mock/model-a",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "Sealed hello.",
+       "tool_calls": [
+        {
+         "id": "call_1",
+         "type": "function",
+         "function": {
+          "name": "stamp",
+          "arguments": "{\"n\":1}"
+         }
+        }
+       ]
+      },
+      "finish_reason": "tool_calls",
+      "logprobs": null
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 12,
+     "completion_tokens": 7,
+     "total_tokens": 19
+    },
+    "provider": "MockProvider"
+   },
+   "buffered_response_commit": "74bd9007a52b9465b57e831bb6601ca1ecbf9bf4396e20aa47d2651984065536"
+  }
+ ],
+ "non_json": {
+  "status": 502,
+  "bytes_b64": "PGh0bWw+YmFkIGdhdGV3YXk8L2h0bWw+",
+  "response_envelope_jcs": "{\"body_b64\":\"PGh0bWw+YmFkIGdhdGV3YXk8L2h0bWw+\",\"status\":502,\"v\":1}",
+  "response_commit": "4bc8a578fb4821df0e4fc3ae3aae8de42df38c84e7b9e6b477516cecdbbfb847"
+ },
+ "refused": [
+  "{\"a\":1,\"a\":2}",
+  "{\"seed\":9007199254740993}",
+  "{\"x\":12345678901234567890e0}",
+  "{\"x\":1e30}",
+  "\"\\ud800\"",
+  "{\"__proto__\":1}",
+  "﻿{}"
+ ]
+}

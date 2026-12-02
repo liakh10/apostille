@@ -1,0 +1,10 @@
+{
+ "about": "MRTD and RTMR0-2 of the dstack OS image the notary CVM boots (Phala Cloud dstack, Intel TDX). They depend only on the OS image version and the VM shape (vCPU, memory), not on our app. PROVISIONAL zeros until recorded: run `dstack-mr` on the release image for the chosen VM shape, or read them from the first Grade A quote's TD report (parseTdxQuote) and cross-check with the release notes. The program's propose_measurement must use the recorded values; build.mjs prints measurement_provisional: true until `verified` is true.",
+ "version": "dstack-0.5 (to record at launch)",
+ "vm_shape": "2 vCPU, 4 GB",
+ "verified": false,
+ "mrtd": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+ "rtmr0": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+ "rtmr1": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+ "rtmr2": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+}

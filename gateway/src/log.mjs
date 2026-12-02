@@ -28,6 +28,7 @@ export class NotaryLog {
     this.onClose = onClose;
     this.open = null;
     this.ids = new Map(); // id -> { seq, index }
+    this.closing = new Set();
     this.closedCache = new Map(); // seq -> loaded batch (small LRU)
     fs.mkdirSync(this.base, { recursive: true, mode: 0o755 });
     this.nextSeq = BigInt(firstSeq);
@@ -92,18 +93,72 @@ export class NotaryLog {
     if (idBytes.length !== 16) throw Error('log: id must be 16 bytes');
     const len = Buffer.alloc(2); len.writeUInt16LE(bytes.length);
     const ib = Buffer.alloc(8); ib.writeBigUInt64LE(issue);
-    fs.writeSync(o.fds.leaves, leaf);
-    fs.writeSync(o.fds.receipts, Buffer.concat([len, bytes]));
-    fs.writeSync(o.fds.promises, promise);
-    fs.writeSync(o.fds.issue, ib);
-    fs.writeSync(o.fds.ids, idBytes);
-    if (published) fs.appendFileSync(path.join(this.batchDir(o.seq), 'published.jsonl'), JSON.stringify({ index, ...published }) + '\n');
-    for (const fd of Object.values(o.fds)) fs.fdatasyncSync(fd);
+    // group commit: appends of one event-loop turn are written and fdatasynced together; the caller hands out the promise only
+    // after `durable` resolves (a crash before that loses only promises nobody received)
+    const q = o.pending ??= { leaves: [], receipts: [], promises: [], issue: [], ids: [], published: [], waiters: [] };
+    q.leaves.push(leaf); q.receipts.push(len, bytes); q.promises.push(promise); q.issue.push(ib); q.ids.push(idBytes);
+    if (published) q.published.push(JSON.stringify({ index, ...published }) + '\n');
+    const durable = new Promise((resolve, reject) => q.waiters.push({ resolve, reject }));
+    if (!this.flushScheduled) { this.flushScheduled = true; setImmediate(() => { this.flushScheduled = false; this.flush(); }); }
     o.leaves.push(leaf); o.receipts.push(bytes); o.promises.push(promise); o.issues.push(issue); o.ids.push(idBytes);
     if (o.firstAfterSlot === null || after < o.firstAfterSlot) o.firstAfterSlot = after;
     if (o.lastAfterSlot === null || after > o.lastAfterSlot) o.lastAfterSlot = after;
     if (id) this.ids.set(id, { seq: o.seq, index });
-    return { seq: o.seq, index, leaf, promise, issueSlot: issue, receiptBytes: bytes };
+    return { seq: o.seq, index, leaf, promise, issueSlot: issue, receiptBytes: bytes, durable };
+  }
+
+  /**
+   * Write and fdatasync everything queued for a batch (one write and one sync per file, off the event loop on libuv's pool), then
+   * release the waiters. Flushes of one batch run strictly in order (a chain), so the files stay in index order.
+   */
+  flush(o = this.open) {
+    if (!o) return Promise.resolve();
+    const q = o.pending;
+    if (q) {
+      o.pending = null;
+      o.chain = (o.chain || Promise.resolve()).then(async () => {
+        if (o.broken) throw o.broken;
+        await writeAll(o.fds.leaves, Buffer.concat(q.leaves));
+        await writeAll(o.fds.receipts, Buffer.concat(q.receipts));
+        await writeAll(o.fds.promises, Buffer.concat(q.promises));
+        await writeAll(o.fds.issue, Buffer.concat(q.issue));
+        await writeAll(o.fds.ids, Buffer.concat(q.ids));
+        if (q.published.length) await fs.promises.appendFile(path.join(this.batchDir(o.seq), 'published.jsonl'), q.published.join(''));
+        await Promise.all(Object.values(o.fds).map(fd => new Promise((res, rej) => fs.fdatasync(fd, e => (e ? rej(e) : res())))));
+      }).then(() => { for (const w of q.waiters) w.resolve(); }, e => { o.broken = e; for (const w of q.waiters) w.reject(e); });
+    }
+    return o.chain || Promise.resolve();
+  }
+
+  /** Close the open batch: after its last flush, sign the head and write head.json (atomically). Returns the head (a promise). */
+  close() {
+    const o = this.open;
+    if (!o) return Promise.resolve(null);
+    this.open = null;
+    this.flush(o);
+    o.closing = (o.chain || Promise.resolve()).then(() => {
+      for (const fd of Object.values(o.fds)) fs.closeSync(fd);
+      if (o.broken) throw Error('log: batch ' + o.seq + ' has a failed write; no head is signed for it');
+      const root = merkleRoot(o.leaves);
+      const sig = this.notary.sign(headMessage({ programId: this.notary.programId, notary: this.notary.pub, seq: o.seq, size: o.leaves.length, root, firstAfterSlot: o.firstAfterSlot, lastAfterSlot: o.lastAfterSlot }));
+      const json = {
+        v: 1, notary: this.notary.pubB58, seq: String(o.seq), size: o.leaves.length, root: root.toString('hex'),
+        first_after_slot: String(o.firstAfterSlot), last_after_slot: String(o.lastAfterSlot), head_sig: sig.toString('hex'),
+      };
+      const d = this.batchDir(o.seq);
+      const tmp = path.join(d, 'head.json.tmp');
+      fs.writeFileSync(tmp, JSON.stringify(json, null, 1) + '\n');
+      const fd = fs.openSync(tmp, 'r'); fs.fsyncSync(fd); fs.closeSync(fd);
+      fs.renameSync(tmp, path.join(d, 'head.json'));
+      this.closedCache.set(o.seq, { leaves: o.leaves, receipts: o.receipts, promises: o.promises, issues: o.issues, head: json });
+      if (this.closedCache.size > 8) this.closedCache.delete(this.closedCache.keys().next().value);
+      this.onClose?.(json);
+      return json;
+    });
+    o.closing.catch(() => {});
+    this.closing.add(o);
+    o.closing.finally(() => this.closing.delete(o));
+    return o.closing;
   }
 
   /** Close the batch when its slot window has passed (called by the clock). */
@@ -123,32 +178,14 @@ export class NotaryLog {
     }
   }
 
-  close() {
-    const o = this.open;
-    if (!o) return null;
-    this.open = null;
-    for (const fd of Object.values(o.fds)) fs.closeSync(fd);
-    const root = merkleRoot(o.leaves);
-    const sig = this.notary.sign(headMessage({ programId: this.notary.programId, notary: this.notary.pub, seq: o.seq, size: o.leaves.length, root, firstAfterSlot: o.firstAfterSlot, lastAfterSlot: o.lastAfterSlot }));
-    const json = {
-      v: 1, notary: this.notary.pubB58, seq: String(o.seq), size: o.leaves.length, root: root.toString('hex'),
-      first_after_slot: String(o.firstAfterSlot), last_after_slot: String(o.lastAfterSlot), head_sig: sig.toString('hex'),
-    };
-    const d = this.batchDir(o.seq);
-    const tmp = path.join(d, 'head.json.tmp');
-    fs.writeFileSync(tmp, JSON.stringify(json, null, 1) + '\n');
-    const fd = fs.openSync(tmp, 'r'); fs.fsyncSync(fd); fs.closeSync(fd);
-    fs.renameSync(tmp, path.join(d, 'head.json'));
-    this.closedCache.set(o.seq, { leaves: o.leaves, receipts: o.receipts, promises: o.promises, issues: o.issues, head: json });
-    if (this.closedCache.size > 8) this.closedCache.delete(this.closedCache.keys().next().value);
-    this.onClose?.(json);
-    return json;
-  }
+  /** Wait for every batch being closed (shutdown, tests). */
+  async settled() { if (this.open) await this.flush(this.open); await Promise.allSettled([...this.closing].map(o => o.closing)); }
 
   batch(seq) {
     seq = BigInt(seq);
     if (this.open && this.open.seq === seq) return { ...this.open, head: null };
     if (this.closedCache.has(seq)) return this.closedCache.get(seq);
+    for (const o of this.closing) if (o.seq === seq) return { ...o, head: null };
     const d = this.batchDir(seq);
     if (!fs.existsSync(d)) return null;
     const b = loadBatch(d);
@@ -168,6 +205,10 @@ export class NotaryLog {
       leaf: b.leaves[loc.index].toString('hex'), promise_sig: b.promises[loc.index].toString('hex'), issue_slot: String(b.issues[loc.index]),
       program_id: b58encode(this.notary.programId), receipt_hex: bytes.toString('hex'),
       receipt: jsonReceipt(decodeReceipt(bytes)), status: b.head ? 'closed' : 'promised', head: b.head || null, proof: null,
+      // audit AP-10: say what the response commit covers
+      response_commit_covers: (decodeReceipt(bytes).flags & 1)
+        ? 'the stream assembled into the provider\'s non-streaming shape (CONTRACT §4), not the raw stream bytes'
+        : 'the answer body as received (strict JSON parsed, RFC 8785; non-JSON as base64), CONTRACT §4',
     };
     if (b.head) view.proof = { index: loc.index, size: b.leaves.length, path: merkleProof(b.leaves, loc.index).map(x => x.toString('hex')) };
     return view;
@@ -188,6 +229,11 @@ function openFds(d) {
     issue: fs.openSync(path.join(d, 'issue.bin'), 'a'),
     ids: fs.openSync(path.join(d, 'ids.bin'), 'a'),
   };
+}
+
+async function writeAll(fd, buf) {
+  let o = 0;
+  while (o < buf.length) o += await new Promise((res, rej) => fs.write(fd, buf, o, buf.length - o, null, (e, n) => (e ? rej(e) : res(n))));
 }
 
 function readFile(f) { try { return fs.readFileSync(f); } catch { return Buffer.alloc(0); } }

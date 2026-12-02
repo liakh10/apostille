@@ -44,7 +44,7 @@ export class X402 {
   }
 
   /** Parse and check the X-PAYMENT header. Returns a ticket. */
-  async authorize(header, { slot } = {}) {
+  async authorize(header, { slot, dryRun = false } = {}) {
     let p;
     try { p = JSON.parse(Buffer.from(String(header), 'base64').toString('utf8')); } catch { throw new X402Error(402, 'x402_payload', 'X-PAYMENT is not base64 JSON'); }
     if (p?.x402Version !== 1 || p.scheme !== 'upto' || p.network !== this.network) throw new X402Error(402, 'x402_scheme', 'x402: want version 1, scheme upto, network ' + this.network);
@@ -73,6 +73,7 @@ export class X402 {
       const sim = await this.call('simulateTransaction', [raw.toString('base64'), { encoding: 'base64', sigVerify: true, commitment: 'confirmed' }]);
       if (sim?.value?.err) throw new X402Error(402, 'x402_sim', 'x402: payment simulation failed');
     }
+    if (dryRun) return { raw, sig: key, settled: true }; // checked only (unsealed passthrough): nothing reserved, nothing settled
     this.seen.set(key, slot ?? 0n);
     if (this.seen.size > 100_000) this.seen.delete(this.seen.keys().next().value);
     return { raw, src: Buffer.from(src), owner: Buffer.from(owner), tokenProgram: approve.prog, amount, sig: key, settled: false };

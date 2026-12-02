@@ -1,0 +1,72 @@
+{
+ "about": "A real Claude Haiku 5.5 exchange through the gateway (Grade B lab). Recompute request_commit and response_commit from these.",
+ "route": "/v1/messages",
+ "salt": "f73b5235b291b67d78b406d81ae039b92de3338742fea7e8365b3963e3ba38b7",
+ "request_envelope": {
+  "v": 1,
+  "provider": "anthropic",
+  "endpoint": "anthropic.messages",
+  "model": "claude-haiku-5-5",
+  "headers": {
+   "anthropic-version": "2023-06-01"
+  },
+  "query": {},
+  "body": {
+   "model": "claude-haiku-5-5",
+   "max_tokens": 64,
+   "output_config": {
+    "effort": "low"
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "Reply with exactly the word: sealed"
+    }
+   ]
+  }
+ },
+ "response_bytes_b64": "ZXZlbnQ6IG1lc3NhZ2Vfc3RhcnQKZGF0YTogeyJ0eXBlIjoibWVzc2FnZV9zdGFydCIsIm1lc3NhZ2UiOnsibW9kZWwiOiJjbGF1ZGUtaGFpa3UtNS01IiwiaWQiOiJtc2dfMDExQ2hjYkxNZHVpVUJwUlVScnVnb1hQIiwidHlwZSI6Im1lc3NhZ2UiLCJyb2xlIjoiYXNzaXN0YW50IiwiY29udGVudCI6W10sImNvbnRhaW5lciI6bnVsbCwic3RvcF9yZWFzb24iOm51bGwsInN0b3Bfc2VxdWVuY2UiOm51bGwsInN0b3BfZGV0YWlscyI6bnVsbCwidXNhZ2UiOnsiaW5wdXRfdG9rZW5zIjoyMSwiY2FjaGVfY3JlYXRpb25faW5wdXRfdG9rZW5zIjowLCJjYWNoZV9yZWFkX2lucHV0X3Rva2VucyI6MCwiY2FjaGVfY3JlYXRpb24iOnsiZXBoZW1lcmFsXzVtX2lucHV0X3Rva2VucyI6MCwiZXBoZW1lcmFsXzFoX2lucHV0X3Rva2VucyI6MH0sIm91dHB1dF90b2tlbnMiOjUsInNlcnZpY2VfdGllciI6InN0YW5kYXJkIiwiaW5mZXJlbmNlX2dlbyI6Imdsb2JhbCIsInNwZWVkIjoic3RhbmRhcmQifSwiZGlhZ25vc3RpY3MiOm51bGx9IH0KCmV2ZW50OiBjb250ZW50X2Jsb2NrX3N0YXJ0CmRhdGE6IHsidHlwZSI6ImNvbnRlbnRfYmxvY2tfc3RhcnQiLCJpbmRleCI6MCwiY29udGVudF9ibG9jayI6eyJ0eXBlIjoidGV4dCIsInRleHQiOiIifSAgICAgIH0KCmV2ZW50OiBwaW5nCmRhdGE6IHsidHlwZSI6ICJwaW5nIn0KCmV2ZW50OiBjb250ZW50X2Jsb2NrX2RlbHRhCmRhdGE6IHsidHlwZSI6ImNvbnRlbnRfYmxvY2tfZGVsdGEiLCJpbmRleCI6MCwiZGVsdGEiOnsidHlwZSI6InRleHRfZGVsdGEiLCJ0ZXh0Ijoic2VhbGVkIn0gICAgICAgICAgICAgICB9CgpldmVudDogY29udGVudF9ibG9ja19zdG9wCmRhdGE6IHsidHlwZSI6ImNvbnRlbnRfYmxvY2tfc3RvcCIsImluZGV4IjowICAgfQoKZXZlbnQ6IG1lc3NhZ2VfZGVsdGEKZGF0YTogeyJ0eXBlIjoibWVzc2FnZV9kZWx0YSIsImRlbHRhIjp7InN0b3BfcmVhc29uIjoiZW5kX3R1cm4iLCJzdG9wX3NlcXVlbmNlIjpudWxsLCJzdG9wX2RldGFpbHMiOm51bGwsImNvbnRhaW5lciI6bnVsbH0sInVzYWdlIjp7ImlucHV0X3Rva2VucyI6MjEsImNhY2hlX2NyZWF0aW9uX2lucHV0X3Rva2VucyI6MCwiY2FjaGVfcmVhZF9pbnB1dF90b2tlbnMiOjAsIm91dHB1dF90b2tlbnMiOjUsIm91dHB1dF90b2tlbnNfZGV0YWlscyI6eyJ0aGlua2luZ190b2tlbnMiOjB9fSAgICAgfQoKZXZlbnQ6IG1lc3NhZ2Vfc3RvcApkYXRhOiB7InR5cGUiOiJtZXNzYWdlX3N0b3AiICAgICAgICAgICAgICAgfQoK",
+ "response_envelope": {
+  "v": 1,
+  "status": 200,
+  "body": {
+   "model": "claude-haiku-5-5",
+   "id": "msg_011ChcbLMduiUBpRURrugoXP",
+   "type": "message",
+   "role": "assistant",
+   "container": null,
+   "stop_reason": "end_turn",
+   "stop_sequence": null,
+   "stop_details": null,
+   "usage": {
+    "input_tokens": 21,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 0
+    },
+    "output_tokens": 5,
+    "service_tier": "standard",
+    "inference_geo": "global",
+    "speed": "standard",
+    "output_tokens_details": {
+     "thinking_tokens": 0
+    }
+   },
+   "diagnostics": null,
+   "content": [
+    {
+     "type": "text",
+     "text": "sealed"
+    }
+   ]
+  }
+ },
+ "request_commit": "77749d8a9119c3fadb140aa1495c3a46f15265badcc350979c445803bbdb3ff3",
+ "response_commit": "6ad1c31e5a7916cf64f85632e5b1f7226d7be8c09b94d8c9410d6c066a1f150f",
+ "receipt_hex": "01bb754726bb4a02083af9463dc0f16f55f50104a6a7d434ffcbf42214a7787b060000000000000000010000000100010010636c617564652d6861696b752d352d3510636c617564652d6861696b752d352d3577749d8a9119c3fadb140aa1495c3a46f15265badcc350979c445803bbdb3ff36ad1c31e5a7916cf64f85632e5b1f7226d7be8c09b94d8c9410d6c066a1f150f1500000005000000a5e3230916621ef9cfcdc1a750d8a4cdfbf0acc101d3df6780a67c6df6da0c19b97dd80d0460884637e49639b3d89965156823ce8f93c68774b58e5e1af8f7e2e2ec7bb2d929fe1b08b43070b0b3610eda275e34b12aee1712149a027c0a35db02dd661c0000000061e3e435a20100009fe5e435a201000000000000000000000000000000000000000000000000000000000000000000000300",
+ "leaf": "9726394050aed18c98571f55789385aa38ec86a25dd282d39855ae44e7ae4601",
+ "notary": "DckxijTtJU7gbvyvJAAtYfnrgpFCzS95Re8iSpLfGydf",
+ "program_id": "3JxefZgJaz6XTuzcZ9qvBQbBnBDTVWsebvtgANr9cuym"
+}

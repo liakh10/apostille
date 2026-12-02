@@ -1,5 +1,6 @@
 // Configuration from the environment (bin/gateway.mjs and the enclave image read the same names; see README.md).
 import path from 'node:path';
+import fs from 'node:fs';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { loadNotary } from './notary.mjs';
@@ -54,6 +55,7 @@ export async function fromEnv(env = process.env, extra = {}) {
   }) : null;
   const gw = createGateway({
     notary, log, clock, meter, payments, lab, open: env.APOSTILLE_OPEN === '1', overrides, budget,
+    tls: env.APOSTILLE_TLS_CERT_FILE ? { cert: fs.readFileSync(env.APOSTILLE_TLS_CERT_FILE), key: fs.readFileSync(env.APOSTILLE_TLS_KEY_FILE) } : undefined,
     port: Number(env.APOSTILLE_PORT || 5891), host: env.APOSTILLE_HOST || '127.0.0.1', accessLog: extra.accessLog,
   });
   return gw;

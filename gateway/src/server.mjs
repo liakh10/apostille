@@ -8,6 +8,7 @@
 // the leaf is final -Seq, -Index, -Leaf, -Promise, -Response-Commit (as headers for buffered answers, as HTTP trailers for streams;
 // always at GET /r/:id). Provider keys are forwarded to the provider once and never stored, logged, hashed or echoed.
 import http from 'node:http';
+import https from 'node:https';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { resolve as resolveRoute, PROVIDERS, AUTH_HEADERS } from './providers.mjs';
@@ -34,13 +35,16 @@ export function createGateway(cfg) {
   const budget = cfg.budget || null;
   const stats = { sealed: 0, refused: 0, passthrough: 0, inflight: 0 };
 
-  const server = http.createServer((req, res) => {
+  const onRequest = (req, res) => {
     handle(req, res).catch(e => {
       if (!res.headersSent) sendError(res, null, 500, 'internal', 'gateway error');
       else res.destroy();
       access({ t: Date.now(), event: 'error', message: String(e?.message || e).slice(0, 200) });
     });
-  });
+  };
+  // TLS inside the CVM when a certificate is provided (in-CVM ACME, e.g. dstack-ingress); otherwise plain HTTP behind dstack-gateway,
+  // which terminates TLS in its own attested CVM.
+  const server = cfg.tls ? https.createServer({ key: cfg.tls.key, cert: cfg.tls.cert, minVersion: 'TLSv1.2' }, onRequest) : http.createServer(onRequest);
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 70_000;
   server.requestTimeout = 0; // streams may run long; the upstream timeout bounds them
@@ -78,6 +82,22 @@ export function createGateway(cfg) {
     const fwdHeaders = forwardHeaders(req.headers);
 
     if (!route.sealed || truthy(req.headers['apostille-passthrough'])) {
+      // audit AP-28: unsealed traffic is never an open relay; it needs a valid tab (or an x402 payment header that checks out) unless
+      // the lab runs open. Nothing is charged: no receipt, no fee.
+      if (!cfg.open) {
+        const token = pathToken || req.headers['apostille-tab'];
+        let slot;
+        try { slot = clock.now().slot; } catch { slot = clock.last?.slot ?? 0n; }
+        try {
+          if (token && meter) meter.release(await meter.authorize(token, slot));
+          else if (payments && req.headers['x-payment']) payments.release(await payments.authorize(req.headers['x-payment'], { slot, resource: url.pathname, dryRun: true }));
+          else if (payments) return sendChallenge(res, route, payments.challenge(url.pathname));
+          else return sendError(res, route, 402, 'tab_required', 'apostille: unsealed calls need a tab too (Apostille-Tab or /t/<token>/...)');
+        } catch (e) {
+          if (e instanceof MeterError || e?.status) return sendError(res, route, e.status || 402, e.code || 'payment', `apostille: ${e.message}`);
+          throw e;
+        }
+      }
       stats.passthrough++;
       return passthrough(req, res, route, pathname, query, fwdHeaders, body);
     }
@@ -142,7 +162,7 @@ export function createGateway(cfg) {
 
     const base = {
       'apostille-id': id, 'apostille-notary': notary.pubB58, 'apostille-grade': notary.grade, 'apostille-salt': salt.toString('hex'),
-      'apostille-request-commit': requestCommit.toString('hex'), 'apostille-receipt': `/r/${id}`, 'apostille-sealed': 'yes',
+      'apostille-request-commit': requestCommit.toString('hex'), 'apostille-receipt': `/r/${id}`,
     };
 
     const ac = new AbortController();
@@ -167,7 +187,7 @@ export function createGateway(cfg) {
     let clientGone = false;
     res.on('close', () => { if (!res.writableFinished) { clientGone = true; ac.abort(); } });
 
-    const finalize = (envelope, tEnd) => {
+    const finalize = async (envelope, tEnd) => {
       const ex = canon.extract(route.endpoint, route.provider, envelope.body);
       const rid = canon.requestIdHash(route.provider, uh, ex.bodyId);
       let flags = FLAG.salted | gradeBits(notary.grade);
@@ -185,6 +205,7 @@ export function createGateway(cfg) {
       };
       const published = publish ? { salt: salt.toString('hex'), request: reqEnv, response: envelope } : undefined;
       const sealedLeaf = log.append(fields, { id, published, issueSlot: clock.last?.slot ?? tick.slot });
+      await sealedLeaf.durable; // nothing is charged or handed out before the leaf is on disk
       if (ticket) meter.charge(ticket, sealedLeaf.leaf, ex);
       if (x402Ticket) payments.charge(x402Ticket, sealedLeaf.leaf).catch(e => access({ t: Date.now(), event: 'x402_settle_error', id, message: String(e.message).slice(0, 200) }));
       budget?.record(model, ex, rid.id, budgetWorst);
@@ -209,13 +230,14 @@ export function createGateway(cfg) {
       try { decoded = decode(enc, raw); } catch { decoded = raw; }
       const env = canon.responseEnvelopeBuffered(status, decoded);
       let s;
-      try { s = finalize(env, Date.now()); } catch (e) {
+      try { s = await finalize(env, Date.now()); } catch (e) {
         meter?.release(ticket); payments?.release(x402Ticket); done(null, { error: 'seal_failed' });
         return sendError(res, route, 503, 'seal_failed', 'apostille: the answer could not be sealed and was withheld');
       }
       const h = responseHeaders(uh);
       Object.assign(h, base, after(s));
       h['content-length'] = String(raw.length);
+      h['apostille-sealed'] = 'yes'; // buffered: these headers leave only after the leaf is signed and on disk
       res.writeHead(status, h);
       res.end(raw);
       return done(s);
@@ -224,7 +246,9 @@ export function createGateway(cfg) {
     // streamed: headers first (Apostille-Id is known), chunks pass through as they arrive, the seal goes into trailers
     const h = responseHeaders(uh);
     delete h['content-length'];
-    Object.assign(h, base, { trailer: TRAILERS });
+    // audit AP-29: a stream is not called sealed up front; `Apostille-Sealed: pending` now, `Apostille-Status: sealed` in the trailer
+    // after the leaf is signed and on disk (or `/r/:id`)
+    Object.assign(h, base, { 'apostille-sealed': 'pending', trailer: TRAILERS });
     res.writeHead(status, h);
     const asm = canon.assembler(route.endpoint);
     const sse = new SseParser(ev => asm.event(ev));
@@ -272,7 +296,7 @@ export function createGateway(cfg) {
       }
     }
     let s = null;
-    try { s = finalize(env, Date.now()); } catch (e) { access({ t: Date.now(), event: 'seal_failed', id, message: String(e.message).slice(0, 200) }); }
+    try { s = await finalize(env, Date.now()); } catch (e) { s = null; access({ t: Date.now(), event: 'seal_failed', id, message: String(e.message).slice(0, 200) }); }
     if (!clientGone && cut) res.destroy(); // the upstream cut the stream: the caller sees the same cut (the seal is at /r/:id)
     else if (!clientGone) {
       const tr = s ? { ...after(s), 'apostille-status': 'sealed' } : { 'apostille-status': 'seal_failed' };

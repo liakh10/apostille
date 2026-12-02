@@ -1,0 +1,13 @@
+{
+  "name": "@apostille/gateway-recipes",
+  "private": true,
+  "type": "module",
+  "description": "Tested client recipes against the Apostille gateway (Anthropic SDK, OpenAI SDK, Vercel AI SDK, Claude Code). Not part of the enclave image.",
+  "dependencies": {
+    "@ai-sdk/anthropic": "3.0.146",
+    "@ai-sdk/openai-compatible": "2.0.96",
+    "@anthropic-ai/sdk": "1.16.0",
+    "ai": "6.0.341",
+    "openai": "6.49.0"
+  }
+}

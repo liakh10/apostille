@@ -31,7 +31,7 @@ for (const stream of [true, false]) {
 // concurrency: 200 parallel streams (SPEC §12 launch target per notary)
 const t0 = performance.now();
 // connections open 1 ms apart: macOS caps the listen backlog at 128 (kern.ipc.somaxconn), Linux CVMs take 4096
-const all = await Promise.all(Array.from({ length: 200 }, (_, i) => new Promise(r => setTimeout(r, i)).then(() => once(g.url + '/v1/messages', true))));
+const all = await Promise.all(Array.from({ length: 200 }, (_, i) => new Promise(r => setTimeout(r, 3 * i)).then(() => once(g.url + '/v1/messages', true))));
 res.concurrent_200_streams = { wall_ms: +(performance.now() - t0).toFixed(1), ttfb_p50: +q(all.map(x => x.ttfb), 0.5).toFixed(2), ttfb_p95: +q(all.map(x => x.ttfb), 0.95).toFixed(2), sealed: g.gw.stats.sealed };
 console.log(JSON.stringify(res, null, 1));
 await g.stop(); await up.close(); await rpc.close();

@@ -72,9 +72,12 @@ for (const [name, p, body] of CASES) {
       assert.equal(r.headers['apostille-grade'], 'B');
       const salt = Buffer.from(r.headers['apostille-salt'], 'hex');
       const seal = stream ? r.trailers : r.headers;
+      assert.equal(r.headers['apostille-sealed'], stream ? 'pending' : 'yes', 'AP-29: a stream is not called sealed up front');
+      if (stream) assert.equal(r.trailers['apostille-status'], 'sealed');
       assert.equal(seal['apostille-leaf']?.length, 64, 'leaf in ' + (stream ? 'trailers' : 'headers'));
       const v = await (await fetch(g.url + '/r/' + id)).json();
       const rc = checkView(v);
+      assert.match(v.response_commit_covers, stream ? /assembled/ : /as received/);
       assert.equal(v.leaf, seal['apostille-leaf']);
       assert.equal(v.promise_sig, seal['apostille-promise']);
       // the caller recomputes both commits from what it sent and what it got
@@ -237,6 +240,17 @@ test('tabs: token required when not open, fee metered into the chain, daily cap,
     const body = CASES[0][2];
     let r = await req(t.url + '/v1/messages', { body });
     assert.equal(r.status, 401);
+    // AP-28: unsealed traffic (passthrough or helper routes) is no open relay either
+    const before = up2.seen.length;
+    r = await req(t.url + '/v1/messages', { body, headers: { 'apostille-passthrough': '1' } });
+    assert.equal(r.status, 402);
+    r = await req(t.url + '/v1/models', { method: 'GET' });
+    assert.equal(r.status, 402);
+    assert.equal(up2.seen.length, before);
+    r = await req(t.url + '/t/' + token(9000n) + '/v1/models', { method: 'GET' });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers['apostille-sealed'], 'no');
+    assert.equal((await (await fetch(t.url + '/healthz')).json()).ok, true);
     r = await req(t.url + '/v1/messages', { body, headers: { 'apostille-tab': token(4000n) } });
     assert.equal(r.status, 401, 'expired');
     r = await req(t.url + '/v1/messages', { body, headers: { 'apostille-tab': token(9000n) } });
@@ -326,4 +340,14 @@ test('AP-08: the upstream receives exactly the bytes the caller sent (the commit
   const rc = checkView(await (await fetch(g.url + '/r/' + r.headers['apostille-id'])).json());
   const env = canon.requestEnvelope({ provider: 'anthropic', endpoint: 'anthropic.messages', model: 'claude-haiku-5-5', headers: {}, query: {}, body: parseStrict(raw) });
   assert.equal(canon.requestCommit(Buffer.from(r.headers['apostille-salt'], 'hex'), env).toString('hex'), rc.request_commit.toString('hex'));
+});
+
+test('AP-17: the tab token in /t/<token>/ never reaches our access log or the upstream', async () => {
+  const lines = g.lines.length;
+  const tok = 'A'.repeat(184);
+  const r = await req(g.url + '/t/' + tok + '/v1/messages', { body: CASES[0][2] });
+  assert.ok(r.status >= 200);
+  const sent = up.seen[up.seen.length - 1];
+  assert.ok(!sent.url.includes(tok) && !JSON.stringify(sent.headers).includes(tok));
+  assert.ok(!JSON.stringify(g.lines.slice(lines)).includes(tok));
 });

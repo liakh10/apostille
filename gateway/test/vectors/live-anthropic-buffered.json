@@ -1,0 +1,72 @@
+{
+ "about": "A real Claude Haiku 5.5 exchange through the gateway (Grade B lab). Recompute request_commit and response_commit from these.",
+ "route": "/v1/messages",
+ "salt": "04303fc0e3c4b934c6ca9c8eb8bb99ca123f7c1bb2f127ee16944013612d9796",
+ "request_envelope": {
+  "v": 1,
+  "provider": "anthropic",
+  "endpoint": "anthropic.messages",
+  "model": "claude-haiku-5-5",
+  "headers": {
+   "anthropic-version": "2023-06-01"
+  },
+  "query": {},
+  "body": {
+   "model": "claude-haiku-5-5",
+   "max_tokens": 64,
+   "output_config": {
+    "effort": "low"
+   },
+   "messages": [
+    {
+     "role": "user",
+     "content": "Reply with exactly the word: sealed"
+    }
+   ]
+  }
+ },
+ "response_bytes_b64": "eyJtb2RlbCI6ImNsYXVkZS1oYWlrdS01LTUiLCJpZCI6Im1zZ18wMTFDaGNiTEpzRG9pb21SN1RueVhVb1oiLCJ0eXBlIjoibWVzc2FnZSIsInJvbGUiOiJhc3Npc3RhbnQiLCJjb250ZW50IjpbeyJ0eXBlIjoidGV4dCIsInRleHQiOiJzZWFsZWQifV0sImNvbnRhaW5lciI6bnVsbCwic3RvcF9yZWFzb24iOiJlbmRfdHVybiIsInN0b3Bfc2VxdWVuY2UiOm51bGwsInN0b3BfZGV0YWlscyI6bnVsbCwidXNhZ2UiOnsiaW5wdXRfdG9rZW5zIjoyMSwiY2FjaGVfY3JlYXRpb25faW5wdXRfdG9rZW5zIjowLCJjYWNoZV9yZWFkX2lucHV0X3Rva2VucyI6MCwiY2FjaGVfY3JlYXRpb24iOnsiZXBoZW1lcmFsXzVtX2lucHV0X3Rva2VucyI6MCwiZXBoZW1lcmFsXzFoX2lucHV0X3Rva2VucyI6MH0sIm91dHB1dF90b2tlbnMiOjUsIm91dHB1dF90b2tlbnNfZGV0YWlscyI6eyJ0aGlua2luZ190b2tlbnMiOjB9LCJzZXJ2aWNlX3RpZXIiOiJzdGFuZGFyZCIsImluZmVyZW5jZV9nZW8iOiJnbG9iYWwiLCJzcGVlZCI6InN0YW5kYXJkIn0sImRpYWdub3N0aWNzIjpudWxsfQ==",
+ "response_envelope": {
+  "v": 1,
+  "status": 200,
+  "body": {
+   "model": "claude-haiku-5-5",
+   "id": "msg_011ChcbLJsDoiomR7TnyXUoZ",
+   "type": "message",
+   "role": "assistant",
+   "content": [
+    {
+     "type": "text",
+     "text": "sealed"
+    }
+   ],
+   "container": null,
+   "stop_reason": "end_turn",
+   "stop_sequence": null,
+   "stop_details": null,
+   "usage": {
+    "input_tokens": 21,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 0
+    },
+    "output_tokens": 5,
+    "output_tokens_details": {
+     "thinking_tokens": 0
+    },
+    "service_tier": "standard",
+    "inference_geo": "global",
+    "speed": "standard"
+   },
+   "diagnostics": null
+  }
+ },
+ "request_commit": "bc6e66c9f5bbc0ceec97bedf8a8775c3c004ab9558c61005e7c425288bbdaae2",
+ "response_commit": "93df66a866b95da1c53c274ac193cf5e6b389676f345eb0f2a1193c98b746f30",
+ "receipt_hex": "01bb754726bb4a02083af9463dc0f16f55f50104a6a7d434ffcbf42214a7787b060000000000000000000000000100010010636c617564652d6861696b752d352d3510636c617564652d6861696b752d352d35bc6e66c9f5bbc0ceec97bedf8a8775c3c004ab9558c61005e7c425288bbdaae293df66a866b95da1c53c274ac193cf5e6b389676f345eb0f2a1193c98b746f3015000000050000008d668cc850165d801d49a9110ef8871997a7e6da806dc1d43ed978cab02d490db97dd80d0460884637e49639b3d89965156823ce8f93c68774b58e5e1af8f7e2e2ec7bb2d929fe1b08b43070b0b3610eda275e34b12aee1712149a027c0a35db02dd661c0000000070e0e435a201000044e3e435a201000000000000000000000000000000000000000000000000000000000000000000000200",
+ "leaf": "6e464ba7b5911e3c5ede679fa453c2b20b21e6aa6582cc81f24e4fbc7a753796",
+ "notary": "DckxijTtJU7gbvyvJAAtYfnrgpFCzS95Re8iSpLfGydf",
+ "program_id": "3JxefZgJaz6XTuzcZ9qvBQbBnBDTVWsebvtgANr9cuym"
+}

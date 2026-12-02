@@ -1,0 +1,8 @@
+{
+ "ref": "docker.io/library/node:20.20.2-bookworm-slim",
+ "index_digest": "sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0",
+ "platform": "linux/amd64",
+ "manifest_digest": "sha256:3d0f05455dea2c82e2f76e7e2543964c30f6b7d673fc1a83286736d44fe4c41c",
+ "config_digest": "sha256:9da6b4e352d0d5c94963eba1832408f5b7b08839cd8be9b6610c05de5118c704",
+ "fetched": "2026-12-02, read-only from registry-1.docker.io; manifest.amd64.json and config.amd64.json are those exact bytes"
+}

@@ -11,7 +11,7 @@ chain by the program suite). Every part checks itself against that file; this te
 | 1 | Accounts and PDAs (seeds, layouts, sizes, rent) | program | fixed (IDL `program/idl/apostille.json`) |
 | 2 | Instructions, params with hard caps, errors, events, `verify` return data | program | fixed (IDL) |
 | 3 | Receipt APOSTILLE-1, promise, head, settle message, batch leaf (exact bytes) | program (bytes) + gateway (fields) | fixed, vectors |
-| 4 | Canonicalisation per provider and endpoint, salts, test vectors | gateway | gateway/ |
+| 4 | Canonicalisation per provider and endpoint, salts, test vectors | gateway | fixed below, vectors `gateway/test/vectors/` |
 | 5 | Attestation: quote format, report_data binding, measurement registry, grades, closing rules | gateway + verifier | see BOARD |
 | 6 | Log store, batch publication, Merkle tree, proofs (inclusion, epoch), consistency | verifier | see BOARD |
 | 7 | Witness protocol (fetch, checks, sample derivation, cosign, vouch) | verifier | see BOARD |
@@ -132,6 +132,83 @@ report_data = sha256("APOSTILLE-NOTARY-1" ‖ program_id ‖ notary)   (first 32
   order; position of a batch in its epoch = seq − n·E. Verifying an old receipt: batch path (leaf → batch root) + epoch path (batch leaf →
   Epoch.root), with the batch's size, posted_slot, cosigns and signers_hash (`EpochProof`).
 - `cosign(seq, receipt, proof)`: the witness shows the full receipt bytes at the sample index and its path.
+
+## §4 Canonicalisation, salts, receipt fields (gateway)
+Vectors: `gateway/test/vectors/canon.json` (every shape, stream and buffered, fixed salt; `node gateway/scripts/vectors.mjs --check`) and
+two live captures `gateway/test/vectors/live-anthropic-{buffered,stream}.json` (real Claude Haiku 5.5 through the gateway).
+- **Tables.** provider_id: 1 anthropic (api.anthropic.com), 2 openai (api.openai.com), 3 google (generativelanguage.googleapis.com),
+  4 xai (api.x.ai), 5 openrouter (openrouter.ai/api). endpoint_id = the API shape: 1 `anthropic.messages`, 2 `chat.completions`,
+  3 `responses`, 4 `google.generateContent` (stream or not is flag bit0, not an endpoint).
+- **Routes** (gateway, any of them also behind `/t/<tab-token>/`): `/v1/messages` and `/anthropic/v1/messages` (1,1),
+  `/anthropic/v1/chat/completions` (1,2), `/openai/v1/chat/completions` (2,2), `/openai/v1/responses` (2,3),
+  `/google/v1beta/models/<m>:generateContent|streamGenerateContent` (3,4), `/google/v1beta/openai/chat/completions` (3,2),
+  `/xai/v1/chat/completions` (4,2), `/xai/v1/responses` (4,3), `/xai/v1/messages` (4,1), `/openrouter/v1/chat/completions` (5,2),
+  `/openrouter/v1/responses` (5,3). Unsealed helpers (model lists, count_tokens) pass through with `Apostille-Sealed: no`.
+- **Strict JSON in.** A request body must parse under: UTF-8 without BOM, no duplicate keys, no `__proto__` key, no lone surrogate, no
+  integral number with |n| > 2^53−1 in any notation, nesting ≤ 128. Otherwise HTTP 400 and nothing goes upstream. The upstream receives
+  exactly the caller's bytes; the commit covers their strict parse (AP-08).
+- **request_commit** = sha256("APOSTILLE-REQ-1" ‖ salt[32] ‖ JCS(RequestEnvelope)), RequestEnvelope =
+  `{v:1, provider, endpoint, model, headers, query, body}`: `model` = body.model (Google: the path model); `headers` = only the semantic
+  ones, lower-case (anthropic: `anthropic-version`, `anthropic-beta`; openai: `openai-beta`; others none); `query` = the URL query minus
+  `key`, `alt`, `$alt`, `beta`; `body` = the parsed body minus transport fields (`stream`; chat and responses also `stream_options`).
+  Credentials (authorization, x-api-key, x-goog-api-key, api-key, cookie, query `key`) never enter a commit, a log line or a file.
+- **response_commit** = sha256("APOSTILLE-RESP-1" ‖ salt[32] ‖ JCS(ResponseEnvelope)), ResponseEnvelope = `{v:1, status, body}`, or
+  `{v:1, status, body_b64}` when the answer is not strict JSON, plus `error` (the stream's error event, verbatim) and `incomplete: true`
+  (no terminal event, a cut stream, or a dropped hostile index) when they apply. A compressed answer is committed decoded.
+- **What response_commit covers (AP-10):** the parsed answer, never the raw bytes on the wire; for a stream, the events assembled
+  into the provider's non-streaming shape. Two streams that differ only in chunking, SSE comments, pings or whitespace commit alike; the
+  receipt view says so (`response_commit_covers`).
+- **Streams assemble** into the non-streaming shape (so a stream and a buffered answer of the same content commit alike; vectors check
+  it). SSE parsed per WHATWG (CRLF/LF/CR, one leading BOM stripped, comments ignored) so chunk boundaries never matter.
+  Anthropic: `message_start.message`, blocks by `content_block_start`; deltas: text/thinking/signature concatenate, `input_json_delta`
+  concatenates then strict-parses into `input` at `content_block_stop` (unparseable → `input_json` verbatim), `citations_delta` appends;
+  `message_delta.delta` fields replace, `usage` merges. Chat: top-level fields last-writer-wins, `object: "chat.completion"`, choices by
+  index: role set, strings concatenate (content, refusal, reasoning...), tool_calls by index (id/type set, name and arguments
+  concatenate, no `index` key), finish_reason last non-null, logprobs arrays concatenate, `usage` last non-null; `[DONE]` ends.
+  Responses: the `response` object of the last event carrying one (terminal: completed / incomplete / failed). Google: candidates by
+  index, parts appended then adjacent text-only parts with equal `thought` merged, other fields last-writer-wins. Indexes must be
+  integers 0..4095 (AP-22). Google's non-SSE stream (a JSON array) assembles the same way.
+- **Salt**: 32 bytes per call, random, or the caller's `Apostille-Salt: <64 hex>`; returned in `Apostille-Salt`; flag bit1 always set.
+- **Other fields.** model_reported: anthropic/chat/responses `model`, Google `modelVersion`, OpenRouter `<model>@<provider>`; UTF-8 cut
+  at a character boundary to 64 bytes. usage_in/out: anthropic input+cache_creation+cache_read / output; chat prompt / completion;
+  responses input / output; Google promptTokenCount+toolUsePromptTokenCount / candidatesTokenCount+thoughtsTokenCount (absent → 0).
+  provider_request_id_hash = sha256(utf8 id): header `request-id` (anthropic), `x-request-id` (openai, xai), else the response `id` /
+  `responseId`; zero when none. tls_spki_hash = sha256(DER SPKI of the upstream leaf certificate) (zero only in the lab mock).
+  after_blockhash/after_slot = the lowest-slot reading among ≥ 2 RPCs within 2 slots, at most 20 s old, else the call is refused (503,
+  fail closed). flags: bit0 when the answer was streamed, bit2 on `Apostille-Publish: 1`, bit5 on non-2xx / error event / incomplete,
+  bit6 holder-exempt tab call, bit7 x402.
+- **Headers back.** `Apostille-Id` (16 random bytes, base58), `-Notary`, `-Grade`, `-Salt`, `-Request-Commit`, `-Receipt` (`/r/<id>`)
+  before the first byte (streams: `Apostille-Sealed: pending`, AP-29; `Apostille-Status: sealed` comes in the trailer after signing); `-Seq`, `-Index`, `-Leaf`, `-Promise`, `-Issue-Slot`, `-Response-Commit` as headers on buffered answers and
+  as HTTP trailers on streams; always at `GET /r/:id`. A cut upstream stream is cut for the caller too (sealed incomplete).
+  `Apostille-Passthrough: 1` sends a call unsealed, explicitly (no receipt, no fee), and like the helper routes still needs a tab or an
+  x402 payment (AP-28).
+
+## §5 Attestation (gateway half; the verifier checks DCAP / SNP)
+- Grade A: the notary key is generated in memory at boot inside a dstack TDX CVM; `report_data` = sha256("APOSTILLE-NOTARY-1" ‖ program_id ‖
+  notary) ‖ 32 zero bytes (program vectors `notary_report_data`); the gateway refuses to start unless the quote carries exactly that and
+  the event log replays to RTMR3. It writes `log/.data/<notary>/attestation/{platform, quote.bin, event_log.json}`; `GET /notary` serves the
+  same. Grade B: key file (chmod 600), `platform` = `none`, every page says Grade B.
+- Measurement (verifier's digest) = sha256("APOSTILLE-MEASURE-1" ‖ u8 1 ‖ MRTD ‖ RTMR0 ‖ RTMR1 ‖ RTMR2 ‖ compose_hash);
+  `enclave/build.sh` builds the image twice (same digest), prints the image digest, compose_hash = sha256(app-compose.json) and the
+  measurement; MRTD/RTMR0-2 of the dstack OS image go in `enclave/dstack-os.json` (provisional until recorded at launch).
+
+## §8 Meter, tab tokens, x402 (gateway half)
+- Tab token = base64url(tab32 ‖ session_pubkey32 ‖ u64 expires_slot ‖ sig64), sig = Ed25519(session key, "APOSTILLE-TAB-1" ‖ program_id ‖
+  tab ‖ session_pubkey ‖ u64 expires_slot); header `Apostille-Tab` or path `/t/<token>/…`. Accepted when sha256(session_pubkey) =
+  Tab.session_key_hash, not expired, `close_at` = 0, the notary's grade ≥ `min_grade`, and the call can be settled: (unsettled calls of
+  this notary + 1) × min(Tab.fee, config fee) ≤ min(deposit − settled, daily_cap − spent_today). Exempt instead when the owner's Holder
+  (PDA ["holder", owner]) points at the tab, `until_slot + day_slots ≥ slot`, and used_today + the gateway's exempt calls today < quota.
+- Meter per tab and generation (= Tab.opened_slot): paid_calls, exempt_calls, tokens_in, tokens_out, meter_root with m_0 = 0³²,
+  m_n = sha256("APOSTILLE-METER-1" ‖ m_{n−1} ‖ leaf) over the tab's leaves in sealing order. `GET /meter/:tab` returns them with the signed
+  settle message (§3, 154 B); any payer submits `settle`.
+- x402 `upto` (no tab): 402 challenge `{x402Version:1, accepts:[{scheme:"upto", network, maxAmountRequired, asset (SPL mint), payTo,
+  extra:{delegate, decimals, payToAccount}}]}`; payment `X-PAYMENT` = base64(JSON {x402Version:1, scheme:"upto", network,
+  payload:{transaction}}): a transaction signed by the token owner (fee payer) holding only ComputeBudget and one SPL ApproveChecked to
+  the delegate for ≥ the price. Checked before the call (signatures, shape, mint, decimals, amount, replay, simulation); after the seal the
+  gateway submits it and a TransferChecked of the actual fee; refused or unsealed calls move nothing. Leaf flag bit7, tab zero.
+
+Changes (gateway): 2026-12-02 · gateway · §4, §5 gateway half, §8 gateway half written from the code (`gateway/src/`), vectors above;
+AP-10 (what the response commit covers), AP-28 (no open relay), AP-29 (streams sealed only in the trailer).
 
 ## §8 Tabs and settle (on-chain half)
 - `Tab` holds lamports = rent + deposit − settled, always. `min_grade` (0..2) chosen at open: only notaries of that grade or above settle

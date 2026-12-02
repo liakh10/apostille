@@ -44,7 +44,7 @@ export async function startGateway({ upstreamUrl, rpcUrls, open = true, batchSlo
   const gw = createGateway({ notary, log, clock, meter, payments, budget, lab, open, overrides, accessLog: accessLog || (l => lines.push(l)) });
   const addr = await gw.listen(0, '127.0.0.1');
   const url = `http://127.0.0.1:${addr.port}`;
-  return { gw, url, dir, tabsFile, lines, notary, log, clock, meter, keyFile: key.file, stop: async () => { clock.stop(); await gw.close(); } };
+  return { gw, url, dir, tabsFile, lines, notary, log, clock, meter, keyFile: key.file, stop: async () => { clock.stop(); await gw.close(); await log.settled(); } };
 }
 
 /** Check a GET /r/:id view the way any third party can: leaf from bytes, promise signature, and (when closed) head + proof. */
