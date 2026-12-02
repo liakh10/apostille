@@ -65,12 +65,14 @@ export function merkleRoot(leaves) {
 /** RFC 6962 PATH(m, D[n]): sibling hashes from the leaf up */
 export function inclusionProof(m, leaves) {
   const n = leaves.length;
+  if (!(Number.isInteger(m) && m >= 0 && m < n)) throw Error('inclusionProof: index out of range');
   if (n === 1) return [];
   const k = split2(n);
   return m < k ? [...inclusionProof(m, leaves.slice(0, k)), merkleRoot(leaves.slice(k))] : [...inclusionProof(m - k, leaves.slice(k)), merkleRoot(leaves.slice(0, k))];
 }
 /** RFC 9162 §2.1.3.2: the root a proof leads to, or null */
 export function rootFromProof(index, size, leaf, proof) {
+  if (!(Number.isInteger(Number(index)) && Number(index) >= 0 && Number(size) >= 1)) return null; // FZ-02: no negative index or empty tree
   let fn = BigInt(index), sn = BigInt(size) - 1n;
   if (BigInt(index) >= BigInt(size) || proof.length > 32) return null;
   let r = B(leaf);

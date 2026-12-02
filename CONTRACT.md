@@ -58,16 +58,16 @@ All Anchor accounts (8-byte discriminator first; fields in the IDL). Rent at 6,9
 | `Pool` ×3 | `["pool", [kind]]` kind 1 witness pool, 2 Fidelity Fund, 3 treasury | 34 | ~0.0011 each | admin → dev |
 | `Measurement` | `["measurement", digest]` | IDL | ~0.0017 | admin → admin |
 | `Notary` | `["notary", key]` | IDL | ~0.0037 | admin → admin; its bond + ops earnings → its ops payer |
-| `BatchLog` | **no PDA**: a client-made account (`SystemProgram.createAccount`, owner = program, exact size below), bound at `propose_notary`, its address in `Notary.batch_log` | 8 + 64 + RING·88 + CRING·120 = 97,864 at launch | launch ≈ 0.682 | admin → admin |
+| `BatchLog` | **no PDA**: a client-made account (`SystemProgram.createAccount`, owner = program, exact size below), bound at `propose_notary`, its address in `Notary.batch_log` | 8 + 64 + RING·96 + CRING·120 = 106,056 at launch | launch ≈ 0.739 | admin → admin |
 | `Epoch` | `["epoch", notary key, n u64]` | IDL | ~0.0017 | the crank caller → it |
 | `Witness` | `["witness", key]` | IDL | ~0.0015 + bond | the witness key → its owner |
 | `Tab` | `["tab", owner, id u64]` | IDL | ~0.0035 + deposit | owner → owner |
 | `Holder` | `["holder", owner]` | IDL | ~0.0015 | refresh caller → it |
 
 `BatchLog` layout (launch RING = 1024, CRING = 64; quick test build RING = 16, CRING = 8): discriminator 8 · header 64 (`notary` 32,
-`ring_len` u32, `cring_len` u32, reserved 24) · RING batch entries at `72 + (seq % RING)·88`: `seq u64 @0 · root [32] @8 · size u32 @40 ·
-cosigns u8 @44 · state u8 @45 (1 posted) · pad 2 · posted_slot u64 @48 · signers_hash [32] @56` · then CRING cosign entries at
-`72 + RING·88 + (seq % CRING)·120`:
+`ring_len` u32, `cring_len` u32, reserved 24) · RING batch entries at `72 + (seq % RING)·96`: `seq u64 @0 · root [32] @8 · size u32 @40 ·
+cosigns u8 @44 · state u8 @45 (1 posted) · pad 2 · posted_slot u64 @48 · signers_hash [32] @56 · bond_sum u64 @88` · then CRING cosign entries at
+`72 + RING·96 + (seq % CRING)·120`:
 `seq u64 @0 · signers [u32; 16] @8 (witness indexes in cosign order) · n u8 @72 · earned u8 @73 · pad 6 · budget u64 @80 · seed [32] @88` (zero until the first cosign). A ring slot is overwritten only
 after the epoch of its old batch is folded (`FoldFirst`); epochs ≤ RING/2 batches.
 
@@ -97,8 +97,8 @@ The IDL is the list (args, accounts, errors, events). Rules that are not visible
   version u8 · leaf [32] · grade u8 (the Notary's registered grade) · notary · notary_faulted bool · batch_seq u64 · leaf_index u32 ·
   batch_size u32 · after_slot u64 · before_slot u64 (posted slot) · witnesses u8 · witnessed bool (≥ witness_quorum) ·
   signers_hash [32] · via_epoch bool ·
-  signers_known bool · signers Vec<u32> (witness indexes; known while the cosign ring holds the batch) · signers_bond u64 (sum of bonds of
-  the cosigners passed as remaining Witness accounts) · provider_id u16 · endpoint_id u16 · model_requested_hash [32] ·
+  signers_known bool · signers Vec<u32> (witness indexes; known while the cosign ring holds the batch) · signers_bond u64 (the cosigners' bonds
+  when they cosigned, from the ring entry; 0 through an epoch, FZ-08) · provider_id u16 · endpoint_id u16 · model_requested_hash [32] ·
   model_reported_hash [32] (sha256 of the strings' bytes) · request_commit · response_commit · usage_in u32 · usage_out u32 · tab · flags u16.
   Fails: proposed notary, seq ≥ fault_seq, grade bits above the notary's, after_slot > batch slot, unknown batch, bad proof, no epoch
   when the ring no longer holds the batch.
@@ -238,3 +238,6 @@ Changes:
 - 2026-12-02 · program · AP-16 cosign sample seeded by the slot hash after the post (`APOSTILLE-COSIGN-2`, cosign_delay, cosign_window
   450); cosign entry 120 B; post_batch spacing (`TooSoon`); AP-31 example consumer pays only a signing claimer whose own tab paid the
   sealed call, request_commit required; AP-13 residual disclosed.
+- 2026-12-02 · program · FZ-08 ring entry 96 B with bond_sum (signers_bond no longer needs Witness accounts); FZ-10 the three fault
+  proofs take an `OldBatch` (root, size, posted_slot, cosigns, signers_hash, epoch path) + the Epoch account for a batch out of the ring;
+  BatchLog 106,056 B. AP-34 example bounty checks the answer (staged response + expected verdict).

@@ -452,11 +452,11 @@ section('vectors on chain');
   const smp = V.cosign_samples[0];
   ok(A.sampleIndex(Buffer.from(smp.seed, 'hex'), Buffer.from(smp.root, 'hex'), Buffer.from(smp.witness, 'hex'), smp.size) === smp.index, 'vectors: the cosign sample (APOSTILLE-COSIGN-2 with seed) recomputes');
   const pr = V.batch.promises[1];
-  const omitIx = async (seq, index, leaf, issue, other_, proof) => m.proveOmission(new BN(seq), index, [...leaf], new BN(issue), [...other_], proof.map(p => [...p])).accountsPartial({ prover: admin.publicKey, recipient: admin.publicKey, config: K.config, notary: K.notary(vn.publicKey), batchLog: vlog, fidelity: K.pool(2), instructions: K.instructions }).instruction();
+  const omitIx = async (seq, index, leaf, issue, other_, proof) => m.proveOmission(new BN(seq), index, [...leaf], new BN(issue), [...other_], proof.map(p => [...p]), null).accountsPartial({ prover: admin.publicKey, recipient: admin.publicKey, config: K.config, notary: K.notary(vn.publicKey), batchLog: vlog, fidelity: K.pool(2), instructions: K.instructions, epoch: null }).instruction();
   await refused(send(admin, [ap.ed25519Sig(vn.publicKey, Buffer.from(pr.sig, 'hex'), Buffer.from(pr.msg, 'hex')), await omitIx(V.batch.seq, 1, vb.leaves[1], pr.issue_slot, vb.leaves[1], proofOf(vb, 1))], 'v promise'), 'NoFault', 'vectors: the vector promise signature (135 B) is accepted as the program\'s promise message (and shows no fault)');
   const hd = V.batch.head, hd2 = V.batch.conflicting_head;
   const head = h => ({ size: h.size, root: [...Buffer.from(h.root, 'hex')], firstAfterSlot: new BN(h.first_after_slot), lastAfterSlot: new BN(h.last_after_slot) });
-  const eqIx = async (a, b) => m.proveEquivocation(new BN(V.batch.seq), a, b).accountsPartial({ prover: admin.publicKey, recipient: admin.publicKey, config: K.config, notary: K.notary(vn.publicKey), batchLog: vlog, fidelity: K.pool(2), instructions: K.instructions }).instruction();
+  const eqIx = async (a, b) => m.proveEquivocation(new BN(V.batch.seq), a, b, null).accountsPartial({ prover: admin.publicKey, recipient: admin.publicKey, config: K.config, notary: K.notary(vn.publicKey), batchLog: vlog, fidelity: K.pool(2), instructions: K.instructions, epoch: null }).instruction();
   await refused(send(admin, [ap.ed25519Sig(vn.publicKey, Buffer.from(hd.sig, 'hex'), Buffer.from(hd.msg, 'hex')), await eqIx(head(hd), null)], 'v head'), 'NoFault', 'vectors: the vector head signature (140 B) is accepted and agrees with the chain');
   const fid0 = await lam(K.pool(2));
   await send(admin, [ap.ed25519Sig(vn.publicKey, Buffer.from(hd.sig, 'hex'), Buffer.from(hd.msg, 'hex')), ap.ed25519Sig(vn.publicKey, Buffer.from(hd2.sig, 'hex'), Buffer.from(hd2.msg, 'hex')), await eqIx(head(hd), head(hd2))], 'v equivocation');
@@ -477,14 +477,14 @@ const owner2 = await fresh(10);
 await send(owner2, [await openIx(owner2, 0, SOL, SOL, 0)], 'tab o2');
 const tabF = K.tab(owner2.publicKey, 0);
 await send(opsF, await settleIxs(F[0], tabF, await gen(tabF), 1000, 0, 0, 0), 'settle F0');
-const faultAcc = (f, log, recipient) => ({ prover: other.publicKey, recipient, config: K.config, notary: K.notary(f.publicKey), batchLog: log, fidelity: K.pool(2), instructions: K.instructions });
+const faultAcc = (f, log, recipient, epoch = null) => ({ prover: other.publicKey, recipient, config: K.config, notary: K.notary(f.publicKey), batchLog: log, fidelity: K.pool(2), instructions: K.instructions, epoch });
 const promiseIx = (f, seq, index, leaf, issue, signer = f) => ap.ed25519(signer, A.promiseMsg(PID, f.publicKey, seq, index, leaf, issue));
 {
   const f = F[0], log = logF[0];
   const fb = mkBatch(f.publicKey, 0, 3, () => ({ after: 2 }));
   await post(f, log, 0, fb);
   const rec = Keypair.generate().publicKey;
-  const omit = async (index, leaf, issue, other_, proof) => m.proveOmission(new BN(0), index, [...leaf], new BN(issue), [...other_], proof.map(p => [...p])).accountsPartial(faultAcc(f, log, rec)).instruction();
+  const omit = async (index, leaf, issue, other_, proof) => m.proveOmission(new BN(0), index, [...leaf], new BN(issue), [...other_], proof.map(p => [...p]), null).accountsPartial(faultAcc(f, log, rec)).instruction();
   await refused(send(other, [promiseIx(f, 0, 1, fb.leaves[1], 5), await omit(1, fb.leaves[1], 5, fb.leaves[1], proofOf(fb, 1))], 'nofault'), 'NoFault', 'prove_omission: the promised leaf is there: no fault');
   await refused(send(other, [promiseIx(f, 0, 1, H('x'), 5), await omit(1, H('x'), 5, fb.leaves[2], proofOf(fb, 1))], 'badproof'), 'BadProof', 'prove_omission: the other leaf must prove into the root');
   await refused(send(other, [promiseIx(f, 0, 7, H('lost'), 5, other), await omit(7, H('lost'), 5, H('x'), [])], 'signer'), 'WrongSigner', 'prove_omission: a promise signed by another key proves nothing');
@@ -508,7 +508,7 @@ const promiseIx = (f, seq, index, leaf, issue, signer = f) => ap.ed25519(signer,
   const sl = (await slot()) - 1;
   const ha = { size: 2, root: [...b2.root], firstAfterSlot: new BN(sl), lastAfterSlot: new BN(sl) }, hb = { ...ha, root: [...H('other')] };
   const hmsg = h => A.headMsg(PID, f.publicKey, 2, h.size, Buffer.from(h.root), Number(h.firstAfterSlot), Number(h.lastAfterSlot));
-  const eq = async (seq, a, b) => m.proveEquivocation(new BN(seq), a, b).accountsPartial(faultAcc(f, log, other.publicKey)).instruction();
+  const eq = async (seq, a, b) => m.proveEquivocation(new BN(seq), a, b, null).accountsPartial(faultAcc(f, log, other.publicKey)).instruction();
   await refused(send(other, [ap.ed25519(f, hmsg(ha)), ap.ed25519(f, hmsg({ ...ha, lastAfterSlot: new BN(sl - 1) })), await eq(2, ha, { ...ha, lastAfterSlot: new BN(sl - 1) })], 'same'), 'NoFault', 'prove_equivocation: two heads with the same (size, root) are no fault');
   await send(other, [ap.ed25519(f, hmsg(ha)), ap.ed25519(f, hmsg(hb)), await eq(2, ha, hb)], 'equivocation 2');
   let NF = await ap.fetch('notary', K.notary(f.publicKey));
@@ -528,7 +528,7 @@ const promiseIx = (f, seq, index, leaf, issue, signer = f) => ap.ed25519(signer,
 }
 {
   const f = F[2], log = logF[2];
-  const late = async (seq, index, leaf, issue) => m.proveLate(new BN(seq), index, [...leaf], new BN(issue)).accountsPartial(faultAcc(f, log, other.publicKey)).instruction();
+  const late = async (seq, index, leaf, issue) => m.proveLate(new BN(seq), index, [...leaf], new BN(issue), null).accountsPartial(faultAcc(f, log, other.publicKey)).instruction();
   const now = await slot();
   await refused(send(other, [promiseIx(f, 0, 0, H('l'), now), await late(0, 0, H('l'), now)], 'early'), 'NoFault', 'prove_late: within max_merge_slots of the issue slot: no fault');
   await waitSlots(10);
@@ -538,8 +538,21 @@ const promiseIx = (f, seq, index, leaf, issue, signer = f) => ap.ed25519(signer,
 {
   const f = F[3], log = logF[3];
   const future = (await slot()) + 10_000;
-  await send(other, [promiseIx(f, 0, 0, H('f'), future), await m.proveLate(new BN(0), 0, [...H('f')], new BN(future)).accountsPartial(faultAcc(f, log, other.publicKey)).instruction()], 'future');
+  await send(other, [promiseIx(f, 0, 0, H('f'), future), await m.proveLate(new BN(0), 0, [...H('f')], new BN(future), null).accountsPartial(faultAcc(f, log, other.publicKey)).instruction()], 'future');
   ok((await ap.fetch('notary', K.notary(f.publicKey))).status === 3, 'prove_late: a promise with an issue slot in the future is itself a fault');
+}
+
+{
+  // FZ-10: a lie in a batch that already left the ring is proven through its epoch (batch 9 of notary B, epoch 2)
+  const s = 9, n = 2, first = 8, e9 = ringSnap.get(s);
+  const leaves = [0, 1, 2, 3].map(j => { const e = ringSnap.get(first + j); return A.batchLeaf(first + j, e.size, e.root, e.postedSlot, e.cosigns, e.signersHash); });
+  const old = { root: [...e9.root], size: e9.size, postedSlot: new BN(e9.postedSlot.toString()), cosigns: e9.cosigns, signersHash: [...e9.signersHash], path: A.inclusionProof(s - first, leaves).map(x => [...x]) };
+  const omitB = async (o, epoch) => m.proveOmission(new BN(s), 7, [...H('lost 9')], new BN(5), [...H('x')], [], o).accountsPartial(faultAcc(nB, logB, other.publicKey, epoch)).instruction();
+  await refused(send(other, [promiseIx(nB, s, 7, H('lost 9'), 5), await omitB(null, null)], 'no epoch'), 'NeedEpoch', 'prove_omission: a batch out of the ring needs its epoch');
+  await refused(send(other, [promiseIx(nB, s, 7, H('lost 9'), 5), await omitB({ ...old, size: 8 }, K.epoch(nB.publicKey, n))], 'bad old'), 'BadProof', 'prove_omission: the shown batch must be the one folded in the epoch');
+  await send(other, [promiseIx(nB, s, 7, H('lost 9'), 5), await omitB(old, K.epoch(nB.publicKey, n))], 'omission via epoch');
+  const NBf = await ap.fetch('notary', K.notary(nB.publicKey));
+  ok(NBf.status === 3 && Number(NBf.faultSeq) === 9, 'FZ-10: prove_omission through the epoch faults notary B from seq 9');
 }
 
 /* ---------------- witnesses leave, notaries retire ---------------- */

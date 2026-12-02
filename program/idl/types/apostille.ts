@@ -1688,6 +1688,13 @@ export type Apostille = {
         },
         {
           "name": "instructions"
+        },
+        {
+          "name": "epoch",
+          "docs": [
+            "The batch's epoch when the batch left the ring (FZ-10)."
+          ],
+          "optional": true
         }
       ],
       "args": [
@@ -1709,6 +1716,16 @@ export type Apostille = {
             "option": {
               "defined": {
                 "name": "head"
+              }
+            }
+          }
+        },
+        {
+          "name": "old",
+          "type": {
+            "option": {
+              "defined": {
+                "name": "oldBatch"
               }
             }
           }
@@ -1792,6 +1809,13 @@ export type Apostille = {
         },
         {
           "name": "instructions"
+        },
+        {
+          "name": "epoch",
+          "docs": [
+            "The batch's epoch when the batch left the ring (FZ-10)."
+          ],
+          "optional": true
         }
       ],
       "args": [
@@ -1815,6 +1839,16 @@ export type Apostille = {
         {
           "name": "issueSlot",
           "type": "u64"
+        },
+        {
+          "name": "old",
+          "type": {
+            "option": {
+              "defined": {
+                "name": "oldBatch"
+              }
+            }
+          }
         }
       ]
     },
@@ -1823,7 +1857,8 @@ export type Apostille = {
       "docs": [
         "The notary promised `leaf` at (`seq`, `index`) at `issue_slot` (its Ed25519 signature over the promise message is the",
         "instruction right before this one), but batch `seq` on chain has fewer than index + 1 leaves, or holds `other` != `leaf` at",
-        "`index` (with its proof)."
+        "`index` (with its proof).",
+        "A batch that left the ring is shown through its epoch (`old` + the epoch account, FZ-10)."
       ],
       "discriminator": [
         166,
@@ -1895,6 +1930,13 @@ export type Apostille = {
         },
         {
           "name": "instructions"
+        },
+        {
+          "name": "epoch",
+          "docs": [
+            "The batch's epoch when the batch left the ring (FZ-10)."
+          ],
+          "optional": true
         }
       ],
       "args": [
@@ -1936,6 +1978,16 @@ export type Apostille = {
                 "u8",
                 32
               ]
+            }
+          }
+        },
+        {
+          "name": "old",
+          "type": {
+            "option": {
+              "defined": {
+                "name": "oldBatch"
+              }
             }
           }
         }
@@ -2959,8 +3011,7 @@ export type Apostille = {
       "docs": [
         "Read-only, free: the receipt's leaf is in batch `seq` of its notary (one hop while the ring holds the batch, else through the",
         "batch's epoch with `epoch_proof`). Returns `VerifyResult` as return data. Fails on a faulted notary's batches from its fault seq",
-        "on, unknown batches, a grade above the notary's, an after slot later than the batch, or a bad proof.",
-        "Remaining accounts: Witness accounts of cosigners whose bonds the caller wants summed in `signers_bond` (others ignored)."
+        "on, unknown batches, a grade above the notary's, an after slot later than the batch, or a bad proof."
       ],
       "discriminator": [
         133,
@@ -4778,6 +4829,58 @@ export type Apostille = {
       }
     },
     {
+      "name": "oldBatch",
+      "docs": [
+        "A batch that left the ring, shown through its epoch (FZ-10: the fault proofs take it; `path` = the batch leaf's path in the epoch)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "size",
+            "type": "u32"
+          },
+          {
+            "name": "postedSlot",
+            "type": "u64"
+          },
+          {
+            "name": "cosigns",
+            "type": "u8"
+          },
+          {
+            "name": "signersHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "path",
+            "type": {
+              "vec": {
+                "array": [
+                  "u8",
+                  32
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "params",
       "type": {
         "kind": "struct",
@@ -5364,7 +5467,7 @@ export type Apostille = {
           {
             "name": "signersBond",
             "docs": [
-              "The sum of the bonds of the cosigners passed as remaining accounts (Witness accounts; others are ignored). The quorum's",
+              "The sum of the cosigners' bonds at the time they cosigned (FZ-08: kept in the ring entry; 0 through an epoch). The quorum's",
               "security is the capital of the witnesses' bonds: a consumer sets its own policy on it."
             ],
             "type": "u64"

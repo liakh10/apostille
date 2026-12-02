@@ -55,7 +55,7 @@ export function pubOf(file) {
 const u64 = n => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
 export const POOL = { witness: 1, fidelity: 2, treasury: 3 };
 export const RINGS = { launch: { ring: 1024, cring: 64 }, quick: { ring: 16, cring: 8 } };
-export const batchLogSpace = (build = 'launch') => 8 + 64 + RINGS[build].ring * 88 + RINGS[build].cring * 120;
+export const batchLogSpace = (build = 'launch') => 8 + 64 + RINGS[build].ring * 96 + RINGS[build].cring * 120;
 
 /* the `apostille` client: PDAs, the BatchLog reader and instruction builders from the committed IDL (this wallet object never signs) */
 export function makeAp(conn, payer, idlFile = path.join(here, 'idl', 'apostille.json')) {
@@ -83,8 +83,8 @@ export function makeAp(conn, payer, idlFile = path.join(here, 'idl', 'apostille.
     const info = await conn.getAccountInfo(new PublicKey(addr), 'confirmed');
     if (!info) return null;
     const d = info.data, ring = d.readUInt32LE(40), cring = d.readUInt32LE(44);
-    const entry = seq => { const at = 72 + (Number(seq) % ring) * 88; return { seq: d.readBigUInt64LE(at), root: d.subarray(at + 8, at + 40), size: d.readUInt32LE(at + 40), cosigns: d[at + 44], posted: d[at + 45] === 1, postedSlot: d.readBigUInt64LE(at + 48), signersHash: d.subarray(at + 56, at + 88) }; };
-    const cosign = seq => { const at = 72 + ring * 88 + (Number(seq) % cring) * 120; const n = d[at + 72]; return { seq: d.readBigUInt64LE(at), signers: [...Array(n).keys()].map(i => d.readUInt32LE(at + 8 + 4 * i)), n, earned: d[at + 73], budget: d.readBigUInt64LE(at + 80), seed: d.subarray(at + 88, at + 120) }; };
+    const entry = seq => { const at = 72 + (Number(seq) % ring) * 96; return { seq: d.readBigUInt64LE(at), root: d.subarray(at + 8, at + 40), size: d.readUInt32LE(at + 40), cosigns: d[at + 44], posted: d[at + 45] === 1, postedSlot: d.readBigUInt64LE(at + 48), signersHash: d.subarray(at + 56, at + 88), bondSum: d.readBigUInt64LE(at + 88) }; };
+    const cosign = seq => { const at = 72 + ring * 96 + (Number(seq) % cring) * 120; const n = d[at + 72]; return { seq: d.readBigUInt64LE(at), signers: [...Array(n).keys()].map(i => d.readUInt32LE(at + 8 + 4 * i)), n, earned: d[at + 73], budget: d.readBigUInt64LE(at + 80), seed: d.subarray(at + 88, at + 120) }; };
     const find = seq => { const e = entry(seq); return e.posted && e.seq === BigInt(seq) ? e : null; };
     return { notary: new PublicKey(d.subarray(8, 40)), ring, cring, entry, cosign, find, size: d.length };
   }

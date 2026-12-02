@@ -32,7 +32,7 @@ pub const RING: usize = 16;
 pub const CRING: usize = 64;
 #[cfg(all(feature = "quick", not(feature = "bench")))]
 pub const CRING: usize = 8;
-pub const ENTRY_LEN: usize = 88;
+pub const ENTRY_LEN: usize = 96;
 pub const CENTRY_LEN: usize = 120;
 /// Header after the 8-byte discriminator: notary 32, ring_len u32, cring_len u32, reserved 24.
 pub const LOG_HEADER: usize = 64;
@@ -474,7 +474,7 @@ pub struct VerifyResult {
     /// The cosigners' witness indexes, while the cosign ring still holds the batch (else empty and `signers_known` false).
     pub signers_known: bool,
     pub signers: Vec<u32>,
-    /// The sum of the bonds of the cosigners passed as remaining accounts (Witness accounts; others are ignored). The quorum's
+    /// The sum of the cosigners' bonds at the time they cosigned (FZ-08: kept in the ring entry; 0 through an epoch). The quorum's
     /// security is the capital of the witnesses' bonds: a consumer sets its own policy on it.
     pub signers_bond: u64,
     /// true when the proof went through an epoch root (the batch left the ring).
@@ -490,6 +490,17 @@ pub struct VerifyResult {
     pub usage_out: u32,
     pub tab: Pubkey,
     pub flags: u16,
+}
+
+/// A batch that left the ring, shown through its epoch (FZ-10: the fault proofs take it; `path` = the batch leaf's path in the epoch).
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, PartialEq, Eq, Debug)]
+pub struct OldBatch {
+    pub root: [u8; 32],
+    pub size: u32,
+    pub posted_slot: u64,
+    pub cosigns: u8,
+    pub signers_hash: [u8; 32],
+    pub path: Vec<[u8; 32]>,
 }
 
 /// An epoch hop for `verify` when the batch has left the ring.

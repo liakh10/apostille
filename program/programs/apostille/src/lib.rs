@@ -86,6 +86,24 @@ fn fault<'info>(
 }
 
 /// A notary that has posted (active, retired) or is faulted at a later seq than this proof's (AP-24: proofs stay open).
+/// Batch `seq` of a notary as the chain holds it: from the ring, or (FZ-10) through its folded epoch with `old` shown. Returns
+/// None when the batch is not on chain (never posted).
+fn batch_on_chain(n: &Notary, log_info: &AccountInfo, epoch: Option<&Account<Epoch>>, seq: u64, old: Option<OldBatch>) -> Result<Option<log::Entry>> {
+    if seq >= n.next_seq {
+        return Ok(None);
+    }
+    log::check(log_info, &n.key)?;
+    if let Some(e) = log::find(&log_info.try_borrow_data()?, seq) {
+        return Ok(Some(e));
+    }
+    let ep = epoch.ok_or(E::NeedEpoch)?;
+    let o = old.ok_or(E::NeedEpoch)?;
+    require!(ep.notary == n.key && ep.n == seq / n.epoch_batches as u64, E::WrongEpoch);
+    let bl = batch_leaf(seq, o.size, &o.root, o.posted_slot, o.cosigns, &o.signers_hash);
+    require!(root_from_proof(seq - ep.first_seq, ep.count as u64, &bl, &o.path) == Some(ep.root), E::BadProof);
+    Ok(Some(log::Entry { seq, root: o.root, size: o.size, cosigns: o.cosigns, posted: true, posted_slot: o.posted_slot, signers_hash: o.signers_hash, bond_sum: 0 }))
+}
+
 fn faultable(n: &Notary, seq: u64) -> Result<()> {
     if n.status == N_FAULTED {
         require!(seq < n.fault_seq, E::AlreadyFaulted);
@@ -410,6 +428,7 @@ pub mod apostille {
         c.n += 1;
         e.cosigns = c.n;
         e.signers_hash = signers_next(&e.signers_hash, &w.key);
+        e.bond_sum = e.bond_sum.saturating_add(w.bond);
         let mut credit = 0;
         if c.earned < p.cosign_k {
             c.earned += 1;
@@ -466,7 +485,7 @@ pub mod apostille {
         if old.posted {
             require!(old.seq / (n.epoch_batches as u64) < n.epochs_folded, E::FoldFirst);
         }
-        log::put(&mut d, &log::Entry { seq, root, size, cosigns: 0, posted: true, posted_slot: slot, signers_hash: [0u8; 32] });
+        log::put(&mut d, &log::Entry { seq, root, size, cosigns: 0, posted: true, posted_slot: slot, signers_hash: [0u8; 32], bond_sum: 0 });
         // the cosign entry this batch reuses: what its batch's cosigners left unearned goes back to the notary's accrual
         let prev = log::cget(&d, seq);
         if prev.budget > 0 {
@@ -529,16 +548,12 @@ pub mod apostille {
     /// The notary promised `leaf` at (`seq`, `index`) at `issue_slot` (its Ed25519 signature over the promise message is the
     /// instruction right before this one), but batch `seq` on chain has fewer than index + 1 leaves, or holds `other` != `leaf` at
     /// `index` (with its proof).
-    pub fn prove_omission(ctx: Context<ProveFault>, seq: u64, index: u32, leaf: [u8; 32], issue_slot: u64, other: [u8; 32], proof: Vec<[u8; 32]>) -> Result<()> {
+    /// A batch that left the ring is shown through its epoch (`old` + the epoch account, FZ-10).
+    pub fn prove_omission(ctx: Context<ProveFault>, seq: u64, index: u32, leaf: [u8; 32], issue_slot: u64, other: [u8; 32], proof: Vec<[u8; 32]>, old: Option<OldBatch>) -> Result<()> {
         faultable(&ctx.accounts.notary, seq)?;
         let key = ctx.accounts.notary.key;
         ext::signed(&ctx.accounts.instructions, 1, &key, &promise_msg(&crate::ID, &key, seq, index, &leaf, issue_slot))?;
-        let info = ctx.accounts.batch_log.to_account_info();
-        log::check(&info, &key)?;
-        let e = {
-            let d = info.try_borrow_data()?;
-            log::find(&d, seq).ok_or(E::NotInRing)?
-        };
+        let e = batch_on_chain(&ctx.accounts.notary, &ctx.accounts.batch_log.to_account_info(), ctx.accounts.epoch.as_ref(), seq, old)?.ok_or(E::NotInRing)?;
         if index < e.size {
             require!(root_from_proof(index as u64, e.size as u64, &other, &proof) == Some(e.root), E::BadProof);
             require!(other != leaf, E::NoFault);
@@ -550,7 +565,7 @@ pub mod apostille {
     /// The notary promised (`seq`, `index`, `leaf`) at `issue_slot` (Ed25519 signature over the promise message right before this
     /// instruction), and batch `seq` is not on chain `max_merge_slots` after the issue slot, or was posted later than that, or the
     /// issue slot is in the future.
-    pub fn prove_late(ctx: Context<ProveFault>, seq: u64, index: u32, leaf: [u8; 32], issue_slot: u64) -> Result<()> {
+    pub fn prove_late(ctx: Context<ProveFault>, seq: u64, index: u32, leaf: [u8; 32], issue_slot: u64, old: Option<OldBatch>) -> Result<()> {
         let slot = now()?;
         faultable(&ctx.accounts.notary, seq)?;
         let key = ctx.accounts.notary.key;
@@ -561,10 +576,8 @@ pub mod apostille {
         } else if seq >= ctx.accounts.notary.next_seq {
             slot > deadline
         } else {
-            let info = ctx.accounts.batch_log.to_account_info();
-            log::check(&info, &key)?;
-            let d = info.try_borrow_data()?;
-            log::find(&d, seq).ok_or(E::NotInRing)?.posted_slot > deadline
+            let e = batch_on_chain(&ctx.accounts.notary, &ctx.accounts.batch_log.to_account_info(), ctx.accounts.epoch.as_ref(), seq, old)?.ok_or(E::NotInRing)?;
+            e.posted_slot > deadline
         };
         require!(late, E::NoFault);
         let a = ctx.accounts;
@@ -573,7 +586,7 @@ pub mod apostille {
 
     /// Two heads the notary signed for one seq with different (size, root) (two Ed25519 instructions right before this one: head a,
     /// then head b), or one head (`b` none, its Ed25519 instruction right before) whose (size, root) contradicts the batch on chain.
-    pub fn prove_equivocation(ctx: Context<ProveFault>, seq: u64, a: Head, b: Option<Head>) -> Result<()> {
+    pub fn prove_equivocation(ctx: Context<ProveFault>, seq: u64, a: Head, b: Option<Head>, old: Option<OldBatch>) -> Result<()> {
         faultable(&ctx.accounts.notary, seq)?;
         let key = ctx.accounts.notary.key;
         let ix = &ctx.accounts.instructions;
@@ -586,10 +599,7 @@ pub mod apostille {
             }
             None => {
                 ext::signed(ix, 1, &key, &msg(&a))?;
-                let info = ctx.accounts.batch_log.to_account_info();
-                log::check(&info, &key)?;
-                let d = info.try_borrow_data()?;
-                let e = log::find(&d, seq).ok_or(E::NotInRing)?;
+                let e = batch_on_chain(&ctx.accounts.notary, &ctx.accounts.batch_log.to_account_info(), ctx.accounts.epoch.as_ref(), seq, old)?.ok_or(E::NotInRing)?;
                 (e.size, e.root)
             }
         };
@@ -603,7 +613,6 @@ pub mod apostille {
     /// Read-only, free: the receipt's leaf is in batch `seq` of its notary (one hop while the ring holds the batch, else through the
     /// batch's epoch with `epoch_proof`). Returns `VerifyResult` as return data. Fails on a faulted notary's batches from its fault seq
     /// on, unknown batches, a grade above the notary's, an after slot later than the batch, or a bad proof.
-    /// Remaining accounts: Witness accounts of cosigners whose bonds the caller wants summed in `signers_bond` (others ignored).
     pub fn verify<'info>(ctx: Context<'info, Verify<'info>>, receipt: Vec<u8>, proof: Vec<[u8; 32]>, epoch_proof: Option<EpochProof>) -> Result<VerifyResult> {
         let n = &ctx.accounts.notary;
         let r = parse_receipt(&receipt)?;
@@ -621,18 +630,7 @@ pub mod apostille {
         };
         let signers: Vec<u32> = if found.is_some() && cos.seq == r.batch_seq { cos.signers[..cos.n as usize].to_vec() } else { vec![] };
         let signers_known = found.is_some() && cos.seq == r.batch_seq;
-        let mut signers_bond = 0u64;
-        let mut seen: Vec<u32> = vec![];
-        for a in ctx.remaining_accounts.iter() {
-            if a.owner != &crate::ID {
-                continue;
-            }
-            let Ok(w) = Account::<Witness>::try_from(a) else { continue };
-            if signers.contains(&w.index) && !seen.contains(&w.index) {
-                seen.push(w.index);
-                signers_bond += w.bond;
-            }
-        }
+        let signers_bond = found.map_or(0, |e| e.bond_sum);
         let (size, posted_slot, cosigns, signers_hash, via_epoch) = match found {
             Some(e) => {
                 require!(root_from_proof(r.leaf_index as u64, e.size as u64, &leaf, &proof) == Some(e.root), E::BadProof);
@@ -1216,6 +1214,8 @@ pub struct ProveFault<'info> {
     pub fidelity: Account<'info, Pool>,
     /// CHECK: the instructions sysvar (address checked in `ext::signed`)
     pub instructions: UncheckedAccount<'info>,
+    /// The batch's epoch when the batch left the ring (FZ-10).
+    pub epoch: Option<Account<'info, Epoch>>,
 }
 
 #[derive(Accounts)]
