@@ -5,7 +5,7 @@
 import { fromBase64, toHex, equalBytes, fromHex } from "./bytes.js";
 import { requestCommit, responseCommit } from "./canonical.js";
 import { verifyInclusion } from "./merkle.js";
-import { decodeFlags, decodeReceipt, describe, encodeReceipt, epochLeaf, EPOCH_BATCHES, leafOf, verifyHead, verifyPromise } from "./receipt.js";
+import { decodeFlags, batchLeaf, decodeReceipt, describe, encodeReceipt, epochLeaf, EPOCH_BATCHES, leafOf, verifyHead, verifyPromise } from "./receipt.js";
 export const BUNDLE_FORMAT = "apostille-bundle-1";
 function fail(checks, leaf = "") {
     return { ok: false, level: "invalid", grade: "unknown", claimed_grade: "unknown", leaf, checks, summary: null };
@@ -85,7 +85,8 @@ export async function verifyBundle(bundle, opts = {}) {
             level = "included";
         if (bundle.epoch && level === "included") {
             const e = bundle.epoch;
-            const eleaf = await epochLeaf(b.seq, b.size, b.root);
+            // the program folds batch leaves (seq, size, root, posted slot, frozen cosign count); the older draft folded epoch leaves
+            const eleaf = e.posted_slot !== undefined && e.cosigns !== undefined ? await batchLeaf(b.seq, b.size, b.root, e.posted_slot, e.cosigns) : await epochLeaf(b.seq, b.size, b.root);
             const placeOk = BigInt(b.seq) === BigInt(e.n) * BigInt(EPOCH_BATCHES) + BigInt(e.index);
             const ok = placeOk && (await verifyInclusion({ leafHash: eleaf, index: e.index, treeSize: e.size, path: e.path, rootHash: e.root }));
             checks.push({ name: "batch in epoch root", ok, detail: `epoch ${e.n}, position ${e.index}` });

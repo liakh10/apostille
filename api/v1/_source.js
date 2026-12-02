@@ -139,6 +139,15 @@ function readIds(bd) {
     const b = fs.readFileSync(bin);
     return Array.from({ length: Math.floor(b.length / 16) }, (_, i) => b58(b.subarray(i * 16, i * 16 + 16)));
   }
+  const jl = path.join(bd, "ids.jsonl");
+  if (fs.existsSync(jl)) {
+    const ids = [];
+    for (const line of fs.readFileSync(jl, "utf8").split("\n").filter(Boolean)) {
+      const x = JSON.parse(line);
+      if (Number.isInteger(x.index) && typeof x.id === "string") ids[x.index] = x.id;
+    }
+    return ids;
+  }
   const txt = path.join(bd, "ids.txt");
   return fs.existsSync(txt) ? fs.readFileSync(txt, "utf8").split("\n").filter(Boolean) : [];
 }

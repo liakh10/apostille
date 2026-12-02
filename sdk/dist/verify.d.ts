@@ -43,6 +43,8 @@ export interface Bundle {
         index: number;
         size: number;
         path: string[];
+        posted_slot?: string | number;
+        cosigns?: number;
     } | null;
     /** opt-in plaintext: the salt and the canonical request/response, so anyone can recompute both commits */
     published?: Reveal | null;

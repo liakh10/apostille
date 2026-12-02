@@ -19,6 +19,9 @@ test("receipt round-trips through borsh and rejects bad input", async () => {
   assert.throws(() => sdk.encodeReceipt({ ...r, request_commit: "ab" }), /32 bytes/);
   const { model_reported, ...missing } = r;
   assert.throws(() => sdk.encodeReceipt(missing), /missing/);
+  assert.throws(() => sdk.decodeReceipt(sdk.encodeReceipt({ ...r, flags: 0x100 })), /reserved/);
+  assert.throws(() => sdk.decodeReceipt(sdk.encodeReceipt({ ...r, flags: 0b11000 })), /grade 3/);
+  assert.equal(b.length - r.model_requested.length - r.model_reported.length, 277, "program RECEIPT_FIXED");
 });
 
 test("flags encode and decode", () => {
@@ -27,6 +30,7 @@ test("flags encode and decode", () => {
     assert.deepEqual(sdk.decodeFlags(sdk.encodeFlags(f)), f);
   }
   assert.equal(sdk.decodeFlags(0b11000).grade, "unknown");
+  assert.equal(sdk.parseStrictJson("1.5e3"), 1500);
 });
 
 test("a whole batch verifies offline; every tamper is caught", async () => {
@@ -151,11 +155,28 @@ test("AP-19/AP-04: unauthenticated roots stay 'promised'; the registered grade w
 
 test("strict JSON: duplicate keys, unsafe integers, lone surrogates and junk are refused; salts are 32 bytes", async () => {
   const salt = new Uint8Array(32).fill(1);
-  for (const bad of ['{"a":1,"a":2}', '{"seed":12345678901234567890}', '{"x":-9007199254740992}', '"\\ud800"', '{"a":1} x', "[1,]", "{'a':1}", "01", '{"a":1e400}'])
+  for (const bad of ['{"a":1,"a":2}', '{"seed":12345678901234567890}', '{"x":-9007199254740992}', '"\\ud800"', '{"a":1} x', "[1,]", "{'a':1}", "01", '{"a":1e400}', '{"seed":12345678901234567890e0}', '{"x":1e21}'])
     await assert.rejects(sdk.requestCommit(salt, bad), /strict JSON/, bad);
   assert.deepEqual(sdk.parseStrictJson(' {"a":[1,2.5,-3e2,true,false,null,"\\u00e9\\ud83d\\ude00"],"__proto__":{"x":1}} '), JSON.parse('{"a":[1,2.5,-300,true,false,null,"é😀"],"__proto__":{"x":1}}'));
   assert.equal(Object.getPrototypeOf(sdk.parseStrictJson('{"__proto__":{"x":1}}')), Object.prototype);
   assert.equal(sdk.parseStrictJson("9007199254740991"), 9007199254740991);
   await assert.rejects(sdk.requestCommit(new Uint8Array(31), "{}"), /32 bytes/);
   await assert.rejects(sdk.commit(new Uint8Array(33), "{}"), /32 bytes/);
+});
+
+test("epoch proof with the program's batch leaf (posted slot + frozen cosigns)", async () => {
+  const kp = await keypair(14);
+  const leaves = [];
+  let target;
+  for (let s = 0; s < 3; s++) {
+    const { bundles, root } = await makeBatch(kp, s, 2);
+    leaves.push(await sdk.batchLeaf(s, 2, root, 2000 + s, 3));
+    if (s === 2) target = bundles[0];
+  }
+  const eroot = await sdk.merkleRoot(leaves);
+  const path = (await sdk.inclusionPath(2, leaves)).map(sdk.toHex);
+  target.epoch = { n: "0", root: sdk.toHex(eroot), index: 2, size: 3, path, posted_slot: "2002", cosigns: 3 };
+  assert.equal((await sdk.verifyBundle(target)).level, "epoch");
+  target.epoch.cosigns = 4;
+  assert.equal((await sdk.verifyBundle(target)).ok, false, "cosign count is bound");
 });

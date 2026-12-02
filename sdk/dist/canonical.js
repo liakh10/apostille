@@ -79,7 +79,8 @@ export function parseStrictJson(text) {
         const n = Number(m[0]);
         if (!Number.isFinite(n))
             err("number out of range");
-        if (!m[2] && !m[3] && !Number.isSafeInteger(n))
+        // audit AP-23: an integral value beyond ±(2^53 − 1) is refused in any notation (12345678901234567890e0 included)
+        if (Number.isInteger(n) && !Number.isSafeInteger(n))
             err("integer beyond 2^53");
         return n;
     };

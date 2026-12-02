@@ -10,6 +10,7 @@ export const TAG_PROMISE = "APOSTILLE-PROMISE-1";
 export const TAG_HEAD = "APOSTILLE-HEAD-1";
 export const TAG_TAB = "APOSTILLE-TAB-1";
 export const TAG_EPOCH = "APOSTILLE-EPOCH-1";
+export const TAG_BATCH = "APOSTILLE-BATCH-1";
 export const EPOCH_BATCHES = 576;
 export const MAX_MODEL_BYTES = 64;
 
@@ -168,6 +169,8 @@ export function decodeReceipt(b: Uint8Array): Receipt {
     }
   }
   if (o !== b.length) throw new Error(`receipt has ${b.length - o} trailing bytes`);
+  if (out.flags & 0xff00) throw new Error("receipt flags: bits 8-15 are reserved and zero in version 1");
+  if (((out.flags >> 3) & 3) === 3) throw new Error("receipt flags: grade 3 is not defined");
   return out as Receipt;
 }
 
@@ -202,6 +205,14 @@ export function verifyHead(args: { programId: AddressLike; notary: AddressLike; 
 /** CONTRACT §6 (verifier draft): epoch leaf = sha256(0x00 ‖ "APOSTILLE-EPOCH-1" ‖ u64 seq ‖ u32 size ‖ root); epoch n holds seq [n·576, n·576+576). */
 export function epochLeaf(batchSeq: U64, size: number, root: Uint8Array | string): Promise<Uint8Array> {
   return sha256(Uint8Array.of(0), utf8(TAG_EPOCH), u64le(BigInt(batchSeq)), u32le(size), hex32(root, "root"));
+}
+
+/**
+ * Program's batch leaf (program/src/bytes.rs, the leaf an Epoch folds; audit AP-25 prefers it):
+ * sha256(0x00 ‖ "APOSTILLE-BATCH-1" ‖ u64 seq ‖ u32 size ‖ root ‖ u64 posted_slot ‖ u8 cosigns)
+ */
+export function batchLeaf(batchSeq: U64, size: number, root: Uint8Array | string, postedSlot: U64, cosigns: number): Promise<Uint8Array> {
+  return sha256(Uint8Array.of(0), utf8(TAG_BATCH), u64le(BigInt(batchSeq)), u32le(size), hex32(root, "root"), u64le(BigInt(postedSlot)), Uint8Array.of(cosigns & 0xff));
 }
 
 /** Signatures travel as hex (128 chars) or base58 (Solana style). */
