@@ -1,22 +1,34 @@
 // Tabs and the meter (CONTRACT §8, gateway half). A caller authenticates with a tab token signed by the tab's session key:
 //   token = base64url(tab32 || session_pubkey32 || u64 expires_slot || sig64),
-//   sig   = ed25519(session_key, "APOSTILLE-TAB-1" || program_id || tab || session_pubkey || expires_slot)   (audit AP-17),
-// accepted when sha256(session_pubkey) equals Tab.session_key_hash, the token has not expired (in slots), and the tab can pay.
-// Every sealed call of a tab is a leaf that carries the tab; the meter keeps, per tab, the cumulative fee and the chain
-//   m_n = sha256("APOSTILLE-METER-1" || m_{n-1} || leaf || u64 fee || u64 cumulative), m_0 = 32 zero bytes,
-// which `settle(tab, cumulative, meter_root)` posts. Anyone recounts a tab from the log (every leaf carries its tab and flags).
-// Caps: a tab's paid lamports per slot-day (216,000 slots) never pass its daily_cap; the holder exemption covers `exemptQuota`
-// calls per tab per slot-day while Tab.exempt_until_slot is ahead.
+//   sig   = ed25519(session_key, "APOSTILLE-TAB-1" || program_id || tab || session_pubkey || u64 expires_slot)   (audit AP-17),
+// accepted when sha256(session_pubkey) equals Tab.session_key_hash, the token has not expired (in slots), the tab is open, this notary's
+// grade reaches Tab.min_grade, and the tab can pay.
+// The meter keeps, per tab and generation (Tab.opened_slot), the cumulative counts the program's `settle` applies:
+//   paid_calls, exempt_calls, tokens_in, tokens_out, meter_root,
+// where meter_root chains every leaf of the tab: m_0 = 32 zero bytes, m_n = sha256("APOSTILLE-METER-1" || m_{n-1} || leaf). The notary
+// signs settle msg = "APOSTILLE-SETTLE-1" || program_id || tab || u64 generation || u64 paid || u64 exempt || u64 in || u64 out ||
+// meter_root (154 B, program's bytes); any payer submits it (GET /meter/:tab). Anyone recounts a tab from the log: every leaf carries
+// its tab and its exempt flag.
+// Exemption: the owner's Holder points at this tab and is fresh (until_slot + day_slots >= slot) and the day's quota is not used up.
+// Paid: fee = min(Tab.fee, config fee); a call is accepted only while the unsettled calls (ours, plus this one) fit both the deposit
+// left and the daily cap left, so every call the meter books can be settled.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fromB64u, b58encode, b58decode } from './b58.mjs';
-import { tabMessage, verify, sha256, meterStep, ZERO32 } from './receipt.mjs';
+import { tabMessage, verify, sha256, ZERO32, TAG_METER } from './receipt.mjs';
 
-export const SLOTS_PER_DAY = 216_000n;
+export const DAY_SLOTS = 216_000n;
+export const TAG_SETTLE = Buffer.from('APOSTILLE-SETTLE-1');
 
 export class MeterError extends Error {
   constructor(status, code, msg) { super(msg); this.status = status; this.code = code; }
 }
+
+const u64 = v => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(v)); return b; };
+export const meterStep = (prev, leaf) => sha256(TAG_METER, Buffer.from(prev), Buffer.from(leaf));
+/** settle message (154 B) = "APOSTILLE-SETTLE-1" || program_id || tab || generation || paid || exempt || tokens_in || tokens_out || meter_root */
+export const settleMessage = ({ programId, tab, generation, paid, exempt, tokensIn, tokensOut, meterRoot }) =>
+  Buffer.concat([TAG_SETTLE, Buffer.from(programId), Buffer.from(tab), u64(generation), u64(paid), u64(exempt), u64(tokensIn), u64(tokensOut), Buffer.from(meterRoot)]);
 
 export function parseTabToken(token, programId) {
   let b;
@@ -27,7 +39,8 @@ export function parseTabToken(token, programId) {
   return { tab: Buffer.from(tab), sessionPub: Buffer.from(sessionPub), expiresSlot: expires };
 }
 
-/** Lab tab source: a JSON file { "<tab b58>": { session_key_hash hex, deposit, settled, daily_cap, exempt_until_slot, closing } }. */
+/** Lab tab source: a JSON file { "<tab b58>": { session_key_hash, deposit, settled, fee, daily_cap, opened_slot, min_grade?, close_at?,
+ *  spent_today?, day?, meters?: [...], holder?: { until_slot, day, used_today } } } in the decoded shape of the chain accounts. */
 export class FileTabSource {
   constructor(file) { this.file = file; }
   async get(tabB58) {
@@ -35,88 +48,106 @@ export class FileTabSource {
     try { all = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch { return null; }
     const t = all[tabB58];
     if (!t) return null;
+    const B = v => BigInt(v ?? 0);
     return {
-      sessionKeyHash: Buffer.from(t.session_key_hash, 'hex'), deposit: BigInt(t.deposit), settled: BigInt(t.settled || 0),
-      dailyCap: BigInt(t.daily_cap), exemptUntilSlot: BigInt(t.exempt_until_slot || 0), closing: !!t.closing,
+      owner: t.owner ? b58decode(t.owner) : Buffer.alloc(32), sessionKeyHash: Buffer.from(t.session_key_hash, 'hex'), deposit: B(t.deposit), settled: B(t.settled),
+      fee: B(t.fee ?? 50_000), dailyCap: B(t.daily_cap), day: B(t.day), spentToday: B(t.spent_today), minGrade: Number(t.min_grade || 0),
+      closeAt: B(t.close_at), openedSlot: B(t.opened_slot ?? 1), meters: (t.meters || []).map(m => ({ notary: m.notary, paid: B(m.paid), exempt: B(m.exempt), tokensIn: B(m.tokens_in), tokensOut: B(m.tokens_out) })),
+      holder: t.holder ? { tab: b58decode(tabB58), untilSlot: B(t.holder.until_slot), day: B(t.holder.day), usedToday: Number(t.holder.used_today || 0) } : null,
     };
   }
 }
 
+const GRADE_NUM = { B: 0, A: 1, 'A+': 2 };
+
 export class Meter {
-  constructor({ dir, tabs, programId, feeLamports = 50_000n, exemptQuota = 2000 } = {}) {
-    if (!programId) throw Error('meter: program id needed (tab tokens sign it)');
-    this.programId = Buffer.from(programId);
-    this.dir = dir;
-    this.tabs = tabs;
-    this.fee = BigInt(feeLamports);
-    this.exemptQuota = exemptQuota;
-    this.state = new Map(); // tab b58 -> { cumulative, chain, day, paidToday, exemptToday, calls, reserved }
+  /**
+   * @param notary  { pub, programId, grade, sign } (signs settle messages)
+   * @param notaryIndex  the Notary account's index (its meter slot on a Tab is index + 1); null when not registered yet
+   */
+  constructor({ dir, tabs, notary, notaryIndex = null, configFee = 50_000n, exemptQuota = 2000, daySlots = DAY_SLOTS } = {}) {
+    if (!notary?.programId) throw Error('meter: notary with program id needed (tab tokens and settle messages sign it)');
+    this.dir = dir; this.tabs = tabs; this.notary = notary; this.notaryIndex = notaryIndex;
+    this.configFee = BigInt(configFee); this.exemptQuota = exemptQuota; this.daySlots = BigInt(daySlots);
+    this.state = new Map();
     fs.mkdirSync(dir, { recursive: true });
   }
 
-  load(tabB58) {
-    if (this.state.has(tabB58)) return this.state.get(tabB58);
-    let s = { cumulative: 0n, chain: ZERO32, day: -1n, paidToday: 0n, exemptToday: 0, calls: 0, reserved: 0n };
-    try {
-      const j = JSON.parse(fs.readFileSync(path.join(this.dir, tabB58 + '.json'), 'utf8'));
-      s = { cumulative: BigInt(j.cumulative), chain: Buffer.from(j.meter_root, 'hex'), day: BigInt(j.day), paidToday: BigInt(j.paid_today), exemptToday: j.exempt_today, calls: j.calls, reserved: 0n };
-    } catch { /* new tab */ }
-    this.state.set(tabB58, s);
+  fresh(generation) { return { generation, paid: 0n, exempt: 0n, tokensIn: 0n, tokensOut: 0n, chain: ZERO32, calls: 0, day: -1n, exemptToday: 0, reservedPaid: 0n, reservedExempt: 0 }; }
+  load(tabB58, generation) {
+    let s = this.state.get(tabB58);
+    if (!s) {
+      try {
+        const j = JSON.parse(fs.readFileSync(path.join(this.dir, tabB58 + '.json'), 'utf8'));
+        s = { ...this.fresh(BigInt(j.generation)), paid: BigInt(j.paid_calls), exempt: BigInt(j.exempt_calls), tokensIn: BigInt(j.tokens_in), tokensOut: BigInt(j.tokens_out), chain: Buffer.from(j.meter_root, 'hex'), calls: j.calls, day: BigInt(j.day), exemptToday: j.exempt_today };
+      } catch { s = this.fresh(generation ?? 0n); }
+      this.state.set(tabB58, s);
+    }
+    if (generation !== undefined && s.generation !== generation) { s = this.fresh(generation); this.state.set(tabB58, s); } // reopened tab (AP-12)
     return s;
   }
   save(tabB58, s) {
     const f = path.join(this.dir, tabB58 + '.json');
-    const j = { tab: tabB58, cumulative: String(s.cumulative), meter_root: Buffer.from(s.chain).toString('hex'), day: String(s.day), paid_today: String(s.paidToday), exempt_today: s.exemptToday, calls: s.calls };
-    fs.writeFileSync(f + '.tmp', JSON.stringify(j) + '\n');
+    fs.writeFileSync(f + '.tmp', JSON.stringify({ tab: tabB58, ...this.counts(s), calls: s.calls, day: String(s.day), exempt_today: s.exemptToday }) + '\n');
     fs.renameSync(f + '.tmp', f);
   }
+  counts(s) {
+    return { generation: String(s.generation), paid_calls: String(s.paid), exempt_calls: String(s.exempt), tokens_in: String(s.tokensIn), tokens_out: String(s.tokensOut), meter_root: Buffer.from(s.chain).toString('hex') };
+  }
 
-  /** Before the upstream call: check the token and the tab; reserve the fee. Returns a ticket for charge()/release(). */
+  /** Before the upstream call: check the token and the tab; reserve the call. Returns a ticket for charge()/release(). */
   async authorize(token, slot) {
-    const t = parseTabToken(token, this.programId);
+    const t = parseTabToken(token, this.notary.programId);
     slot = BigInt(slot);
     if (t.expiresSlot < slot) throw new MeterError(401, 'tab_token_expired', 'tab token expired');
     const tabB58 = b58encode(t.tab);
-    const tab = await this.tabs.get(tabB58);
+    let tab;
+    try { tab = await this.tabs.get(tabB58); } catch { throw new MeterError(503, 'tab_read', 'tab could not be read'); }
     if (!tab) throw new MeterError(402, 'tab_unknown', 'no such tab');
     if (!sha256(t.sessionPub).equals(tab.sessionKeyHash)) throw new MeterError(401, 'tab_session', 'session key is not the tab session key');
-    if (tab.closing) throw new MeterError(402, 'tab_closing', 'tab is closing');
-    const s = this.load(tabB58);
-    const day = slot / SLOTS_PER_DAY;
-    if (s.day !== day) { s.day = day; s.paidToday = 0n; s.exemptToday = 0; }
-    const exempt = tab.exemptUntilSlot >= slot && s.exemptToday < this.exemptQuota;
-    if (!exempt) {
-      const available = tab.deposit - s.cumulative - s.reserved;
-      if (available < this.fee) throw new MeterError(402, 'tab_empty', 'tab deposit cannot cover the fee');
-      if (s.paidToday + s.reserved + this.fee > tab.dailyCap) throw new MeterError(402, 'tab_daily_cap', 'tab daily cap reached');
-      s.reserved += this.fee;
-    } else s.exemptToday++; // counted on reservation so parallel calls cannot pass the quota
-    return { tab: t.tab, tabB58, exempt, fee: exempt ? 0n : this.fee, settled: false };
+    if (tab.closeAt !== 0n) throw new MeterError(402, 'tab_closing', 'tab is closing');
+    if ((GRADE_NUM[this.notary.grade] ?? 0) < tab.minGrade) throw new MeterError(402, 'tab_grade', `tab requires grade ${['B', 'A', 'A+'][tab.minGrade]} notaries`);
+    const s = this.load(tabB58, tab.openedSlot);
+    const day = slot / this.daySlots;
+    if (s.day !== day) { s.day = day; s.exemptToday = 0; }
+    const h = tab.holder;
+    const usedOnChain = h && h.day === day ? h.usedToday : 0;
+    const exempt = !!h && h.untilSlot + this.daySlots >= slot && usedOnChain + s.exemptToday + s.reservedExempt < this.exemptQuota;
+    if (exempt) { s.reservedExempt++; return { tab: t.tab, tabB58, exempt: true, settled: false, generation: s.generation }; }
+    const fee = tab.fee < this.configFee ? tab.fee : this.configFee;
+    const mine = this.notaryIndex === null ? null : tab.meters.find(m => m.notary === this.notaryIndex + 1);
+    const unsettled = s.paid - (mine ? mine.paid : 0n) + s.reservedPaid + 1n;
+    const left = tab.deposit - tab.settled;
+    const capLeft = tab.dailyCap - (tab.day === day ? tab.spentToday : 0n);
+    if (unsettled * fee > left) throw new MeterError(402, 'tab_empty', 'tab deposit cannot cover the fee');
+    if (unsettled * fee > capLeft) throw new MeterError(402, 'tab_daily_cap', 'tab daily cap reached');
+    s.reservedPaid++;
+    return { tab: t.tab, tabB58, exempt: false, settled: false, generation: s.generation };
   }
   release(ticket) {
     if (!ticket || ticket.settled) return;
     ticket.settled = true;
     const s = this.load(ticket.tabB58);
-    if (ticket.exempt) s.exemptToday = Math.max(0, s.exemptToday - 1); else s.reserved -= ticket.fee;
+    if (ticket.exempt) s.reservedExempt--; else s.reservedPaid--;
   }
-  /** After the leaf is sealed: book the fee into the cumulative and the meter chain. */
-  charge(ticket, leaf) {
+  /** After the leaf is sealed: count the call and chain its leaf. */
+  charge(ticket, leaf, usage = { usageIn: 0, usageOut: 0 }) {
     if (!ticket || ticket.settled) return null;
     ticket.settled = true;
     const s = this.load(ticket.tabB58);
+    if (ticket.exempt) { s.reservedExempt--; s.exempt++; s.exemptToday++; } else { s.reservedPaid--; s.paid++; }
+    s.tokensIn += BigInt(usage.usageIn || 0);
+    s.tokensOut += BigInt(usage.usageOut || 0);
+    s.chain = meterStep(s.chain, leaf);
     s.calls++;
-    if (!ticket.exempt) {
-      s.reserved -= ticket.fee;
-      s.cumulative += ticket.fee;
-      s.paidToday += ticket.fee;
-      s.chain = meterStep(s.chain, leaf, ticket.fee, s.cumulative);
-    }
     this.save(ticket.tabB58, s);
-    return { cumulative: s.cumulative, meterRoot: s.chain };
+    return this.counts(s);
   }
+  /** The signed cumulative meter of a tab: what `settle` applies (any payer submits it with the Ed25519 instruction before it). */
   view(tabB58) {
     const s = this.load(tabB58);
-    return { tab: tabB58, cumulative: String(s.cumulative), meter_root: Buffer.from(s.chain).toString('hex'), calls: s.calls, paid_today: String(s.paidToday), exempt_today: s.exemptToday };
+    const msg = settleMessage({ programId: this.notary.programId, tab: b58decode(tabB58), generation: s.generation, paid: s.paid, exempt: s.exempt, tokensIn: s.tokensIn, tokensOut: s.tokensOut, meterRoot: s.chain });
+    return { tab: tabB58, notary: b58encode(this.notary.pub), ...this.counts(s), calls: s.calls, exempt_today: s.exemptToday, settle_msg: msg.toString('hex'), settle_sig: this.notary.sign(msg).toString('hex') };
   }
 }
 

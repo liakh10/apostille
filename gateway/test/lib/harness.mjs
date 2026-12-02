@@ -37,7 +37,7 @@ export async function startGateway({ upstreamUrl, rpcUrls, open = true, batchSlo
   const clock = new Clock({ rpcs: rpcUrls, minAgree, maxAgeMs, intervalMs: 50, onTick: t => log.tick(t.slot) });
   await clock.start();
   const tabsFile = path.join(dir, 'tabs.json');
-  const meter = new Meter({ dir: path.join(dir, 'meter'), programId: notary.programId, tabs: tabs || new FileTabSource(tabsFile) });
+  const meter = new Meter({ dir: path.join(dir, 'meter'), notary, tabs: tabs || new FileTabSource(tabsFile) });
   const lines = [];
   const all = ['anthropic', 'openai', 'google', 'xai', 'openrouter'];
   const overrides = upstreamUrl ? Object.fromEntries(all.map(p => [p, upstreamUrl])) : undefined;

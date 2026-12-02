@@ -272,3 +272,38 @@ test('FZ-01: a model string starting with U+FEFF survives decode/encode; one SSE
   p2.push(bytes.subarray(0, 1)); p2.push(bytes.subarray(1)); p2.end();
   assert.deepEqual(ev2.map(e => e.data), ['\ufeffy']);
 });
+
+test('chain tab source: Tab and Holder decoded from account bytes (IDL layout), holder found by PDA', async () => {
+  const { ChainTabSource, findProgramAddress } = await import('../src/chain.mjs');
+  const program = crypto.createHash('sha256').update('prog').digest();
+  const owner = Buffer.alloc(32, 5);
+  const [tab] = findProgramAddress([Buffer.from('tab'), owner, Buffer.alloc(8)], program);
+  const [holder] = findProgramAddress([Buffer.from('holder'), owner], program);
+  const disc = n => crypto.createHash('sha256').update('account:' + n).digest().subarray(0, 8);
+  const u64 = v => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(v)); return b; };
+  const u32 = v => { const b = Buffer.alloc(4); b.writeUInt32LE(v); return b; };
+  const meters = Buffer.concat([u32(3), u64(10), u64(2), u64(100), u64(50), ...Array(3).fill(Buffer.concat([u32(0), u64(0), u64(0), u64(0), u64(0)]))]);
+  const tabData = Buffer.concat([disc('Tab'), owner, u64(0), Buffer.alloc(32), u64(1_000_000), u64(200_000), u64(50_000), Buffer.alloc(32, 9), u64(500_000), u64(7), u64(100_000), Buffer.from([1]), u64(0), u64(1234), meters, Buffer.from([254])]);
+  const holderData = Buffer.concat([disc('Holder'), owner, tab, u64(99999), u64(7), u32(12), Buffer.alloc(32, 1), Buffer.from([253])]);
+  const progB58 = b58encode(program);
+  const accounts = { [b58encode(tab)]: tabData, [b58encode(holder)]: holderData };
+  let reads = 0;
+  const fetchImpl = async (url, o) => {
+    reads++;
+    const j = JSON.parse(o.body);
+    const d = accounts[j.params[0]];
+    return { json: async () => ({ result: { value: d ? { data: [d.toString('base64'), 'base64'], owner: progB58, lamports: 1 } : null } }) };
+  };
+  const src = new ChainTabSource({ rpc: 'http://x', programId: program, fetchImpl });
+  const t = await src.get(b58encode(tab));
+  assert.equal(t.deposit, 1_000_000n);
+  assert.equal(t.settled, 200_000n);
+  assert.equal(t.minGrade, 1);
+  assert.equal(t.openedSlot, 1234n);
+  assert.deepEqual(t.meters[0], { notary: 3, paid: 10n, exempt: 2n, tokensIn: 100n, tokensOut: 50n });
+  assert.equal(t.bump, 254);
+  assert.equal(t.holder.untilSlot, 99999n);
+  assert.equal(t.holder.usedToday, 12);
+  await src.get(b58encode(tab));
+  assert.equal(reads, 2, 'cached');
+});

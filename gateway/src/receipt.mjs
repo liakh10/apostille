@@ -131,8 +131,6 @@ export const notaryReportData = (programId, notaryPub) => {
   sha256(TAG_NOTARY, Buffer.from(programId), Buffer.from(notaryPub)).copy(d, 0);
   return d;
 };
-/** Meter chain (CONTRACT §8): m_n = sha256("APOSTILLE-METER-1" || m_{n-1} || leaf || u64 fee || u64 cumulative). */
-export const meterStep = (prev, leaf, fee, cumulative) => sha256(TAG_METER, Buffer.from(prev), Buffer.from(leaf), u64(fee), u64(cumulative));
 
 // Ed25519 with raw 32-byte keys.
 const PKCS8_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');

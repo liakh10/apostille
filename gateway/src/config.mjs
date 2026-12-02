@@ -6,6 +6,7 @@ import { loadNotary } from './notary.mjs';
 import { NotaryLog } from './log.mjs';
 import { Clock } from './clock.mjs';
 import { Meter, FileTabSource } from './meter.mjs';
+import { ChainTabSource } from './chain.mjs';
 import { labBudget } from './budget.mjs';
 import { X402, loadSettler } from './x402.mjs';
 import { createGateway } from './server.mjs';
@@ -34,9 +35,11 @@ export async function fromEnv(env = process.env, extra = {}) {
   });
   const meter = new Meter({
     dir: env.APOSTILLE_METER_DIR || path.join(dataDir, 'meter', notary.pubB58),
-    programId: notary.programId,
-    tabs: extra.tabs || new FileTabSource(env.APOSTILLE_TABS_FILE || path.join(dataDir, 'tabs.json')),
-    feeLamports: BigInt(env.APOSTILLE_FEE_LAMPORTS || 50_000), exemptQuota: Number(env.APOSTILLE_EXEMPT_QUOTA || 2000),
+    notary, notaryIndex: env.APOSTILLE_NOTARY_INDEX !== undefined ? Number(env.APOSTILLE_NOTARY_INDEX) : null,
+    tabs: extra.tabs || (env.APOSTILLE_TABS === 'chain'
+      ? new ChainTabSource({ rpc: env.APOSTILLE_PROGRAM_RPC || rpcs[0], programId: notary.programId })
+      : new FileTabSource(env.APOSTILLE_TABS_FILE || path.join(dataDir, 'tabs.json'))),
+    configFee: BigInt(env.APOSTILLE_FEE_LAMPORTS || 50_000), exemptQuota: Number(env.APOSTILLE_EXEMPT_QUOTA || 2000),
   });
   const payments = env.APOSTILLE_X402_PAY_TO ? new X402({
     payTo: env.APOSTILLE_X402_PAY_TO, payToAccount: env.APOSTILLE_X402_PAY_TO_ACCOUNT, mint: env.APOSTILLE_X402_MINT, decimals: Number(env.APOSTILLE_X402_DECIMALS || 6),

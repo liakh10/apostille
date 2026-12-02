@@ -11,7 +11,7 @@ import { startGateway, checkView, waitFor } from './lib/harness.mjs';
 import * as canon from '../src/canon.mjs';
 import { parseStrict } from '../src/json.mjs';
 import { SseParser } from '../src/sse.mjs';
-import { FLAG, sha256, rawPublicKey, sign, tabMessage, decodeReceipt } from '../src/receipt.mjs';
+import { FLAG, sha256, rawPublicKey, sign, tabMessage, decodeReceipt, verify } from '../src/receipt.mjs';
 import { b58encode, b64u } from '../src/b58.mjs';
 import { resolve as resolveRoute } from '../src/providers.mjs';
 
@@ -233,7 +233,7 @@ test('tabs: token required when not open, fee metered into the chain, daily cap,
     const tab = crypto.randomBytes(32);
     const tabB58 = b58encode(tab);
     const token = exp => { const e = Buffer.alloc(8); e.writeBigUInt64LE(exp); return b64u(Buffer.concat([tab, sp, e, sign(privateKey, tabMessage(g.notary.programId, tab, sp, exp))])); };
-    fs.writeFileSync(t.tabsFile, JSON.stringify({ [tabB58]: { session_key_hash: sha256(sp).toString('hex'), deposit: '1000000', settled: '0', daily_cap: '100000', exempt_until_slot: '0' } }));
+    fs.writeFileSync(t.tabsFile, JSON.stringify({ [tabB58]: { session_key_hash: sha256(sp).toString('hex'), deposit: '1000000', settled: '0', fee: '50000', daily_cap: '100000', opened_slot: '4000' } }));
     const body = CASES[0][2];
     let r = await req(t.url + '/v1/messages', { body });
     assert.equal(r.status, 401);
@@ -248,20 +248,25 @@ test('tabs: token required when not open, fee metered into the chain, daily cap,
     r = await req(t.url + '/t/' + token(9000n) + '/anthropic/v1/messages', { body });
     assert.equal(r.status, 200);
     let m = await (await fetch(t.url + '/meter/' + tabB58)).json();
-    assert.equal(m.cumulative, '100000');
+    assert.equal(m.paid_calls, '2');
+    assert.equal(m.generation, '4000');
+    assert.ok(verify(t.notary.pub, Buffer.from(m.settle_msg, 'hex'), Buffer.from(m.settle_sig, 'hex')), 'settle message signed by the notary');
+    assert.equal(Buffer.from(m.settle_msg, 'hex').length, 154);
     // daily cap 100000 reached
     r = await req(t.url + '/v1/messages', { body, headers: { 'apostille-tab': token(9000n) } });
     assert.equal(r.status, 402);
     assert.equal(r.headers['apostille-error'], 'tab_daily_cap');
     // holder exemption: free, flagged, not in the meter chain
-    fs.writeFileSync(t.tabsFile, JSON.stringify({ [tabB58]: { session_key_hash: sha256(sp).toString('hex'), deposit: '1000000', settled: '0', daily_cap: '100000', exempt_until_slot: '99999' } }));
+    fs.writeFileSync(t.tabsFile, JSON.stringify({ [tabB58]: { session_key_hash: sha256(sp).toString('hex'), deposit: '1000000', settled: '0', fee: '50000', daily_cap: '100000', opened_slot: '4000', holder: { until_slot: '5000', day: '0', used_today: 0 } } }));
     r = await req(t.url + '/v1/messages', { body, headers: { 'apostille-tab': token(9000n) } });
     assert.equal(r.status, 200);
     rc = checkView(await (await fetch(t.url + '/r/' + r.headers['apostille-id'])).json());
     assert.ok(rc.flags & FLAG.exempt);
     m = await (await fetch(t.url + '/meter/' + tabB58)).json();
-    assert.equal(m.cumulative, '100000');
+    assert.equal(m.paid_calls, '2');
+    assert.equal(m.exempt_calls, '1');
     assert.equal(m.calls, 3);
+    assert.equal(m.tokens_in, String(21 * 3));
     // wrong session key
     const other = crypto.generateKeyPairSync('ed25519').privateKey;
     const op = rawPublicKey(other);

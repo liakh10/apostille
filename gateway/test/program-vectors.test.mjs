@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import * as R from '../src/receipt.mjs';
 import { root, proof, verifyProof } from '../src/merkle.mjs';
 import { b58decode } from '../src/b58.mjs';
+import { settleMessage } from '../src/meter.mjs';
+import { findProgramAddress, isOnCurve } from '../src/chain.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FILE = process.env.APOSTILLE_PROGRAM_VECTORS || path.resolve(here, '../../program/test/vectors.json');
@@ -70,4 +72,18 @@ test('program vectors: notary report_data (CONTRACT §5)', opts, () => {
   const rd = R.notaryReportData(b58decode(V.notary_report_data.program_id), H(V.notary_report_data.notary));
   assert.equal(rd.subarray(0, 32).toString('hex'), V.notary_report_data.report_data);
   assert.deepEqual(rd.subarray(32), Buffer.alloc(32));
+});
+
+test('program vectors: settle message (154 B) and signature; tab PDA', opts, () => {
+  const k = R.privateKeyFromSeed(H(V.keys.notary.seed));
+  const st = V.settle;
+  const msg = settleMessage({ programId: b58decode(V.program_id), tab: b58decode(st.tab_b58), generation: BigInt(st.generation), paid: BigInt(st.paid_calls), exempt: BigInt(st.exempt_calls), tokensIn: BigInt(st.tokens_in), tokensOut: BigInt(st.tokens_out), meterRoot: H(st.meter_root) });
+  assert.equal(msg.length, st.length);
+  assert.equal(msg.toString('hex'), st.msg);
+  assert.equal(R.sign(k, msg).toString('hex'), st.sig);
+  const owner = H(V.keys.tab_owner.public_hex);
+  const [pda] = findProgramAddress([Buffer.from('tab'), owner, Buffer.alloc(8)], b58decode(V.program_id));
+  assert.deepEqual(pda, b58decode(V.tab.address_b58));
+  assert.equal(isOnCurve(pda), false);
+  assert.equal(R.sha256(H(V.keys.tab_session.public_hex)).toString('hex'), V.tab.session_key_hash);
 });

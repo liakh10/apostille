@@ -121,7 +121,9 @@ export function createGateway(cfg) {
     }
 
     // 4. lab budget guard (real calls during the build): cheapest exact models only, worst case checked before the call
+    let budgetWorst = 0;
     if (budget) {
+      budgetWorst = budget.worst(model, body.length, parsed);
       const why = budget.check(model, body.length, parsed);
       if (why) { meter?.release(ticket); payments?.release(x402Ticket); stats.refused++; return sendError(res, route, 403, 'budget', `apostille lab budget: ${why}`); }
     }
@@ -183,9 +185,9 @@ export function createGateway(cfg) {
       };
       const published = publish ? { salt: salt.toString('hex'), request: reqEnv, response: envelope } : undefined;
       const sealedLeaf = log.append(fields, { id, published, issueSlot: clock.last?.slot ?? tick.slot });
-      if (ticket) meter.charge(ticket, sealedLeaf.leaf);
+      if (ticket) meter.charge(ticket, sealedLeaf.leaf, ex);
       if (x402Ticket) payments.charge(x402Ticket, sealedLeaf.leaf).catch(e => access({ t: Date.now(), event: 'x402_settle_error', id, message: String(e.message).slice(0, 200) }));
-      budget?.record(model, ex, rid.id);
+      budget?.record(model, ex, rid.id, budgetWorst);
       stats.sealed++;
       return { ...sealedLeaf, responseCommit, usage: ex };
     };

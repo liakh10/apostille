@@ -29,6 +29,10 @@ export function labBudget({ ledger, agent = 'gateway', usd = 2, allow = Object.k
   };
   return {
     spentToday,
+    worst(model, bodyBytes, body) {
+      const p = PRICES[model] || { in: 0, out: 0 };
+      return ((bodyBytes / 3) * p.in + (maxOutputTokens(body) || 0) * p.out) / 1e6;
+    },
     check(model, bodyBytes, body) {
       if (!allow.includes(model)) return `model ${JSON.stringify(model)} is not on the lab allow-list (${allow.join(', ')})`;
       const max = maxOutputTokens(body);
@@ -39,9 +43,11 @@ export function labBudget({ ledger, agent = 'gateway', usd = 2, allow = Object.k
       if (spent + worst > usd) return `spent $${spent.toFixed(4)} today, worst case $${worst.toFixed(4)}, cap $${usd}`;
       return null;
     },
-    record(model, usage, requestId) {
+    /** `fallbackUsd`: the call's worst case, booked when the answer reports no usage (an OpenAI-style stream without include_usage). */
+    record(model, usage, requestId, fallbackUsd = 0) {
       const p = PRICES[model] || { in: 0, out: 0 };
-      const cost = (usage.usageIn * p.in + usage.usageOut * p.out) / 1e6;
+      let cost = (usage.usageIn * p.in + usage.usageOut * p.out) / 1e6;
+      if (!usage.usageIn && !usage.usageOut) cost = fallbackUsd;
       if (!fs.existsSync(ledger)) { fs.mkdirSync(path.dirname(ledger), { recursive: true }); fs.writeFileSync(ledger, HEAD); }
       fs.appendFileSync(ledger, [new Date().toISOString(), agent, '', `anthropic/${model}`, usage.usageIn, usage.usageOut, 0, 0, cost.toFixed(6), requestId || '', purpose].join('\t') + '\n');
       return cost;

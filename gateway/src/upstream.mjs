@@ -38,10 +38,13 @@ export function openUpstream({ provider, path, query, method, headers, body, ove
     agent = u.protocol === 'https:' ? agentHttps : agentHttp;
     host = u.hostname; port = Number(u.port) || (u.protocol === 'https:' ? 443 : 80); prefix = u.pathname.replace(/\/$/, '');
   }
-  const h = { ...headers, host: ov ? `${host}:${port}` : host };
-  if (body) h['content-length'] = String(body.length);
   return new Promise((resolve, reject) => {
-    const req = mod.request({ host, port, method, path: prefix + path + (query || ''), headers: h, agent, servername: ov ? undefined : host, signal });
+    // Headers are set on the request object, never passed in `options`: a keep-alive Agent keeps the options of the request that
+    // opened a socket for the socket's whole life (its listeners close over them), which would pin the first caller's provider key
+    // in memory. The live test's heap snapshot found exactly that; now the key lives only as long as this one request.
+    const req = mod.request({ host, port, method, path: prefix + path + (query || ''), headers: { host: ov ? `${host}:${port}` : host }, agent, servername: ov ? undefined : host, signal });
+    for (const [k, v] of Object.entries(headers)) if (k !== 'host') req.setHeader(k, v);
+    if (body) req.setHeader('content-length', String(body.length));
     req.setTimeout(timeoutMs, () => req.destroy(Error('upstream timeout')));
     req.on('response', res => resolve({ res, spki: spkiHashOf(res.socket), req }));
     req.on('error', reject);
