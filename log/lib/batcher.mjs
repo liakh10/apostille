@@ -6,7 +6,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readBatch, checkBatch } from './batch.mjs';
-import { b58, fromB58, hex } from './bytes.mjs';
+import { b58, fromB58, hex, readU64 } from './bytes.mjs';
+import { batchPath } from './store.mjs';
 import { headMsg } from './receipt.mjs';
 
 export class Batcher {
@@ -14,8 +15,9 @@ export class Batcher {
    * @param o.chain Chain; o.store log store; o.notarySigner web3 Keypair of the notary (lab/Grade B); o.payer optional fee payer
    * @param o.statusFile where the status JSON goes; o.maxPerStep batches per step
    */
-  constructor({ chain, store, notary = null, notarySigner = null, payer = null, statusFile = null, maxPerStep = 8, log = () => {} }) {
+  constructor({ chain, store, notary = null, notarySigner = null, payer = null, statusFile = null, maxPerStep = 8, alertLag = 300n, log = () => {} }) {
     Object.assign(this, { chain, store, notarySigner, payer, statusFile, maxPerStep, log });
+    this.alertLag = BigInt(alertLag);
     this.notary = notary || notarySigner.publicKey.toBase58();
     if (!payer && !notarySigner) throw new Error('a payer or the notary key is needed');
     if (chain.postBatchNeedsNotary && !notarySigner) throw new Error('this program build has post_batch signed by the notary: pass the notary key');
@@ -44,10 +46,10 @@ export class Batcher {
     for (let k = 0; k < this.maxPerStep; k++, seq++) {
       const batch = await readBatch(this.store, this.notary, seq);
       if (!batch) break;
-      // AP-26 spacing: a batch that is not full waits batch_slots after the notary's previous post (else TooSoon)
+      // AP-26 spacing: a batch that is not full waits until the program's rule allows it (A2-01: post at that slot, not later)
       if (params && seq > 0n && batch.head.size < Number(params.max_leaves)) {
         const nn = k === 0 ? n : await this.chain.notary(this.notary);
-        const due = BigInt(nn.last_post_slot) + BigInt(params.batch_slots);
+        const due = this.dueSlot(nn, batch.head, params);
         const now = BigInt(await this.chain.slot());
         if (now < due) { this.setStatus({ waiting: { seq: seq.toString(), until_slot: due.toString() } }); break; }
       }
@@ -60,14 +62,54 @@ export class Batcher {
       const ixs = this.chain.postBatchIxs({ payer: (this.payer || this.notarySigner).publicKey, notary: this.notary, head: batch.head, headMessage: headMsg(programId, fromB58(this.notary, 32), batch.head), batchLog: n.batch_log });
       const signers = [this.payer || this.notarySigner];
       if (this.chain.postBatchNeedsNotary && this.payer) signers.push(this.notarySigner);
-      const sig = await this.chain.send(ixs, signers);
+      let sig;
+      try { sig = await this.chain.send(ixs, signers); } catch (e) {
+        // the landing slot came earlier than the rule allows: retry at the next slot (never a block)
+        if (/TooSoon/.test(`${e.code} ${e.message}`)) { this.setStatus({ waiting: { seq: seq.toString(), until_slot: (BigInt(await this.chain.slot()) + 1n).toString(), too_soon: true } }); break; }
+        throw e;
+      }
       posted.push({ seq: seq.toString(), size: batch.head.size, root: hex(batch.head.root), sig });
       this.log(`posted batch ${seq} (${batch.head.size} leaves) of ${this.notary}: ${sig}`);
       this.setStatus({ blocked: null, waiting: null });
     }
     this.status.posted = [...posted, ...this.status.posted].slice(0, 50);
-    this.setStatus({ next_seq: seq.toString(), slot: await this.chain.slot().catch(() => null), last_error: null });
+    const slot = await this.chain.slot().catch(() => null);
+    this.setStatus({ next_seq: seq.toString(), slot, last_error: null, lag: await this.lag(seq, slot, n) });
     return posted;
+  }
+
+  /** the first slot the program accepts a non-full batch: by default last_post_slot + batch_slots (program lib.rs); when the notary
+   *  carries the signed-head window instead (A2-01 program fix), next window = previous first_after_slot + batch_slots */
+  dueSlot(n, head, params) {
+    if (n.last_first_after_slot !== undefined && n.last_first_after_slot !== null) return 0n; // the program checks the head window: nothing to wait for here
+    return BigInt(n.last_post_slot) + BigInt(params.batch_slots);
+  }
+
+  /** A2-01: slots since the oldest promise of the first unposted batch (open or closed); ALERT above alertLag, deadline margin */
+  async lag(seq, slot, n) {
+    if (slot === null) return null;
+    const iss = await this.store.get(batchPath(this.notary, seq, 'issue.bin')).catch(() => null);
+    if (!iss || iss.length < 8) { this.alerted = false; return { seq: seq.toString(), slots: 0, alert: false }; }
+    let min = null;
+    for (let o = 0; o + 8 <= iss.length; o += 8) { const v = readU64(iss, o); if (min === null || v < min) min = v; }
+    const lag = BigInt(slot) - min;
+    const margin = min + BigInt(n.max_merge_slots) - BigInt(slot);
+    const alert = lag > this.alertLag;
+    if (alert && !this.alerted) this.log(`ALERT batch ${seq} of ${this.notary}: oldest promise ${lag} slots old, ${margin} slots before prove_late`);
+    this.alerted = alert;
+    return { seq: seq.toString(), oldest_issue_slot: min.toString(), slots: Number(lag), deadline_margin: Number(margin), alert };
+  }
+
+  /** steps forever; while a post waits for its slot it polls the slot (pollMs) and posts in the first slot allowed */
+  async run({ intervalMs = 2000, pollMs = 100, stop = () => false, after = async () => {} } = {}) {
+    while (!stop()) {
+      try { await this.step(); await after(); } catch (e) { this.setStatus({ last_error: `${e.code || ''} ${e.message}` }); this.log(`step failed: ${e.code || ''} ${e.message}`); }
+      const w = this.status.waiting?.until_slot;
+      if (w) {
+        const t = Date.now();
+        while (!stop() && Date.now() - t < 120000 && BigInt(await this.chain.slot().catch(() => 0)) < BigInt(w)) await new Promise(r => setTimeout(r, pollMs));
+      } else for (let t = 0; t < intervalMs && !stop(); t += 100) await new Promise(r => setTimeout(r, 100));
+    }
   }
 
   setStatus(patch) {

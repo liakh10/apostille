@@ -21,6 +21,8 @@ import { Batcher, EpochCrank } from '../../lib/batcher.mjs';
 import { LogService } from '../../lib/server.mjs';
 import { assess, prove } from '../../lib/prove.mjs';
 import { DrillKit, DRILL_PARAMS } from '../../lib/drillkit.mjs';
+import { Settler } from '../../lib/settler.mjs';
+import http from 'node:http';
 import { readBatch, splitReceipts } from '../../lib/batch.mjs';
 import { headMsg, leafOf, batchLeaf } from '../../lib/receipt.mjs';
 import { verifyInclusion, root as mroot } from '../../lib/merkle.mjs';
@@ -163,6 +165,47 @@ async function main() {
   await indexer.poll();
   assert.equal(indexer.state.programs[consumer.toBase58()]?.calls, 1);
   step('proofs', { log_proof: 'ok', verify_one_hop: { witnesses: vr.witnesses, signers: vr.signers, signers_bond: String(vr.signers_bond), grade: vr.grade, before_slot: String(vr.before_slot) }, verify_epoch_hop: 'ok', bad_path: 'refused', consumer_cpi: csig });
+
+  // ---- A2-01: the batcher posts each non-full batch in the first slot the rule allows ----
+  {
+    const rg = await chain.batchLog(logs.H);
+    const gaps = [1n, 2n, 3n].map(q => rg.entry(q).posted_slot - rg.entry(q - 1n).posted_slot);
+    assert.ok(gaps.every(g => g >= BigInt(params.batch_slots) && g <= BigInt(params.batch_slots) + 4n), `posts at the due slot: gaps ${gaps}`);
+    step('posts at due', { gaps: gaps.map(String), batch_slots: String(params.batch_slots), lag: batcher.status.lag });
+  }
+
+  // ---- A2-14: the settler settles a tab from the gateway's signed meter (here a mock /meter built with the gateway's own bytes) ----
+  {
+    const { settleMessage } = await import('../../../gateway/src/meter.mjs');
+    const tid = 4242n, tab = chain.tabPda(K.user.publicKey, tid);
+    await chain.send([chain.ix('open_tab', { id: tid, deposit: BigInt(LAMPORTS_PER_SOL), session_key_hash: new Uint8Array(32), daily_cap: BigInt(LAMPORTS_PER_SOL), min_grade: 0 },
+      { owner: K.user.publicKey, config: chain.configPda, tab, system_program: SystemProgram.programId })], [K.user]);
+    const opened = (await chain.decoded('Tab', tab)).opened_slot;
+    let counts = { paid: 120n, exempt: 0n, tin: 12000n, tout: 4800n, root: randomBytes(32) };
+    const srv = http.createServer((req, res) => {
+      const msg = settleMessage({ programId: program.toBytes(), tab: tab.toBytes(), generation: opened, paid: counts.paid, exempt: counts.exempt, tokensIn: counts.tin, tokensOut: counts.tout, meterRoot: counts.root });
+      res.end(JSON.stringify({ tab: tab.toBase58(), notary: K.H.publicKey.toBase58(), generation: String(opened), paid_calls: String(counts.paid), exempt_calls: '0', tokens_in: String(counts.tin), tokens_out: String(counts.tout),
+        meter_root: hex(counts.root), settle_msg: hex(msg), settle_sig: hex(simKey(K.H).sign(msg)) }));
+    });
+    await new Promise(r => srv.listen(0, '127.0.0.1', r));
+    const settler = new Settler({ chain, notary: K.H.publicKey.toBase58(), gateway: `http://127.0.0.1:${srv.address().port}`, payer: K.ops, stateFile: path.join(data, 'settler.json'), threshold: 100n });
+    const fee = BigInt(params.fee_per_call);
+    const s1 = await settler.step([tab.toBase58()]);
+    assert.deepEqual(s1.map(x => x.why), ['threshold']);
+    assert.equal(BigInt((await chain.decoded('Tab', tab)).settled), 120n * fee);
+    counts = { ...counts, paid: 130n, root: randomBytes(32) };
+    assert.equal((await settler.step([tab.toBase58()])).length, 0, '10 unsettled calls, under the threshold, not a day yet: waits');
+    await chain.send([chain.ix('request_close', {}, { owner: K.user.publicKey, config: chain.configPda, tab })], [K.user]);
+    const s3 = await settler.step([tab.toBase58()]);
+    assert.deepEqual(s3.map(x => x.why), ['closing']);
+    assert.equal(BigInt((await chain.decoded('Tab', tab)).settled), 130n * fee);
+    assert.equal((await settler.step([tab.toBase58()])).length, 0, 'nothing left');
+    // a forged meter (signature by another key) is never relayed
+    const bad = new Settler({ chain, notary: K.Q.publicKey.toBase58(), gateway: `http://127.0.0.1:${srv.address().port}`, payer: K.ops, threshold: 1n });
+    assert.equal((await bad.step([tab.toBase58()])).length, 0);
+    srv.close();
+    step('settler', { first: s1[0].why, then: s3[0].why, settled_lamports: String(130n * fee) });
+  }
 
   // ---- drill 1: omission. H promises leaf L at (4, 2), posts a batch holding another leaf there ----
   slot = BigInt(await chain.slot());
