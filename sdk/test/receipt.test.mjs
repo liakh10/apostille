@@ -172,12 +172,12 @@ test("epoch proof with the program's batch leaf (posted slot + frozen cosigns)",
   let target;
   for (let s = 0; s < 3; s++) {
     const { bundles, root } = await makeBatch(kp, s, 2);
-    leaves.push(await sdk.batchLeaf(s, 2, root, 2000 + s, 3));
+    leaves.push(await sdk.batchLeaf(s, 2, root, 2000 + s, 3, "ab".repeat(32)));
     if (s === 2) target = bundles[0];
   }
   const eroot = await sdk.merkleRoot(leaves);
   const path = (await sdk.inclusionPath(2, leaves)).map(sdk.toHex);
-  target.epoch = { n: "0", root: sdk.toHex(eroot), index: 2, size: 3, path, posted_slot: "2002", cosigns: 3 };
+  target.epoch = { n: "0", root: sdk.toHex(eroot), index: 2, size: 3, path, posted_slot: "2002", cosigns: 3, signers_hash: "ab".repeat(32) };
   assert.equal((await sdk.verifyBundle(target)).level, "epoch");
   target.epoch.cosigns = 4;
   assert.equal((await sdk.verifyBundle(target)).ok, false, "cosign count is bound");

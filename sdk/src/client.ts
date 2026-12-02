@@ -51,7 +51,8 @@ export class ApostilleClient {
     try {
       return await this.get(`/receipts/${encodeURIComponent(id)}`);
     } catch (e) {
-      if (!(e instanceof ApiError && e.status === 404) || !this.opts.gateway) throw e;
+      // not in the API's copy yet (404) or no API reachable: the gateway holds every receipt from its first byte
+      if (!this.opts.gateway || (e instanceof ApiError && e.status !== 404)) throw e;
       return this.fromGateway(id);
     }
   }

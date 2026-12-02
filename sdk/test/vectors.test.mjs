@@ -63,13 +63,19 @@ test("trees of every size, epoch batch leaves and paths, cosign samples, report_
   const e = V.epoch;
   const bl = [];
   for (const b of e.batches) {
-    const leaf = await sdk.batchLeaf(b.seq, b.size, b.root, b.posted_slot, b.cosigns);
+    if (b.signers) assert.equal(sdk.toHex(await sdk.signersHash(b.signers.map(sdk.fromHex))), b.signers_hash, `signers chain ${b.seq}`);
+    const leaf = await sdk.batchLeaf(b.seq, b.size, b.root, b.posted_slot, b.cosigns, b.signers_hash);
     assert.equal(sdk.toHex(leaf), b.batch_leaf, `batch ${b.seq}`);
     bl.push(leaf);
   }
   const eroot = sdk.toHex(await sdk.merkleRoot(bl));
   if (e.root) assert.equal(eroot, e.root);
   for (const [i, b] of e.batches.entries()) if (b.path) assert.ok(await sdk.verifyInclusion({ leafHash: bl[i], index: i, treeSize: bl.length, path: b.path, rootHash: eroot }), `epoch path ${b.seq}`);
+  if (V.settle) {
+    const st = V.settle;
+    const m = sdk.settleMessage(V.program_id, st.tab_b58 ?? sdk.encodeBase58(sdk.fromHex(st.tab)), st.generation, st.paid_calls, st.exempt_calls, st.tokens_in, st.tokens_out, st.meter_root);
+    assert.equal(sdk.toHex(m), st.msg, "settle message");
+  }
   for (const c of V.cosign_samples) assert.equal(await sdk.sampleIndex(c.root, sdk.fromHex(c.witness), c.size), c.index);
   assert.equal(sdk.toHex(await sdk.notaryReportData(V.notary_report_data.program_id, sdk.fromHex(V.notary_report_data.notary))), V.notary_report_data.report_data);
   assert.equal(sdk.toHex(await sdk.modelHash(V.model_hash.model)), V.model_hash.sha256);

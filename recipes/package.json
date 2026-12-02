@@ -1,0 +1,24 @@
+{
+  "name": "@apostille/recipes",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tested integration recipes: each one runs against a local gateway (Grade B lab, mock upstream) in `npm test`.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "1.8.0",
+    "openai": "6.49.0",
+    "ai": "6.0.332",
+    "@ai-sdk/anthropic": "3.0.142",
+    "@ai-sdk/openai": "3.0.143",
+    "@langchain/anthropic": "1.6.5",
+    "@langchain/openai": "1.5.8",
+    "@langchain/core": "1.4.1",
+    "zod": "4.6.7"
+  }
+}

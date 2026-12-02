@@ -41,7 +41,7 @@ export interface Bundle {
     quorum?: number;
   } | null;
   proof?: { index: number; size: number; path: string[] } | null;
-  epoch?: { n: string; root: string; index: number; size: number; path: string[]; posted_slot?: string | number; cosigns?: number } | null;
+  epoch?: { n: string; root: string; index: number; size: number; path: string[]; posted_slot?: string | number; cosigns?: number; signers_hash?: string } | null;
   /** opt-in plaintext: the salt and the canonical request/response, so anyone can recompute both commits */
   published?: Reveal | null;
 }
@@ -183,7 +183,7 @@ export async function verifyBundle(bundle: Bundle, opts: { programId?: string; r
     if (bundle.epoch && level === "included") {
       const e = bundle.epoch;
       // the program folds batch leaves (seq, size, root, posted slot, frozen cosign count); the older draft folded epoch leaves
-      const eleaf = e.posted_slot !== undefined && e.cosigns !== undefined ? await batchLeaf(b.seq, b.size, b.root, e.posted_slot, e.cosigns) : await epochLeaf(b.seq, b.size, b.root);
+      const eleaf = e.posted_slot !== undefined && e.cosigns !== undefined && e.signers_hash ? await batchLeaf(b.seq, b.size, b.root, e.posted_slot, e.cosigns, e.signers_hash) : await epochLeaf(b.seq, b.size, b.root);
       const placeOk = BigInt(b.seq) === BigInt(e.n) * BigInt(EPOCH_BATCHES) + BigInt(e.index);
       const ok = placeOk && (await verifyInclusion({ leafHash: eleaf, index: e.index, treeSize: e.size, path: e.path, rootHash: e.root }));
       checks.push({ name: "batch in epoch root", ok, detail: `epoch ${e.n}, position ${e.index}` });

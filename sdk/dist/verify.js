@@ -127,7 +127,7 @@ export async function verifyBundle(bundle, opts = {}) {
         if (bundle.epoch && level === "included") {
             const e = bundle.epoch;
             // the program folds batch leaves (seq, size, root, posted slot, frozen cosign count); the older draft folded epoch leaves
-            const eleaf = e.posted_slot !== undefined && e.cosigns !== undefined ? await batchLeaf(b.seq, b.size, b.root, e.posted_slot, e.cosigns) : await epochLeaf(b.seq, b.size, b.root);
+            const eleaf = e.posted_slot !== undefined && e.cosigns !== undefined && e.signers_hash ? await batchLeaf(b.seq, b.size, b.root, e.posted_slot, e.cosigns, e.signers_hash) : await epochLeaf(b.seq, b.size, b.root);
             const placeOk = BigInt(b.seq) === BigInt(e.n) * BigInt(EPOCH_BATCHES) + BigInt(e.index);
             const ok = placeOk && (await verifyInclusion({ leafHash: eleaf, index: e.index, treeSize: e.size, path: e.path, rootHash: e.root }));
             checks.push({ name: "batch in epoch root", ok, detail: `epoch ${e.n}, position ${e.index}` });

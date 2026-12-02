@@ -11,7 +11,8 @@ export const TAG_TAB = "APOSTILLE-TAB-1";
 export const TAG_EPOCH = "APOSTILLE-EPOCH-1";
 export const TAG_COSIGN = "APOSTILLE-COSIGN-1";
 export const TAG_NOTARY = "APOSTILLE-NOTARY-1";
-export const TAG_BATCH = "APOSTILLE-BATCH-1";
+export const TAG_BATCH = "APOSTILLE-BATCH-2";
+export const TAG_SETTLE = "APOSTILLE-SETTLE-1";
 export const EPOCH_BATCHES = 576;
 export const MAX_MODEL_BYTES = 64;
 /** CONTRACT §3 field order. Edit here (and only here) when the program agent fixes the layout. */
@@ -230,11 +231,22 @@ export function epochLeaf(batchSeq, size, root) {
     return sha256(Uint8Array.of(0), utf8(TAG_EPOCH), u64le(BigInt(batchSeq)), u32le(size), hex32(root, "root"));
 }
 /**
- * Program's batch leaf (program/src/bytes.rs, the leaf an Epoch folds; audit AP-25 prefers it):
- * sha256(0x00 ‖ "APOSTILLE-BATCH-1" ‖ u64 seq ‖ u32 size ‖ root ‖ u64 posted_slot ‖ u8 cosigns)
+ * Program's batch leaf v2 (the leaf an Epoch folds; program 8774b38):
+ * sha256(0x00 ‖ "APOSTILLE-BATCH-2" ‖ u64 seq ‖ u32 size ‖ root ‖ u64 posted_slot ‖ u8 cosigns ‖ signers_hash)
  */
-export function batchLeaf(batchSeq, size, root, postedSlot, cosigns) {
-    return sha256(Uint8Array.of(0), utf8(TAG_BATCH), u64le(BigInt(batchSeq)), u32le(size), hex32(root, "root"), u64le(BigInt(postedSlot)), Uint8Array.of(cosigns & 0xff));
+export function batchLeaf(batchSeq, size, root, postedSlot, cosigns, signersHash) {
+    return sha256(Uint8Array.of(0), utf8(TAG_BATCH), u64le(BigInt(batchSeq)), u32le(size), hex32(root, "root"), u64le(BigInt(postedSlot)), Uint8Array.of(cosigns & 0xff), hex32(signersHash, "signers_hash"));
+}
+/** The cosigner chain: signers_hash starts at 32 zero bytes, then h = sha256(h ‖ witness) per cosign in order. */
+export async function signersHash(witnesses) {
+    let h = new Uint8Array(32);
+    for (const w of witnesses)
+        h = await sha256(h, toAddressBytes(w));
+    return h;
+}
+/** The 154-byte settle message a notary signs: "APOSTILLE-SETTLE-1" ‖ program_id ‖ tab ‖ u64 generation, paid, exempt, tokens_in, tokens_out ‖ meter_root. */
+export function settleMessage(programId, tab, generation, paid, exempt, tokensIn, tokensOut, meterRoot) {
+    return concat(utf8(TAG_SETTLE), toAddressBytes(programId), toAddressBytes(tab), ...[generation, paid, exempt, tokensIn, tokensOut].map((v) => u64le(BigInt(v))), hex32(meterRoot, "meter_root"));
 }
 /** Signatures travel as hex (128 chars) or base58 (Solana style). */
 export function decodeSig(s) {

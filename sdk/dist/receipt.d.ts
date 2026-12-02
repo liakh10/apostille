@@ -11,7 +11,8 @@ export declare const TAG_TAB = "APOSTILLE-TAB-1";
 export declare const TAG_EPOCH = "APOSTILLE-EPOCH-1";
 export declare const TAG_COSIGN = "APOSTILLE-COSIGN-1";
 export declare const TAG_NOTARY = "APOSTILLE-NOTARY-1";
-export declare const TAG_BATCH = "APOSTILLE-BATCH-1";
+export declare const TAG_BATCH = "APOSTILLE-BATCH-2";
+export declare const TAG_SETTLE = "APOSTILLE-SETTLE-1";
 export declare const EPOCH_BATCHES = 576;
 export declare const MAX_MODEL_BYTES = 64;
 /** The decoded receipt. Bytes are lowercase hex, pubkeys base58, u64 as decimal strings (JSON-safe). */
@@ -108,10 +109,14 @@ export declare function modelHash(model: string): Promise<Uint8Array>;
 /** CONTRACT §6 (verifier draft): epoch leaf = sha256(0x00 ‖ "APOSTILLE-EPOCH-1" ‖ u64 seq ‖ u32 size ‖ root); epoch n holds seq [n·576, n·576+576). */
 export declare function epochLeaf(batchSeq: U64, size: number, root: Uint8Array | string): Promise<Uint8Array>;
 /**
- * Program's batch leaf (program/src/bytes.rs, the leaf an Epoch folds; audit AP-25 prefers it):
- * sha256(0x00 ‖ "APOSTILLE-BATCH-1" ‖ u64 seq ‖ u32 size ‖ root ‖ u64 posted_slot ‖ u8 cosigns)
+ * Program's batch leaf v2 (the leaf an Epoch folds; program 8774b38):
+ * sha256(0x00 ‖ "APOSTILLE-BATCH-2" ‖ u64 seq ‖ u32 size ‖ root ‖ u64 posted_slot ‖ u8 cosigns ‖ signers_hash)
  */
-export declare function batchLeaf(batchSeq: U64, size: number, root: Uint8Array | string, postedSlot: U64, cosigns: number): Promise<Uint8Array>;
+export declare function batchLeaf(batchSeq: U64, size: number, root: Uint8Array | string, postedSlot: U64, cosigns: number, signersHash: Uint8Array | string): Promise<Uint8Array>;
+/** The cosigner chain: signers_hash starts at 32 zero bytes, then h = sha256(h ‖ witness) per cosign in order. */
+export declare function signersHash(witnesses: AddressLike[]): Promise<Uint8Array>;
+/** The 154-byte settle message a notary signs: "APOSTILLE-SETTLE-1" ‖ program_id ‖ tab ‖ u64 generation, paid, exempt, tokens_in, tokens_out ‖ meter_root. */
+export declare function settleMessage(programId: AddressLike, tab: AddressLike, generation: U64, paid: U64, exempt: U64, tokensIn: U64, tokensOut: U64, meterRoot: Uint8Array | string): Uint8Array;
 /** Signatures travel as hex (128 chars) or base58 (Solana style). */
 export declare function decodeSig(s: string): Uint8Array;
 /** Human summary of a receipt's fixed facts (no network). */
