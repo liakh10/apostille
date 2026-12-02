@@ -28,12 +28,14 @@
    "problem": "The head binds program_id, the promise does not. A notary key used on two deployments (Grade B server key on the lab / IA staging program and on mainnet, a devnet rehearsal, a future v2 program) makes promises that are valid evidence on both. The lab promise for (seq 5, index 0) names a lab leaf; mainnet batch 5 holds another leaf at index 0; prove_omission on mainnet accepts it: the honest notary is faulted and the prover is paid from the Fidelity Fund. Lab receipts are public in the Register.",
    "fix": "promise = sign('APOSTILLE-PROMISE-1' || program_id || notary || u64 seq || u32 index || leaf || u64 issue_slot). The gateway refuses a key file registered under another program id (key file names carry the program id).",
    "history": [
-    "2026-12-02 r0 opened"
+    "2026-12-02 r0 opened",
+    "2026-12-02 r3 SDK half green; gateway waits for program bytes"
    ],
    "progress": {
     "program": "open: bytes.rs promise_msg is still seq||index||leaf (63 bytes)",
-    "gateway": "fixed in 1e9cd07: promise = tag||program_id||notary||seq||index||leaf||issue_slot",
-    "verifier": "witness checks the same message (log/lib/receipt.mjs promiseMsg)"
+    "gateway": "135-byte form ready (promiseMessageAP01) but ba29a15 signs the 63-byte program form until the program adopts AP-01: the program is the blocker",
+    "verifier": "witness checks the same message (log/lib/receipt.mjs promiseMsg)",
+    "devx": "SDK promise binds program_id, notary, issue_slot (working tree after 3ccacef); proof r0-sdk AP-01 green"
    }
   },
   {

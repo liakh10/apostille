@@ -41,8 +41,11 @@ export function receipt(notary, seq, index, over = {}) {
 }
 
 /** The promise message for a deployment, whatever shape the SDK settles on (program id first when the SDK takes it). */
-export function promiseMsg(programId, seq, index, leaf) {
-  return sdk.promiseMessage.length >= 4 ? sdk.promiseMessage(programId, seq, index, leaf) : sdk.promiseMessage(seq, index, leaf);
+export const ISSUE_SLOT = '1000';
+export function promiseMsg(programId, seq, index, leaf, notary) {
+  const n = sdk.promiseMessage.length;
+  if (n >= 6) return sdk.promiseMessage(programId, notary, seq, index, leaf, ISSUE_SLOT);
+  return n >= 4 ? sdk.promiseMessage(programId, seq, index, leaf) : sdk.promiseMessage(seq, index, leaf);
 }
 
 /** One batch of n receipts by `kp`, promises signed for `programId`, a signed head; returns bundles with proofs. */
@@ -59,7 +62,7 @@ export async function batch(kp, seq, n, { programId = PROGRAM_A, over = () => ({
   const head = await sdk.ed25519Sign(kp.seed, sdk.headMessage(programId, kp.address, seq, n, root, 1000, 1000));
   const bundles = [];
   for (let i = 0; i < n; i++) {
-    const sig = await sdk.ed25519Sign(kp.seed, promiseMsg(programId, seq, i, leaves[i]));
+    const sig = await sdk.ed25519Sign(kp.seed, promiseMsg(programId, seq, i, leaves[i], kp.address));
     const path = await sdk.inclusionPath(i, leaves);
     bundles.push({
       format: sdk.BUNDLE_FORMAT,
@@ -67,6 +70,7 @@ export async function batch(kp, seq, n, { programId = PROGRAM_A, over = () => ({
       receipt: receipts[i],
       leaf: sdk.toHex(leaves[i]),
       promise_sig: sdk.toHex(sig),
+      issue_slot: ISSUE_SLOT,
       batch: { seq: String(seq), size: n, root: sdk.toHex(root), first_after_slot: '1000', last_after_slot: '1000', ...(headSig ? { head_sig: sdk.toHex(head) } : {}) },
       proof: { index: i, size: n, path: path.map(sdk.toHex) },
     });
