@@ -5,8 +5,8 @@
 import crypto from 'node:crypto';
 
 export const TAGS = {
-  leaf: 'APOSTILLE-1', promise: 'APOSTILLE-PROMISE-1', head: 'APOSTILLE-HEAD-1', notary: 'APOSTILLE-NOTARY-1',
-  tab: 'APOSTILLE-TAB-1', cosign: 'APOSTILLE-COSIGN-2', batch: 'APOSTILLE-BATCH-2', settle: 'APOSTILLE-SETTLE-1',
+  leaf: 'APOSTILLE-1', promise: 'APOSTILLE-PROMISE-2', head: 'APOSTILLE-HEAD-2', notary: 'APOSTILLE-NOTARY-1',
+  tab: 'APOSTILLE-TAB-1', cosign: 'APOSTILLE-COSIGN-2', batch: 'APOSTILLE-BATCH-2', settle: 'APOSTILLE-SETTLE-2',
 };
 export const MODEL_MAX = 64;
 export const RECEIPT_FIXED = 277;
@@ -87,12 +87,13 @@ export function rootFromProof(index, size, leaf, proof) {
   return sn === 0n ? r : null;
 }
 
-/** 135 bytes: tag || program_id || notary || u64 seq || u32 index || leaf || u64 issue_slot */
-export const promiseMsg = (programId, notary, seq, index, leaf, issueSlot) => Buffer.concat([Buffer.from(TAGS.promise), pk(programId, 'program'), pk(notary, 'notary'), u64(seq), u32(index), h32(leaf, 'leaf'), u64(issueSlot)]);
-/** 140 bytes: tag || program_id || notary || u64 seq || u32 size || root || u64 first_after_slot || u64 last_after_slot */
-export const headMsg = (programId, notary, seq, size, root, firstAfter, lastAfter) => Buffer.concat([Buffer.from(TAGS.head), pk(programId, 'program'), pk(notary, 'notary'), u64(seq), u32(size), h32(root, 'root'), u64(firstAfter), u64(lastAfter)]);
-/** 154 bytes: tag || program_id || tab || u64 generation (tab.opened_slot) || u64 paid || u64 exempt || u64 tokens_in || u64 tokens_out || meter_root */
-export const settleMsg = (programId, tab, generation, paid, exempt, tokensIn, tokensOut, meterRoot) => Buffer.concat([Buffer.from(TAGS.settle), pk(programId, 'program'), pk(tab, 'tab'), u64(generation), u64(paid), u64(exempt), u64(tokensIn), u64(tokensOut), h32(meterRoot, 'meter_root')]);
+/* A2-09: `domain` = the cluster's genesis hash (32 bytes; Config.domain), right after the program id in every signed message */
+/** 167 bytes: tag || program_id || domain || notary || u64 seq || u32 index || leaf || u64 issue_slot */
+export const promiseMsg = (programId, domain, notary, seq, index, leaf, issueSlot) => Buffer.concat([Buffer.from(TAGS.promise), pk(programId, 'program'), h32(domain, 'domain'), pk(notary, 'notary'), u64(seq), u32(index), h32(leaf, 'leaf'), u64(issueSlot)]);
+/** 172 bytes: tag || program_id || domain || notary || u64 seq || u32 size || root || u64 first_after_slot || u64 last_after_slot */
+export const headMsg = (programId, domain, notary, seq, size, root, firstAfter, lastAfter) => Buffer.concat([Buffer.from(TAGS.head), pk(programId, 'program'), h32(domain, 'domain'), pk(notary, 'notary'), u64(seq), u32(size), h32(root, 'root'), u64(firstAfter), u64(lastAfter)]);
+/** 186 bytes: tag || program_id || domain || tab || u64 generation (tab.opened_slot) || u64 paid || u64 exempt || u64 tokens_in || u64 tokens_out || meter_root */
+export const settleMsg = (programId, domain, tab, generation, paid, exempt, tokensIn, tokensOut, meterRoot) => Buffer.concat([Buffer.from(TAGS.settle), pk(programId, 'program'), h32(domain, 'domain'), pk(tab, 'tab'), u64(generation), u64(paid), u64(exempt), u64(tokensIn), u64(tokensOut), h32(meterRoot, 'meter_root')]);
 /** sha256(0x00 || "APOSTILLE-BATCH-2" || u64 seq || u32 size || root || u64 posted_slot || u8 cosigns || signers_hash) */
 export const batchLeaf = (seq, size, root, postedSlot, cosigns, signersHash) => sha256(u8(0), TAGS.batch, u64(seq), u32(size), h32(root, 'root'), u64(postedSlot), u8(cosigns), h32(signersHash, 'signers_hash'));
 /** the cosigner chain: h0 = 32 zero bytes, h(i+1) = sha256(h(i) || witness pubkey), in cosign order */

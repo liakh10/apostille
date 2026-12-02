@@ -15,6 +15,8 @@ const out = path.join(here, 'vectors.json');
 const idl = JSON.parse(fs.readFileSync(path.join(here, '..', 'idl', 'apostille.json'), 'utf8'));
 const PROGRAM = new PublicKey(idl.address);
 const hex = b => Buffer.from(b).toString('hex');
+// A2-09: the vectors' cluster domain is mainnet-beta's genesis hash
+const DOMAIN = Buffer.from(bs58.decode('5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d'));
 const seed = name => A.sha256(`apostille vectors: ${name}`);
 const key = name => { const k = A.keyFromSeed(seed(name)); return { name, seed: hex(seed(name)), public_hex: hex(k.publicKey), public_b58: bs58.encode(k.publicKey), k }; };
 const notary = key('notary'), w1 = key('witness 1'), w2 = key('witness 2'), session = key('tab session'), owner = key('tab owner');
@@ -48,15 +50,15 @@ const leaves = receipts.map(r => Buffer.from(r.leaf, 'hex'));
 const root = A.merkleRoot(leaves);
 const ISSUE = 401_234_620;
 const promises = receipts.map((r, i) => {
-  const msg = A.promiseMsg(PROGRAM, notary.k.publicKey, base.batch_seq, i, leaves[i], ISSUE + i);
+  const msg = A.promiseMsg(PROGRAM, DOMAIN, notary.k.publicKey, base.batch_seq, i, leaves[i], ISSUE + i);
   return { leaf_index: i, issue_slot: ISSUE + i, msg: hex(msg), length: msg.length, sig: hex(notary.k.sign(msg)) };
 });
 const proofs = leaves.map((l, i) => ({ leaf_index: i, proof: A.inclusionProof(i, leaves).map(hex) }));
 for (const p of proofs) if (!A.rootFromProof(p.leaf_index, SIZE, leaves[p.leaf_index], p.proof.map(x => Buffer.from(x, 'hex'))).equals(root)) throw Error('proof');
 const FIRST = base.after_slot, LAST = base.after_slot + 40;
-const headMsg = A.headMsg(PROGRAM, notary.k.publicKey, base.batch_seq, SIZE, root, FIRST, LAST);
+const headMsg = A.headMsg(PROGRAM, DOMAIN, notary.k.publicKey, base.batch_seq, SIZE, root, FIRST, LAST);
 const otherRoot = A.merkleRoot(leaves.slice(0, 4));
-const head2 = A.headMsg(PROGRAM, notary.k.publicKey, base.batch_seq, 4, otherRoot, FIRST, LAST);
+const head2 = A.headMsg(PROGRAM, DOMAIN, notary.k.publicKey, base.batch_seq, 4, otherRoot, FIRST, LAST);
 
 /* trees of 1..9 leaves (leaf i = sha256(u64 i)): roots and every proof, the RFC 9162 corner cases */
 const trees = [];
@@ -80,6 +82,7 @@ const v = {
   contract_version: 'APOSTILLE-1',
   program_id: PROGRAM.toBase58(),
   program_id_hex: hex(PROGRAM.toBuffer()),
+  domain: { about: 'Config.domain = the cluster genesis hash; these vectors use mainnet-beta', genesis_b58: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d', hex: hex(DOMAIN) },
   tags: Object.fromEntries(Object.entries(A.TAGS).map(([k, t]) => [k, { ascii: t, hex: hex(Buffer.from(t)), length: t.length }])),
   keys: { notary: pub(notary), witness_1: pub(w1), witness_2: pub(w2), tab_session: pub(session), tab_owner: pub(owner) },
   receipt_layout: [
@@ -102,7 +105,7 @@ const v = {
   fee_splits: splits,
   notary_report_data: { program_id: PROGRAM.toBase58(), notary: notary.public_hex, report_data: hex(A.notaryReportData(PROGRAM, notary.k.publicKey)) },
   tab: { address_b58: tabAddr.toBase58(), seeds: '"tab" || owner || id u64 LE (id 0 here)', session_key_hash: hex(A.sha256(session.k.publicKey)) },
-  settle: (() => { const mr = A.sha256('meter leaves'); const m = A.settleMsg(PROGRAM, tabAddr, 401_000_000, 120, 7, 51_000, 9_300, mr); return { tab_b58: tabAddr.toBase58(), generation: 401_000_000, paid_calls: 120, exempt_calls: 7, tokens_in: 51_000, tokens_out: 9_300, meter_root: hex(mr), msg: hex(m), length: m.length, sig: hex(notary.k.sign(m)) }; })(),
+  settle: (() => { const mr = A.sha256('meter leaves'); const m = A.settleMsg(PROGRAM, DOMAIN, tabAddr, 401_000_000, 120, 7, 51_000, 9_300, mr); return { tab_b58: tabAddr.toBase58(), generation: 401_000_000, paid_calls: 120, exempt_calls: 7, tokens_in: 51_000, tokens_out: 9_300, meter_root: hex(mr), msg: hex(m), length: m.length, sig: hex(notary.k.sign(m)) }; })(),
   model_hash: { model: 'claude-haiku-5-5-20261015', sha256: hex(A.sha256(Buffer.from('claude-haiku-5-5-20261015'))) },
 };
 const text = JSON.stringify(v, null, 1) + '\n';

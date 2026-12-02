@@ -310,7 +310,7 @@
     {
       "name": "stage_open",
       "docs": [
-        "A staging account for the canonical response the claimer received (its rent comes back at claim)."
+        "A staging account for the canonical request and response of the call (request first; its rent comes back at claim)."
       ],
       "discriminator": [
         41,
@@ -365,6 +365,10 @@
       "args": [
         {
           "name": "len",
+          "type": "u32"
+        },
+        {
+          "name": "request_len",
           "type": "u32"
         }
       ]
@@ -668,6 +672,10 @@
           {
             "name": "owner",
             "type": "pubkey"
+          },
+          {
+            "name": "request_len",
+            "type": "u32"
           },
           {
             "name": "data",

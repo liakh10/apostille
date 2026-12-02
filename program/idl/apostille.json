@@ -1122,9 +1122,95 @@
       ]
     },
     {
+      "name": "free_meter",
+      "docs": [
+        "Permissionless (A2-05): frees a tab's meter slot held by a faulted notary, or by a retired one after `retire_settle_slots`."
+      ],
+      "discriminator": [
+        68,
+        201,
+        176,
+        201,
+        142,
+        139,
+        173,
+        109
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "notary",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110,
+                  111,
+                  116,
+                  97,
+                  114,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "notary"
+              }
+            ]
+          }
+        },
+        {
+          "name": "tab",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  97,
+                  98
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tab.owner",
+                "account": "Tab"
+              },
+              {
+                "kind": "account",
+                "path": "tab.id",
+                "account": "Tab"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "init_config",
       "docs": [
-        "The program's upgrade authority makes the config (launch parameters, CONTRACT §2) and the four pools; it becomes admin and dev."
+        "The program's upgrade authority makes the config (launch parameters, CONTRACT §2) and the four pools; it becomes admin and dev.",
+        "`domain`: the cluster's genesis hash (A2-09: every signed message carries it, so none counts on another cluster)."
       ],
       "discriminator": [
         23,
@@ -1181,7 +1267,17 @@
           "address": "11111111111111111111111111111111"
         }
       ],
-      "args": []
+      "args": [
+        {
+          "name": "domain",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "open_tab",
@@ -1990,9 +2086,9 @@
     {
       "name": "refresh_exempt",
       "docs": [
-        "Permissionless: the tab owner's token account of the root mint holding at least `holder_min` whole tokens points the owner's",
-        "one exemption (`[\"holder\", owner]`, AP-13: one bag, one quota) at this tab until now + `exempt_slots`. The token account is",
-        "passed explicitly (no account scans). The caller pays the holder account's rent the first time (back at close)."
+        "The tab owner (signer, A2-02: nobody else re-points it) shows its token account of the root mint holding at least",
+        "`holder_min` whole tokens: the owner's one exemption (`[\"holder\", owner]`, AP-13: one bag, one quota) points at this tab until",
+        "now + `exempt_slots`. The token account is passed explicitly (no account scans). The owner pays the record's rent the first time."
       ],
       "discriminator": [
         0,
@@ -2376,7 +2472,8 @@
     {
       "name": "retire_notary",
       "docs": [
-        "No more batches or settles from this notary; its posted batches keep verifying, its promises stay provable."
+        "No more batches from this notary; its final settles only within `retire_settle_slots` (A2-07); its unassigned witness accrual",
+        "goes to the treasury (no batch of it will ever carry a budget). Its posted batches keep verifying, its promises stay provable."
       ],
       "discriminator": [
         108,
@@ -2436,6 +2533,14 @@
               }
             ]
           }
+        },
+        {
+          "name": "witness_pool",
+          "writable": true
+        },
+        {
+          "name": "treasury",
+          "writable": true
         }
       ],
       "args": []
@@ -3689,221 +3794,216 @@
     },
     {
       "code": 6018,
-      "name": "TooSoon",
-      "msg": "too soon after the previous batch (batch_slots) for a batch that is not full"
-    },
-    {
-      "code": 6019,
       "name": "BadAfterRange",
       "msg": "after slots must satisfy first <= last <= now"
     },
     {
-      "code": 6020,
+      "code": 6019,
       "name": "FoldFirst",
       "msg": "the ring slot still holds a batch of an epoch not folded yet: fold it first"
     },
     {
-      "code": 6021,
+      "code": 6020,
       "name": "NotInRing",
       "msg": "this batch is not in the notary's ring"
     },
     {
-      "code": 6022,
+      "code": 6021,
       "name": "CosignClosed",
       "msg": "the cosign window of this batch is over"
     },
     {
-      "code": 6023,
+      "code": 6022,
       "name": "AlreadyCosigned",
       "msg": "this witness already cosigned this batch"
     },
     {
-      "code": 6024,
+      "code": 6023,
       "name": "CosignsFull",
       "msg": "this batch has its maximum number of cosigns"
     },
     {
-      "code": 6025,
+      "code": 6024,
       "name": "WrongSample",
       "msg": "the receipt is not the derived sample leaf of this batch"
     },
     {
-      "code": 6026,
+      "code": 6025,
       "name": "BadProof",
       "msg": "the Merkle proof does not lead to the root"
     },
     {
-      "code": 6027,
+      "code": 6026,
       "name": "BadReceipt",
       "msg": "malformed APOSTILLE-1 receipt"
     },
     {
-      "code": 6028,
+      "code": 6027,
       "name": "ReceiptMismatch",
       "msg": "the receipt names another notary or batch"
     },
     {
-      "code": 6029,
+      "code": 6028,
       "name": "GradeAboveNotary",
       "msg": "the receipt claims a grade above the notary's"
     },
     {
-      "code": 6030,
+      "code": 6029,
       "name": "AfterBeyondBatch",
       "msg": "the receipt's after slot is later than its batch"
     },
     {
-      "code": 6031,
+      "code": 6030,
       "name": "FaultedBatch",
       "msg": "the notary is faulted: batches from its fault seq on do not verify"
     },
     {
-      "code": 6032,
+      "code": 6031,
       "name": "NeedEpoch",
       "msg": "the batch left the ring: pass its epoch and an epoch proof"
     },
     {
-      "code": 6033,
+      "code": 6032,
       "name": "WrongEpoch",
       "msg": "wrong epoch account for this batch"
     },
     {
-      "code": 6034,
+      "code": 6033,
       "name": "EpochNotReady",
       "msg": "this epoch is not ready to fold (batches missing or cosign window open)"
     },
     {
-      "code": 6035,
+      "code": 6034,
       "name": "EpochOrder",
       "msg": "epochs fold in order"
     },
     {
-      "code": 6036,
+      "code": 6035,
       "name": "NoSignature",
       "msg": "no Ed25519 instruction where expected"
     },
     {
-      "code": 6037,
+      "code": 6036,
       "name": "BadSignatureLayout",
       "msg": "the Ed25519 instruction is not in the one accepted layout"
     },
     {
-      "code": 6038,
+      "code": 6037,
       "name": "WrongSigner",
       "msg": "signed by another key"
     },
     {
-      "code": 6039,
+      "code": 6038,
       "name": "WrongMessage",
       "msg": "the signed message is not the expected one"
     },
     {
-      "code": 6040,
+      "code": 6039,
       "name": "NoFault",
       "msg": "no fault: the evidence is consistent"
     },
     {
-      "code": 6041,
+      "code": 6040,
       "name": "AlreadyFaulted",
       "msg": "the notary is already faulted"
     },
     {
-      "code": 6042,
+      "code": 6041,
       "name": "BadDeposit",
       "msg": "deposit outside the tab limits"
     },
     {
-      "code": 6043,
+      "code": 6042,
       "name": "BadCap",
       "msg": "daily cap below one call's fee"
     },
     {
-      "code": 6044,
+      "code": 6043,
       "name": "TabClosing",
       "msg": "the tab is closing"
     },
     {
-      "code": 6045,
+      "code": 6044,
       "name": "TabNotClosable",
       "msg": "the tab is not closing or its close delay has not passed"
     },
     {
-      "code": 6046,
+      "code": 6045,
       "name": "NotTabOwner",
       "msg": "not the tab's owner"
     },
     {
-      "code": 6047,
+      "code": 6046,
       "name": "MeterBackwards",
       "msg": "a meter count went backwards"
     },
     {
-      "code": 6048,
+      "code": 6047,
       "name": "MeterFull",
       "msg": "the tab's meter slots are full"
     },
     {
-      "code": 6049,
+      "code": 6048,
       "name": "ExemptQuota",
       "msg": "over the holder-exempt quota for today"
     },
     {
-      "code": 6050,
+      "code": 6049,
       "name": "NotExempt",
       "msg": "exempt calls on a tab that is not exempt"
     },
     {
-      "code": 6051,
+      "code": 6050,
       "name": "NothingToSettle",
       "msg": "nothing to settle"
     },
     {
-      "code": 6052,
+      "code": 6051,
       "name": "NotHolder",
       "msg": "not a holder account of the root mint owned by the tab owner with enough tokens"
     },
     {
-      "code": 6053,
+      "code": 6052,
       "name": "NoRootMint",
       "msg": "the root mint is not set"
     },
     {
-      "code": 6054,
+      "code": 6053,
       "name": "NotOpsPayer",
       "msg": "only the notary's ops payer may draw"
     },
     {
-      "code": 6055,
+      "code": 6054,
       "name": "NothingToMove",
       "msg": "nothing to draw or withdraw"
     },
     {
-      "code": 6056,
+      "code": 6055,
       "name": "NotWitness",
       "msg": "not this witness"
     },
     {
-      "code": 6057,
+      "code": 6056,
       "name": "StillLive",
       "msg": "live accounts remain: close them first"
     },
     {
-      "code": 6058,
+      "code": 6057,
       "name": "Overflow",
       "msg": "arithmetic overflow"
     },
     {
-      "code": 6059,
+      "code": 6058,
       "name": "NotEligible",
       "msg": "this witness may not vouch or cosign (bond, age or leaving)"
     },
     {
-      "code": 6060,
+      "code": 6059,
       "name": "BadSlotHashes",
       "msg": "not the SlotHashes sysvar, or the seed slot is not in it"
     },
     {
-      "code": 6061,
+      "code": 6060,
       "name": "WrongRecipient",
       "msg": "wrong recipient"
     }
@@ -4013,6 +4113,18 @@
           {
             "name": "root_decimals",
             "type": "u8"
+          },
+          {
+            "name": "domain",
+            "docs": [
+              "A2-09: the cluster's genesis hash, inside every signed promise, head and settle message."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
           },
           {
             "name": "params",
@@ -4952,8 +5064,8 @@
           {
             "name": "batch_slots",
             "docs": [
-              "A batch every `batch_slots` or at `max_leaves`: post_batch refuses a batch sooner than `batch_slots` after the notary's previous",
-              "one unless it is full (AP-26: no stream of tiny batches)."
+              "Informational for the gateway: a batch every `batch_slots` or at `max_leaves` (A2-01: not enforced on chain; tiny batches earn",
+              "witnesses nothing extra since the AP-26 budget comes from settled fees)."
             ],
             "type": "u64"
           },
@@ -5034,6 +5146,13 @@
             "name": "unbond_slots",
             "docs": [
               "Slots after `retire_notary` before its bond can be withdrawn."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "retire_settle_slots",
+            "docs": [
+              "A2-07: a retired notary settles only this many slots after retiring; then its meter slots can be freed (`free_meter`)."
             ],
             "type": "u64"
           },
@@ -5176,6 +5295,13 @@
           },
           {
             "name": "exempt",
+            "type": "u64"
+          },
+          {
+            "name": "exempt_dropped",
+            "docs": [
+              "A2-02/03: exempt calls not admitted (no fresh holder record on this tab, or over today's quota): dropped, never blocking."
+            ],
             "type": "u64"
           },
           {

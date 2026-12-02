@@ -316,7 +316,7 @@ export type Consumer = {
     {
       "name": "stageOpen",
       "docs": [
-        "A staging account for the canonical response the claimer received (its rent comes back at claim)."
+        "A staging account for the canonical request and response of the call (request first; its rent comes back at claim)."
       ],
       "discriminator": [
         41,
@@ -371,6 +371,10 @@ export type Consumer = {
       "args": [
         {
           "name": "len",
+          "type": "u32"
+        },
+        {
+          "name": "requestLen",
           "type": "u32"
         }
       ]
@@ -674,6 +678,10 @@ export type Consumer = {
           {
             "name": "owner",
             "type": "pubkey"
+          },
+          {
+            "name": "requestLen",
+            "type": "u32"
           },
           {
             "name": "data",
