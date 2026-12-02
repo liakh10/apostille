@@ -1,0 +1,30 @@
+[package]
+name = "apostille"
+version = "0.1.0"
+description = "Apostille: an AI-call notary. Batches of sealed-call receipts anchored as Merkle roots, witnessed, provable faults paid from the Fidelity Fund, tabs metered per call, and verify by CPI"
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "apostille"
+
+[features]
+default = []
+quick = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build"]
+anchor-debug = []
+custom-heap = []
+custom-panic = []
+
+[dependencies]
+anchor-lang = { version = "1.2.0", features = ["init-if-needed"] }
+solana-sha256-hasher = "3"
+solana-instructions-sysvar = "3.0.1"
+bytemuck = { version = "1", features = ["derive", "min_const_generics"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
