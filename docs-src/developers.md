@@ -1,0 +1,203 @@
+---
+title: Developers
+description: One base URL per provider, tabs and tokens, the SDK, the CLI, the MCP server, verify by CPI, the public API. Every recipe here runs in CI against a local gateway.
+---
+# Developers
+
+Point an Anthropic- or OpenAI-compatible client at the gateway and keep your own provider key. The response comes back byte for
+byte, plus an `Apostille-Id` header. The receipt is at `/r/<id>`; its batch lands on Solana within a few hundred slots and is
+co-signed by witnesses. Every snippet on this page is a file in `recipes/` that `cd recipes && npm test` runs against a real local
+gateway (Grade B lab, mock provider), and every receipt it produces is verified with `@apostille/sdk`.
+
+## Base URL
+
+| Client | Setting | Notes |
+|---|---|---|
+| Anthropic SDKs, Claude Code | `ANTHROPIC_BASE_URL=https://api.apostille.ai/anthropic` | the bare origin works too |
+| OpenAI SDKs | `OPENAI_BASE_URL=https://api.apostille.ai/openai/v1` | Chat Completions and Responses |
+| Google | `https://api.apostille.ai/google` | `generateContent` and the OpenAI-compatible path |
+| xAI | `https://api.apostille.ai/xai/v1` | Chat Completions |
+| OpenRouter | `https://api.apostille.ai/openrouter/v1` | the receipt records the routed provider it reports |
+| Vercel AI SDK, Eliza | `…/anthropic/v1` or `…/openai/v1` | these clients expect `/v1` in the base URL |
+
+Your tab rides in a header, `Apostille-Tab: <token>`, or in the path when a client cannot add headers:
+`https://api.apostille.ai/t/<token>/openai/v1`. Prefer the header: paths end up in logs.
+
+One command sets all of it for any program:
+
+```sh
+npx apostille wrap --gateway https://api.apostille.ai --tab "$APOSTILLE_TAB" -- python my_agent.py
+npx apostille env  --gateway https://api.apostille.ai --tab "$APOSTILLE_TAB"   # prints export lines instead
+```
+
+`wrap` sets `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`, `OPENAI_BASE_URL`, `OPENAI_API_BASE`, `GOOGLE_GEMINI_BASE_URL`,
+`XAI_BASE_URL`, `OPENROUTER_BASE_URL`, `APOSTILLE_GATEWAY` and `APOSTILLE_TAB`. It never touches your provider keys.
+
+## Claude Code
+
+```sh
+export ANTHROPIC_BASE_URL=https://api.apostille.ai/anthropic
+export ANTHROPIC_CUSTOM_HEADERS="Apostille-Tab: $APOSTILLE_TAB"
+claude
+```
+
+Tested in `recipes/test/recipes.test.mjs` ("Claude Code env"): a request built from exactly these two values is sealed and its
+receipt verifies.
+
+## Cursor and other OpenAI-compatible tools
+
+Settings → Models → Override OpenAI Base URL: `https://api.apostille.ai/t/<token>/openai/v1`, keep your OpenAI key. Cursor cannot
+add headers, so the token is in the path. Tested with a streamed Chat Completions request in the same file; a broken token is refused
+before anything goes to the provider.
+
+## Anthropic SDK (TypeScript)
+
+`recipes/js/anthropic-sdk.mjs`:
+
+```js
+import Anthropic from "@anthropic-ai/sdk";
+const client = new Anthropic({ defaultHeaders: { "Apostille-Tab": process.env.APOSTILLE_TAB } }); // reads ANTHROPIC_BASE_URL
+const { data, response } = await client.messages
+  .create({ model: "claude-haiku-5-5", max_tokens: 64, messages: [{ role: "user", content: "Is 7919 prime?" }] })
+  .withResponse();
+console.log(response.headers.get("apostille-id"));
+```
+
+Streaming works unchanged: the id arrives with the headers, the seal after the last byte.
+
+## Anthropic SDK (Python)
+
+`recipes/py/anthropic_sdk.py`:
+
+```python
+import anthropic, os
+client = anthropic.Anthropic(default_headers={"Apostille-Tab": os.environ["APOSTILLE_TAB"]})
+raw = client.messages.with_raw_response.create(model="claude-haiku-5-5", max_tokens=64,
+                                               messages=[{"role": "user", "content": "Is 7919 prime?"}])
+print(raw.headers.get("apostille-id"), raw.parse().content[0].text)
+```
+
+## OpenAI SDK (TypeScript and Python)
+
+`recipes/js/openai-sdk.mjs` (Chat Completions and Responses) and `recipes/py/openai_sdk.py`:
+
+```js
+import OpenAI from "openai";
+const client = new OpenAI({ defaultHeaders: { "Apostille-Tab": process.env.APOSTILLE_TAB } }); // reads OPENAI_BASE_URL
+const { data, response } = await client.chat.completions
+  .create({ model: "gpt-6-mini", messages: [{ role: "user", content: "Is 7919 prime?" }] })
+  .withResponse();
+```
+
+## Vercel AI SDK
+
+`recipes/js/vercel-ai-sdk.mjs`:
+
+```js
+import { generateText } from "ai";
+import { createAnthropic } from "@ai-sdk/anthropic";
+const anthropic = createAnthropic({ baseURL: "https://api.apostille.ai/anthropic/v1", headers: { "Apostille-Tab": token } });
+const r = await generateText({ model: anthropic("claude-haiku-5-5"), prompt: "Is 7919 prime?" });
+console.log(r.response.headers["apostille-id"]);
+```
+
+## LangChain
+
+`recipes/js/langchain.mjs` and `recipes/py/langchain_py.py`. In JavaScript, `receiptRecorder()` from the SDK collects the ids:
+
+```js
+import { ChatAnthropic } from "@langchain/anthropic";
+import { receiptRecorder } from "@apostille/sdk";
+const rec = receiptRecorder();
+const llm = new ChatAnthropic({ model: "claude-haiku-5-5", anthropicApiUrl: process.env.ANTHROPIC_BASE_URL,
+  clientOptions: { fetch: rec.fetch, defaultHeaders: { "Apostille-Tab": token } } });
+await llm.invoke("Is 7919 prime?");
+console.log(rec.last().id);
+```
+
+Python: `ChatAnthropic(base_url=..., default_headers={"Apostille-Tab": token})`. LangChain Python does not expose response headers;
+find your receipts with `GET /v1/receipts?tab=<your tab>`.
+
+## LlamaIndex
+
+`recipes/py/llamaindex.py`: `Anthropic(model=..., base_url=os.environ["ANTHROPIC_BASE_URL"], default_headers={"Apostille-Tab": token})`.
+
+## Eliza
+
+elizaOS `@elizaos/plugin-anthropic` 2.x reads `ANTHROPIC_BASE_URL` and expects `/v1` in it; it cannot add headers, so use the path form:
+
+```sh
+ANTHROPIC_BASE_URL=https://api.apostille.ai/t/<token>/anthropic/v1
+OPENAI_BASE_URL=https://api.apostille.ai/t/<token>/openai/v1      # @elizaos/plugin-openai
+```
+
+Tested through the same client the plugin uses (`@ai-sdk/anthropic` with that base URL).
+
+## Solana Agent Kit
+
+`recipes/solana-agent-kit/apostille-plugin.mjs` is a Solana Agent Kit v2 plugin (`agent.use(apostille)`) with two actions:
+`APOSTILLE_SEAL_CALL` (ask a model through the gateway, get the answer and its receipt) and `APOSTILLE_VERIFY_RECEIPT`. Config keys on
+the agent: `APOSTILLE_GATEWAY`, `APOSTILLE_TAB`, `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, `APOSTILLE_SITE`, `APOSTILLE_PROGRAM_ID`.
+
+## Tabs and tokens
+
+A tab is an on-chain deposit that pays the per-call fee; holders of 1,000,000 $APOSTILLE seal for free inside a daily quota.
+The gateway never sees your wallet: you open the tab once, then a throwaway session key signs short-lived tokens.
+
+```sh
+npx apostille tab session                                  # ~/.config/apostille/session.json (chmod 600); prints the pubkey and its hash
+npx apostille tab token --tab <tab address> --expires <slot> --program-id <program id>
+npx apostille tab show <tab address>                      # deposit, settled, remaining, calls
+```
+
+Token bytes: `base64url(tab ‖ session_pubkey ‖ u64 expires_slot ‖ signature)`, the signature over
+`"APOSTILLE-TAB-1" ‖ program_id ‖ tab ‖ session_pubkey ‖ expires_slot`, so a token works on one deployment only.
+
+## Verify with the SDK
+
+```js
+import { ApostilleClient, verifyBundle } from "@apostille/sdk";
+const client = new ApostilleClient({ api: "https://apostille.ai/v1", programId: PROGRAM_ID });
+const r = await client.verify(id, { salt, request, response });   // fetch, then check everything locally
+console.log(r.ok, r.level, r.checks);
+```
+
+What `verifyBundle` checks, with no network: the receipt bytes, the leaf, the notary's promise (bound to the program id, the notary,
+the batch place and the issue slot), the RFC 9162 path into the batch root, the notary's signed head, an epoch proof when present, and,
+with your salt, the request and response commits. Levels: `promised` → `included` (only for a root the notary signed or you pinned) →
+`epoch`. The grade is `unverified` offline: the registered grade comes from the Notary account (the receipt page and `verify` by CPI read
+it). A receipt proves what a provider's API endpoint returned for a request and a model string in a slot window. It does not prove
+which weights ran.
+
+## CLI
+
+```sh
+npx apostille verify <id | bundle.json> [--salt <hex> --request req.json --response res.json] [--json]   # exit 0 valid, 1 invalid
+npx apostille receipt <id> · stats · census --window day|week|all
+```
+
+## MCP
+
+```sh
+claude mcp add apostille -- npx apostille mcp          # stdio; seal_call needs APOSTILLE_GATEWAY, APOSTILLE_TAB and your provider key
+```
+
+Hosted, read-only: `https://apostille.ai/mcp` (Streamable HTTP). Tools: `verify_receipt`, `get_receipt`, `seal_call`, `my_tab`,
+`register_feed`, `get_stats`, `model_census`. The hosted server holds no keys, so it lists the read tools only. The Claude skill
+(`skill/apostille.zip`) tells an agent to seal every answer it will post and to attach the receipt link.
+
+## Verify by CPI
+
+Any Solana program can require a sealed answer inside its own transaction: invoke `apostille::verify(receipt, batch_proof,
+epoch_proof?)` and read the return data (`leaf, grade, notary, seq, after_slot, before_slot, witnesses, model_hash, request_commit,
+response_commit`). Checklist for consumers: hard-code the Apostille program id; check the return data's program id; compare
+`request_commit` with the question you fixed and `model_hash` with the model you require; take the grade and witness count from the
+return data, never from the receipt you passed; keep a nullifier if one receipt must not pay twice. Three open examples live in
+`examples/`: a bounty that pays only on a sealed judge answer, an agent treasury that spends only on a sealed decision, a market
+resolver that reads a sealed answer.
+
+## Public API
+
+`GET /v1/stats`, `/v1/receipts`, `/v1/receipts/{id}`, `/v1/proof/{id}`, `/v1/census`, `/v1/batches`, `/v1/batches/{notary}/{seq}`,
+`/v1/notaries`, `/v1/witnesses`, `/v1/programs`, `/v1/tabs/{address}`, `/v1/feeds` (and `POST` with your tab token), `/v1/status`.
+OpenAPI 3.1: `/v1/openapi.json`. Nothing in it needs to be trusted: every receipt it returns verifies offline.

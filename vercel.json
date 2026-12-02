@@ -1,13 +1,19 @@
 {
   "cleanUrls": true,
   "functions": {
-    "api/card.js": { "maxDuration": 30, "memory": 1024, "includeFiles": "{ui/stamp.js,ui/fmt.js,ui/mark.js,api/_card/*.ttf,node_modules/@resvg/resvg-wasm/**}" },
-    "api/r.js": { "maxDuration": 15, "includeFiles": "{r.html,ui/stamp.js,ui/fmt.js}" }
+    "api/card.js": { "maxDuration": 30, "memory": 1024, "includeFiles": "{ui/card.js,ui/stamp.js,ui/fmt.js,ui/mark.js,ui/package.json,config.js,api/_card/*.ttf,node_modules/@resvg/resvg-wasm/**}" },
+    "api/r.js": { "maxDuration": 15, "includeFiles": "{r.html,ui/stamp.js,ui/fmt.js}" },
+    "api/v1/index.js": { "maxDuration": 15, "includeFiles": "{sdk/dist/**,api/v1/openapi.json,api/v1/package.json}" },
+    "api/mcp.mjs": { "maxDuration": 30, "includeFiles": "{sdk/dist/**,mcp/core.js,mcp/tools.js,mcp/http.js,api/v1/*.js,api/v1/openapi.json}" }
   },
   "rewrites": [
-    { "source": "/r/:id", "destination": "/api/r?id=:id" }
+    { "source": "/r/:id", "destination": "/api/r?id=:id" },
+    { "source": "/v1", "destination": "/api/v1?p=" },
+    { "source": "/v1/:path*", "destination": "/api/v1?p=:path*" },
+    { "source": "/mcp", "destination": "/api/mcp" }
   ],
   "headers": [
-    { "source": "/ui/fonts/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] }
+    { "source": "/ui/fonts/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/llms.txt", "headers": [{ "key": "Content-Type", "value": "text/plain; charset=utf-8" }, { "key": "Cache-Control", "value": "public, max-age=300" }] }
   ]
 }
