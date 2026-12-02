@@ -838,13 +838,14 @@
    "proof": [
     "chain AP-31 shows the policy fields; content check todo"
    ],
-   "status": "open",
+   "status": "fixed",
    "round": 6,
    "where": "program/programs/consumer/src/lib.rs claim (f80f968)",
    "problem": "The bounty policy checks model, grade, witnesses, request_commit and the claimer's tab, never the response. Any caller who sends the fixed question (its salt is published so the request_commit is reproducible) and gets any answer, including 'no', claims. Fine for a 'first sealed answer' bounty, misleading as a 'pays only on a sealed judge answer' template.",
    "fix": "Stage the response and check its commit and an expected verdict line, as the resolver and treasury examples do; or rename and document it as a first-sealed-call bounty.",
    "history": [
-    "2026-12-02 r6 opened (code read of f80f968)"
+    "2026-12-02 r6 opened (code read of f80f968)",
+  "2026-12-02 fixed by program 9ad5c17 (staged response opens response_commit, expected verdict required, a sealed no does not pay); not yet re-verified by a chain proof"
    ]
   }
  ]
