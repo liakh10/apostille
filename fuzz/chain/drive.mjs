@@ -55,7 +55,8 @@ async function tx(ixs, signers, { simulate = false } = {}) {
   try {
     const sig = await conn.sendRawTransaction(t.serialize(), { skipPreflight: true });
     const conf = await conn.confirmTransaction(sig, 'confirmed');
-    const got = await conn.getTransaction(sig, { commitment: 'confirmed', maxSupportedTransactionVersion: 1 });
+    const rpc = await fetch(conn.rpcEndpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getTransaction', params: [sig, { commitment: 'confirmed', maxSupportedTransactionVersion: 1, encoding: 'base64' }] }) }).then(r => r.json());
+    const got = rpc.result;
     if (conf.value.err || got?.meta?.err) return { ok: false, err: errName(got?.meta?.logMessages), logs: got?.meta?.logMessages, slot: got?.slot };
     return { ok: true, slot: got.slot, logs: got.meta.logMessages };
   } catch (e) { return { ok: false, err: e.message.slice(0, 200) }; }

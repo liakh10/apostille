@@ -127,7 +127,7 @@ for (const [file, html] of outputs) {
   if (!file.endsWith('.html')) continue;
   const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ');
   if (/—/.test(text)) problems.push(`${file}: em dash in copy`);
-  if (/[Ѐ-ӿ]/.test(html)) problems.push(`${file}: Cyrillic in shipped page`);
+  if (/[\u0400-\u04FF]/.test(html)) problems.push(`${file}: Cyrillic in shipped page`);
   if (/\b\d{1,2}:\d{2}\s?(am|pm|utc|UTC)\b/i.test(text)) problems.push(`${file}: clock time in copy`);
   if (/\b(sandbox|demo mode|not on chain yet|coming soon|pre-launch)\b/i.test(text)) problems.push(`${file}: banned label`);
   for (const m of html.matchAll(/href="(\/[^"#?]*)/g)) {
