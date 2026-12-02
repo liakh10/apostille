@@ -1,0 +1,17 @@
+# Open CPI examples
+
+Three Solana programs that require a sealed model answer before they act. Each one CPIs `apostille::verify`, checks that the return
+data came from the Apostille program (Anchor's `Return::get` does not), and takes grade, witness count and faulted flag from the return
+data, never from the receipt it was handed.
+
+| example | where | what it does |
+|---|---|---|
+| bounty | `program/programs/consumer` (program part) | escrow paid once to whoever brings a sealed answer from the required model (optionally to a fixed question) |
+| agent treasury | `examples/programs/treasury` | an agent spends only when the named model wrote `APPROVE <spend_id> <recipient> <lamports>` after the spend was filed; the response is staged on chain and checked against `response_commit` |
+| question resolver | `examples/programs/resolver` | a fixed request (known `request_commit`, caller-chosen salt) answered after `open_slot`; the earliest sealed answer wins, challenge window, then final |
+
+Build: `anchor build` here (depends on `../program/programs/apostille` with the `cpi` feature). Unit tests: `cargo test`. Program ids
+are localnet ids from `target/deploy/*-keypair.json`; a real deployment makes its own.
+
+What a sealed answer proves: the named model, through a provider's API endpoint, returned exactly this response to exactly this
+request in this slot window. It does not prove which weights ran, nor that the answer is true.
