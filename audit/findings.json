@@ -1,0 +1,439 @@
+{
+ "format": "apostille-audit-findings-1",
+ "updated": "2026-12-02",
+ "round": 0,
+ "severity_scale": {
+  "Critical": "funds or receipt truth broken by an outsider, no preconditions",
+  "High": "funds, fund integrity or receipt truth broken with a realistic precondition, or a stated trust point false",
+  "Medium": "a guarantee weaker than stated, bounded loss, liveness",
+  "Low": "hygiene, spec gaps that will become bugs"
+ },
+ "findings": [
+  {
+   "id": "AP-01",
+   "severity": "High",
+   "title": "Promise does not bind the program id: a lab/staging promise faults the honest mainnet notary",
+   "owner": [
+    "program",
+    "devx",
+    "gateway"
+   ],
+   "proof": [
+    "r0-sdk AP-01",
+    "program prove_omission (todo)"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "CONTRACT §3 promise = sign(notary, 'APOSTILLE-PROMISE-1' || seq || index || leaf); SDK promiseMessage",
+   "problem": "The head binds program_id, the promise does not. A notary key used on two deployments (Grade B server key on the lab / IA staging program and on mainnet, a devnet rehearsal, a future v2 program) makes promises that are valid evidence on both. The lab promise for (seq 5, index 0) names a lab leaf; mainnet batch 5 holds another leaf at index 0; prove_omission on mainnet accepts it: the honest notary is faulted and the prover is paid from the Fidelity Fund. Lab receipts are public in the Register.",
+   "fix": "promise = sign('APOSTILLE-PROMISE-1' || program_id || notary || u64 seq || u32 index || leaf || u64 issue_slot). The gateway refuses a key file registered under another program id (key file names carry the program id).",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-02",
+   "severity": "High",
+   "title": "prove_late counts from after_slot (taken before the upstream call): any call longer than max_merge_slots makes an honest notary provably late",
+   "owner": [
+    "program",
+    "gateway"
+   ],
+   "proof": [
+    "r0-program AP-02 (todo)"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "SPEC §4 deadline issue_after_slot + 600; §6 the after blockhash is fetched before the call",
+   "problem": "after_slot is the slot of a blockhash taken before the request goes upstream; the promise signs the leaf, which contains response_commit and t_end_ms, so it exists only after the last byte. 600 slots is about 4 minutes. Extended thinking, long outputs and OpenAI Responses background calls run longer: the deadline passes before the promise is signed, and the next prove_late faults an honest notary and pays the bounty.",
+   "fix": "issue_slot (slot of the notary's latest blockhash when it signs, after the last byte) in the promise and the receipt; deadline = issue_slot + max_merge_slots; witnesses check after_slot <= issue_slot <= batch slot. Gateway assigns the leaf index at signing, not at the first byte (Apostille-Id can still be early; it is not the index).",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-03",
+   "severity": "Medium",
+   "title": "A future-dated after_slot makes a promise unprovably late and the slot window meaningless",
+   "owner": [
+    "program",
+    "gateway",
+    "verifier"
+   ],
+   "proof": [
+    "r0-program AP-03 (todo)"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "receipt after_slot, post_batch(first_after_slot, last_after_slot)",
+   "problem": "after_slot (and issue_slot) is notary-chosen. after_slot = now + 10^6 makes prove_late unprovable for a million slots and claims a window that never existed.",
+   "fix": "post_batch rejects last_after_slot > clock.slot; prove_late also faults a promise whose slot > clock.slot + tolerance at proof time (the signature over a future slot exists now); verify rejects after_slot > batch slot; witnesses refuse a batch with a leaf outside [first_after_slot, last_after_slot].",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-04",
+   "severity": "High",
+   "title": "Grade is self-asserted in receipt flags; the SDK reports it as the grade",
+   "owner": [
+    "program",
+    "devx",
+    "site"
+   ],
+   "proof": [
+    "r0-sdk AP-04",
+    "program verify (todo)"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "CONTRACT §3 flags bits 3-4; SDK verifyBundle grade = decodeFlags(flags).grade; SPEC §5 verify returns grade",
+   "problem": "The grade bits are written by the notary. A Grade B notary (our server key, or a stolen Grade B key) writes A. Every surface that reads the grade from the receipt (SDK, receipt page, CPI if verify echoes the flag) shows Grade A for an unmeasured signer: trust point 1 is false for those receipts.",
+   "fix": "verify returns the grade of the Notary account (and the measurement status) and fails when the flag grade is above the registered grade. SDK: offline grade is 'claimed' / 'unverified' until a chain check confirms the registered grade; the receipt page shows the registered grade only.",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-05",
+   "severity": "High",
+   "title": "verify keeps accepting the substituted leaf after its omission/equivocation fault is proven",
+   "owner": [
+    "program",
+    "devx"
+   ],
+   "proof": [
+    "r0-program AP-05 (todo)"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "SPEC §5 'Fails on a faulted notary's batches after the fault slot'",
+   "problem": "An omission fault is about batch seq posted before the fault: the notary put L' where it promised L. After prove_omission, verify(L') still passes because seq's batch slot is before the fault slot: the leaf the program just proved to be a substitution stays valid for every CPI consumer. Equivocation proves the key signed two roots; earlier batches by the same key are equally suspect.",
+   "fix": "A fault voids the faulted seq (flag in the BatchLog entry and in the epoch leaf, AP-06). Equivocation voids every batch from the earliest equivocated seq, or verify returns faulted + fault_slot; default verify fails for any leaf of a faulted notary unless the consumer opts in.",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-06",
+   "severity": "Medium",
+   "title": "Epoch leaf is the bare batch root: seq, size, slot and witness count are lost after the ring",
+   "owner": [
+    "program",
+    "verifier",
+    "devx"
+   ],
+   "proof": [
+    "r0-sdk AP-06",
+    "program fold_epoch (todo)"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "SPEC §4 'Merkle of batch roots'; SDK verifyBundle epoch step",
+   "problem": "After a batch leaves the 1,024 ring the epoch proof is the only link and carries only the root: verify cannot return before_slot or the witness count, cannot apply the fault rule (AP-05), prove_omission cannot show size <= index, and the epoch index is not tied to the seq (the SDK accepts seq 9 at epoch 0 index 0).",
+   "fix": "Epoch leaf = sha256(0x00 || 'APOSTILLE-EPOCH-LEAF-1' || notary || u64 seq || u32 size || root || u64 slot || u64 first_after || u64 last_after || u16 cosigns || u8 void), cosigns frozen at the end of cosign_window; epoch index = seq - epoch_first_seq; verifiers check it.",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-07",
+   "severity": "Medium",
+   "title": "The BatchLog ring can be overwritten before fold_epoch runs: receipts become unverifiable forever",
+   "owner": [
+    "program"
+   ],
+   "proof": [
+    "r0-program AP-07 (todo)"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "SPEC §4 ring of 1,024, fold_epoch permissionless crank",
+   "problem": "The notary controls the posting rate (max_leaves triggers early posts, nothing stops tiny batches), so the ring can wrap before anyone folds; those roots are gone.",
+   "fix": "post_batch fails if the ring slot it would overwrite is not folded; fold ranges deterministic ([576k, 576(k+1)) or the slot rule).",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-08",
+   "severity": "High",
+   "title": "Two different upstream requests, one request_commit (body-only JCS, int64 precision loss, duplicate keys, semantics in path/headers)",
+   "owner": [
+    "gateway",
+    "devx"
+   ],
+   "proof": [
+    "r0-sdk AP-08a",
+    "r0-sdk AP-08b",
+    "gateway canon (todo)"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "SPEC §4 'JCS of the request body minus auth headers and transport fields'; SDK canonical.ts (JSON.parse then JCS)",
+   "problem": "1) Numbers: JCS over JS doubles collapses integers above 2^53 (OpenAI seed is int64): 12345678901234567890 and ...891 commit the same; 1 and 1.0 fold. 2) Duplicate keys: {model:opus, model:haiku} commits as haiku whatever the provider parser picks. 3) Semantics outside the body: Google model and method in the path, alt=sse in the query; anthropic-beta / anthropic-version / OpenAI-Beta headers change behaviour; none is committed.",
+   "fix": "Commit what you send: a duplicate-key-rejecting, lossless-number parser (or reject |int| > 2^53 and non-finite), serialise JCS once, send exactly those bytes upstream, and commit canonical_request = JCS({method, path in provider form with the model, query minus credentials, allow-listed semantic headers lowercased, body}). Per-provider vectors include these adversarial cases. SDK commit() refuses duplicate keys and unsafe integers when it re-canonicalises.",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-09",
+   "severity": "Medium",
+   "title": "Commit construction: salt length unfixed, no request/response domain tags",
+   "owner": [
+    "gateway",
+    "devx"
+   ],
+   "proof": [
+    "r0-sdk AP-09a",
+    "r0-sdk AP-09b"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "SPEC §4 sha256(salt || canonical); SDK commit()",
+   "problem": "(salt, body) and (salt || body[0], body[1..]) give one commit; request and response commits share one construction; unsalted mode is not distinguishable from a salted commit of shifted bytes.",
+   "fix": "request_commit = sha256('APOSTILLE-REQ-1' || salt[32] || canonical_request), response_commit = sha256('APOSTILLE-RESP-1' || salt[32] || canonical_response); salt exactly 32 bytes; unsalted = 32 zero bytes with flag bit 1 clear.",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-10",
+   "severity": "Medium",
+   "title": "response_commit covers a re-assembled body, not the bytes the client got; mid-stream errors and dropped events",
+   "owner": [
+    "gateway",
+    "devx"
+   ],
+   "proof": [
+    "gateway stream (todo)"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "SPEC §4 'the response assembled from the stream into the provider's non-streaming shape, then JCS'",
+   "problem": "The client holds raw SSE bytes and must run the exact assembler to check the commit. Events that do not survive assembly (ping, an error event after partial content, thinking signatures, partial tool JSON) make different streams collapse into one commit, and a stream that ended in an error can look complete.",
+   "fix": "Add response_stream_commit = sha256('APOSTILLE-STREAM-1' || salt || exact upstream bytes) (or commit raw bytes and derive the assembled view); a mid-stream error sets flag bit 5 and is part of the assembled shape; the SDK ships the assembler with vectors.",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-11",
+   "severity": "High",
+   "title": "Any active notary (Grade B = our server key) can settle any tab up to its daily cap every day; overbilling has no proof",
+   "owner": [
+    "program",
+    "gateway"
+   ],
+   "proof": [
+    "r0-program AP-11 (todo)"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "SPEC §5 settle(tab, cumulative, meter_root), signer = an active notary",
+   "problem": "Any active notary can settle any tab to any cumulative up to the daily cap, every day. Grade B notaries are our unmeasured server key, so the meter is 'trust the operator'. meter_root is not checked on chain and there is no overbilling fault, so a drained tab cannot be proven. request_close lets a final settle land in the window. The SPEC mitigations bound the loss, they do not prevent it.",
+   "fix": "1) Tab.min_grade set by the owner at open (default A): a Grade B notary settles only tabs that opted in. 2) The tab names the notaries it allows (or one notary per tab, AP-12). 3) meter_root = Merkle root of the leaf hashes billed since the last settle, the list published; prove_overbill pays from the notary bond (AP-14) when an entry is not in a posted batch of that notary, appears twice, or count x fee < settled delta. Launch minimum: 1) plus published meter lists checked by witnesses.",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-12",
+   "severity": "Medium",
+   "title": "One cumulative counter per tab across notaries; tab id reuse resets it",
+   "owner": [
+    "program"
+   ],
+   "proof": [
+    "r0-program AP-12 (todo)"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "SPEC §5 settle(tab, cumulative), Tab PDA [tab, owner, id]",
+   "problem": "Two notaries share one cumulative: undercharge or double charge. A tab closed and reopened with the same id starts from settled = 0, so an old cumulative is valid again.",
+   "fix": "Meter per (tab, notary) (TabMeter PDA) or one notary per tab; a generation counter in the Tab that settle names.",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-13",
+   "severity": "Medium",
+   "title": "One 1M bag makes unlimited tabs exempt; token account checks unspecified (Token-2022)",
+   "owner": [
+    "program"
+   ],
+   "proof": [
+    "r0-program AP-13 (todo)"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "SPEC §5 refresh_exempt(holder_account)",
+   "problem": "The same tokens move between tabs or wallets and refresh each in turn (one transaction); a borrowed bag does the same; the exemption outlives the sale. pump.fun mints may be Token-2022; an account with the same layout under another owner program must be refused.",
+   "fix": "ExemptClaim PDA keyed by the token account (one tab per bag per window), window <= one day of slots, token account owner == tab owner, account program in {SPL Token, Token-2022}, mint == root mint, decimals from the mint, initialised and not frozen.",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-14",
+   "severity": "High",
+   "title": "The operator can drain the Fidelity Fund by faulting its own notaries",
+   "owner": [
+    "program",
+    "lead"
+   ],
+   "proof": [
+    "r0-program AP-14 (todo)"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "SPEC trust point 5; §5 fault effect",
+   "problem": "The operator runs the notaries (in Grade B it holds the key). Signing two heads for one seq costs nothing; proving it from another wallet pays min(fidelity x fault_bps, fault_cap). A new Grade B notary needs only notary_delay (9,000 slots) and no vouch quorum, so this repeats about hourly; Grade A adds Sybil vouches (AP-15). The headline counter is claimable by us at will.",
+   "fix": "Owner decision. Notary bond funded from the ops share (no dev SOL) pays bounties first; the Fidelity Fund tops up only faults that harmed a third party; a global payout cap per epoch; Grade B notaries wait measurement_delay; every fault names the operator on /status.",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-15",
+   "severity": "High",
+   "title": "Witnesses are free to register: Sybils meet quorum, vouch Grade A notaries and take the witness pool",
+   "owner": [
+    "program",
+    "verifier",
+    "lead"
+   ],
+   "proof": [
+    "r0-program AP-15 (todo)"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "SPEC §5 Witness (rent-only deposit), cosign first k=7 earn, witness_quorum 3, vouch_quorum",
+   "problem": "Anyone, the operator first, registers any number of witnesses. A Sybil set front-runs every cosign (takes the 15% pool), makes every batch 'witnessed' with no independent check, and vouches notaries whose quote nobody independent checked. Grade A's on-chain meaning reduces to the admin's word plus the notice delay.",
+   "fix": "verify returns the cosigner set (bitmap over a registry), not only a count, so programs can require named witnesses; vouches count only from distinct owners with age and a bond; witness registration under a notice delay; docs say 'witnessed by our witnesses' until independent ones exist; pay per cosign capped per owner.",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-16",
+   "severity": "Medium",
+   "title": "The cosign sample is predictable at post time: one leaf per friendly witness proves 'availability'",
+   "owner": [
+    "program",
+    "verifier"
+   ],
+   "proof": [
+    "r0-program AP-16 (todo)"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "CONTRACT notes: index = u32_le(sha256('APOSTILLE-COSIGN-1' || root || witness)[0..4]) mod size",
+   "problem": "The notary knows every witness's sample before it posts; it can give each friendly witness its one leaf and path and publish nothing else.",
+   "fix": "Derive m >= 4 samples from a slot hash after the batch lands (SlotHashes at cosign time, slot bound into the message); state the residual caveat on /docs.",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-17",
+   "severity": "Medium",
+   "title": "Tab token has no audience; the /t/<token>/ path form puts a bearer credential in front logs",
+   "owner": [
+    "devx",
+    "gateway"
+   ],
+   "proof": [
+    "r0-sdk AP-17"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "CONTRACT notes tab token; SDK token.ts",
+   "problem": "A bearer credential with no audience: a look-alike gateway or mirror that receives it spends the tab at the real one. The path form lands in CDN/front access logs, proxies and Referer. (devx added the session public key to the token on 12-02: that half is fixed.)",
+   "fix": "Sign 'APOSTILLE-TAB-1' || program_id || audience (gateway host hash) || tab || session_pubkey || expires_slot; short default expiry; the front never logs /t/* paths (tested with the front config); docs prefer the header form.",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-18",
+   "severity": "Low",
+   "title": "CONTRACT §0 says strings are u8-prefixed; Borsh/Anchor String is u32-prefixed",
+   "owner": [
+    "program",
+    "devx"
+   ],
+   "proof": [
+    "vectors (todo)"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "CONTRACT §0, SDK receipt.ts str64",
+   "problem": "If the program uses Anchor types the leaves differ from the SDK's.",
+   "fix": "The program agent fixes one encoding in §3 with vectors; the leaf is hashed from raw bytes on chain.",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-19",
+   "severity": "Medium",
+   "title": "SDK reports level 'included' against a root nobody signed or pinned",
+   "owner": [
+    "devx"
+   ],
+   "proof": [
+    "r0-sdk AP-19"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "SDK verifyBundle",
+   "problem": "Anyone can wrap a genuine promise in a one-leaf 'batch' (root = leaf) with no head signature and get level 'included'; a page showing 'in batch N' would say what was never checked.",
+   "fix": "'included' only if the head signature verified (program id known) or the root equals a pinned / on-chain root; else stay 'promised' with a proof_consistent check.",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-20",
+   "severity": "Low",
+   "title": "Fee remainder recipient and witness per-batch accounting undefined",
+   "owner": [
+    "program"
+   ],
+   "proof": [
+    "r0-program AP-20 (todo)",
+    "fuzz lamport conservation"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "SPEC §5 split 55/15/20/10; §7 split per batch among the first 7 cosigners",
+   "problem": "Per-pool floor leaves a remainder with no defined recipient. Settled fees arrive per tab, rewards are per batch: no defined link, which is where sum(earned) > pool bugs live.",
+   "fix": "Remainder to one named pool; a reward index per epoch (pool inflow / valid cosigns) with checked math so sum(earned) <= pool.",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  },
+  {
+   "id": "AP-21",
+   "severity": "Low",
+   "title": "Equivocation defined as 'different roots'; must be any signed field",
+   "owner": [
+    "program"
+   ],
+   "proof": [
+    "r0-program AP-21 (todo)"
+   ],
+   "status": "open",
+   "round": 0,
+   "where": "SPEC §5 prove_equivocation",
+   "problem": "Two heads for one seq with the same root but different size or after range are also equivocation.",
+   "fix": "Fault when the two signed heads differ in any field, or one differs from the on-chain entry in any field.",
+   "history": [
+    "2026-12-02 r0 opened"
+   ]
+  }
+ ]
+}

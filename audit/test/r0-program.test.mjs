@@ -1,0 +1,23 @@
+// Apostille audit, round 0: proof tests that need the program (local validator) or the gateway. They are `todo` until the part
+// lands; each then becomes a real test that states the secure behaviour and fails while its finding is open.
+import test from 'node:test';
+
+const todo = (id, what) => test(`${id}: ${what}`, { todo: 'waiting for the part to land' }, () => {});
+
+todo('AP-02', 'a call whose promise is signed 700 slots after after_slot, batched 10 slots later, is not provably late');
+todo('AP-03', 'post_batch refuses last_after_slot > clock.slot; a promise over a future slot is a provable fault');
+todo('AP-04', 'verify of a Grade B notary leaf with grade bits = A returns the registered grade B (or fails)');
+todo('AP-05', 'after prove_omission at seq 3, verify of the substituted leaf in seq 3 fails');
+todo('AP-07', 'post_batch refuses to overwrite an unfolded ring entry');
+todo('AP-10', 'two streams differing only in a trailing error event do not share a response commit');
+todo('AP-11', 'a Grade B notary cannot settle a tab whose min_grade is A');
+todo('AP-12', 'a reopened tab with the same id refuses the old cumulative; two notaries do not share one cumulative');
+todo('AP-13', 'one 1M token account refreshes one tab per window; a fake account with the token layout is refused');
+todo('AP-14', 'a self-faulted operator notary pays at most its own bond');
+todo('AP-15', 'seven witnesses of one owner do not meet vouch_quorum');
+todo('AP-16', 'the cosign sample is not computable before the batch lands');
+todo('AP-20', 'fee split conserves lamports for every settle delta; sum of witness earnings never exceeds the pool');
+todo('AP-21', 'two heads with one root and different sizes are equivocation');
+todo('P1', 'an Ed25519 precompile instruction whose offsets point into another instruction is refused by every prove_* and cosign');
+todo('P2', 'prove_omission with a valid proof of the promised leaf at another index does not fault');
+todo('C1-C2', 'the example consumer refuses return data set by a program other than apostille');

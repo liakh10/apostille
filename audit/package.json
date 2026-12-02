@@ -1,0 +1,9 @@
+{
+  "name": "apostille-audit",
+  "private": true,
+  "type": "module",
+  "description": "Apostille internal audit: threat model, findings AP-NN, proof tests (each fails while its finding is open).",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/"
+  }
+}
