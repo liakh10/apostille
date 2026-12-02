@@ -59,11 +59,11 @@ async function receipt(req, id) {
   }
 }
 
-function domain() {
-  try {
-    const c = fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8');
-    return (/const DOMAIN\s*=\s*"([^"]*)"/.exec(c) || [])[1] || 'apostille.ai';
-  } catch { return 'apostille.ai'; }
+/** the configured domain, else the host this deployment answers on */
+function domain(req) {
+  let d = '';
+  try { d = (/const DOMAIN\s*=\s*"([^"]*)"/.exec(fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8')) || [])[1] || ''; } catch { /* none */ }
+  return d || String(req.headers['x-forwarded-host'] || req.headers.host || '');
 }
 
 export default async function handler(req, res) {
@@ -74,7 +74,7 @@ export default async function handler(req, res) {
   await ready;
   const view = id === 'home' ? null : await receipt(req, id);
   if (id !== 'home' && !view) { res.statusCode = 404; res.setHeader('content-type', 'text/plain'); return res.end('unknown receipt'); }
-  const svg = cardSVG(view, { host: domain() });
+  const svg = cardSVG(view, { host: domain(req) });
   const { Resvg } = require('@resvg/resvg-wasm');
   const fontBuffers = await fonts;
   const r = new Resvg(svg, { fitTo: { mode: 'width', value: 1200 }, font: { fontBuffers, defaultFontFamily: 'Courier Prime', loadSystemFonts: false } });

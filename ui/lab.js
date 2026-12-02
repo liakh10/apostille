@@ -5,7 +5,7 @@ import { esc, group } from './fmt.js';
 
 const $ = s => document.querySelector(s);
 const log = (...a) => { const el = $('[data-log]'); el.textContent += `\n${a.map(x => typeof x === 'string' ? x : JSON.stringify(x, null, 1)).join(' ')}`; el.scrollTop = el.scrollHeight; };
-const DOMAIN = (window.APOSTILLE || {}).DOMAIN || 'apostille.ai';
+const DOMAIN = (window.APOSTILLE || {}).DOMAIN || location.host;
 let current = null, follow = null;
 
 async function j(url, init) {

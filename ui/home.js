@@ -6,8 +6,9 @@ import { SPECIMEN } from './specimen.js';
 import { comma, compact, sol, group, slotsAgo } from './fmt.js';
 
 const cfg = window.APOSTILLE || {};
-const DOMAIN = cfg.DOMAIN || 'apostille.ai';
-const API = `https://api.${DOMAIN}`;
+const DOMAIN = cfg.DOMAIN || location.host;
+const GATEWAY = (cfg.API_BASE || '').replace(/\/$/, '');
+const API = GATEWAY || 'https://<gateway>';
 const box = document.querySelector('[data-stamp]');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -26,7 +27,9 @@ for (const b of document.querySelectorAll('[data-env]')) {
     const line = document.querySelector('[data-envline]');
     line.innerHTML = `${k}=<i>${v.replace(/</g, '&lt;')}</i>`;
     line.style.setProperty('--n', String(k.length + v.length + 1));
-    document.querySelector('[data-envcopy]').dataset.copy = `${k}=${v}`;
+    const btn = document.querySelector('[data-envcopy]');
+    btn.dataset.copy = `${k}=${v}`;
+    btn.hidden = !GATEWAY;   // a placeholder is never offered for copying
   });
 }
 

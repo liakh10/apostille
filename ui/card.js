@@ -14,7 +14,7 @@ function tint() {
 }
 
 /** view: a /v1 receipt (or null for the site card); host: the domain printed in field 10 */
-export function cardSVG(view, { host = 'apostille.ai', registeredGrade } = {}) {
+export function cardSVG(view, { host = '', registeredGrade } = {}) {
   const s = view ? normalize({ ...view, registered_grade: registeredGrade || view.registered_grade }) : null;
   const stamp = stampSVG(s, { layout: 'wide', uid: 'cd', host, palette: PALETTE })
     .replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');

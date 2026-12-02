@@ -126,6 +126,18 @@ test('build: pages are current, copy is clean, no dead links', () => {
   assert.match(out, /match, links and copy clean/);
 });
 
+test('config: no domain or gateway we do not own is hardcoded; an unset gateway is a placeholder with no copy button', () => {
+  const cfg = fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8');
+  const files = ['index.html', 'r.html', 'developers.html', 'witnesses.html', ...fs.readdirSync(path.join(ROOT, 'ui')).filter(f => f.endsWith('.js')).map(f => `ui/${f}`), 'api/card.js', 'api/r.js'];
+  for (const f of files) assert.doesNotMatch(fs.readFileSync(path.join(ROOT, f), 'utf8'), /apostille\.ai/, f);
+  if (/const API_BASE = ""/.test(cfg)) {
+    const home = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    assert.match(home, /ANTHROPIC_BASE_URL=<i>https:\/\/&lt;gateway&gt;<\/i>/);
+    assert.match(home, /data-envcopy hidden/);
+    assert.doesNotMatch(home, /data-copy="ANTHROPIC_BASE_URL/);
+  }
+});
+
 test('copy: no em dash or Cyrillic in shipped UI code', () => {
   for (const f of fs.readdirSync(path.join(ROOT, 'ui')).filter(f => f.endsWith('.js') || f.endsWith('.css'))) {
     const s = fs.readFileSync(path.join(ROOT, 'ui', f), 'utf8');

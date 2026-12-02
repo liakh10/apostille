@@ -21,8 +21,10 @@ const exists = p => fs.existsSync(path.join(ROOT, p));
 
 const cfgText = exists('config.js') ? read('config.js') : '';
 const cfg = k => (new RegExp(`const ${k}\\s*=\\s*["']([^"']*)["']`).exec(cfgText) || [])[1] || '';
-const domain = (cfg('DOMAIN') || 'apostille.ai').replace(/^https?:\/\//, '').replace(/\/$/, '');
-const site = { origin: `https://${domain}`, domain, api: `https://api.${domain}`, x: cfg('X') };
+const domain = cfg('DOMAIN').replace(/^https?:\/\//, '').replace(/\/$/, '');
+const gateway = cfg('API_BASE').replace(/\/$/, '');
+// no domain yet: canonical and preview links stay relative to wherever the site is served; no gateway yet: a placeholder
+const site = { origin: domain ? `https://${domain}` : '', domain, api: gateway || 'https://<gateway>', hasGateway: !!gateway, x: cfg('X') };
 
 const outputs = new Map();
 const emit = (p, s) => outputs.set(p, s);
@@ -30,7 +32,9 @@ const pages = new Set(['/', '/v1/openapi.json', '/llms.txt']);   // served by ot
 const route = p => { pages.add(p); };
 
 const subst = s => s
-  .replaceAll('{{API}}', site.api)
+  .replaceAll('{{API}}', site.api.replace(/</g, '&lt;').replace(/>/g, '&gt;'))
+  .replaceAll('{{ENVCOPY}}', site.hasGateway ? `<button class="btn-copy" type="button" data-copy="ANTHROPIC_BASE_URL=${site.api}" data-envcopy>Copy</button>` : '<button class="btn-copy" type="button" data-envcopy hidden>Copy</button>')
+  .replaceAll('{{SITEHOST}}', site.domain || '')
   .replaceAll('{{DOMAIN}}', site.domain)
   .replaceAll('{{ORIGIN}}', site.origin)
   .replaceAll('{{STAMP_WIDE}}', stampSVG(null, { layout: 'wide', uid: 'sw', host: site.domain }))

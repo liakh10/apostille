@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Apostille</title>
 <meta name="description" content="Apostille for developers: one base URL per provider, tabs, the SDK, the CLI, the MCP server, verify by CPI and the public API.">
-<link rel="canonical" href="https://apostille.ai/developers">
+<link rel="canonical" href="/developers">
 <meta name="theme-color" content="#e3e9e4">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -18,12 +18,12 @@
 <meta property="og:site_name" content="Apostille">
 <meta property="og:title" content="Apostille">
 <meta property="og:description" content="Apostille for developers: one base URL per provider, tabs, the SDK, the CLI, the MCP server, verify by CPI and the public API.">
-<meta property="og:url" content="https://apostille.ai/developers">
-<meta property="og:image" content="https://apostille.ai/api/card?id=home">
+<meta property="og:url" content="/developers">
+<meta property="og:image" content="/api/card?id=home">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://apostille.ai/api/card?id=home">
+<meta name="twitter:image" content="/api/card?id=home">
 
 <script src="/config.js"></script>
 <script type="module" src="/ui/app.js"></script>
@@ -58,17 +58,17 @@
 <div class="table"><table>
 <thead><tr><th>Provider</th><th>Set</th><th>Endpoints</th></tr></thead>
 <tbody>
-<tr><td>Anthropic</td><td><code>ANTHROPIC_BASE_URL=https://api.apostille.ai</code></td><td>Messages (also at <code>/anthropic/v1/messages</code>)</td></tr>
-<tr><td>OpenAI</td><td><code>OPENAI_BASE_URL=https://api.apostille.ai/openai/v1</code></td><td>Chat Completions, Responses</td></tr>
-<tr><td>Google</td><td><code>https://api.apostille.ai/google</code></td><td><code>generateContent</code> and its OpenAI-compatible path</td></tr>
-<tr><td>xAI</td><td><code>https://api.apostille.ai/xai/v1</code></td><td>Chat Completions</td></tr>
-<tr><td>OpenRouter</td><td><code>OPENAI_BASE_URL=https://api.apostille.ai/openrouter/v1</code></td><td>Chat Completions; the receipt records the routed provider it reports</td></tr>
+<tr><td>Anthropic</td><td><code>ANTHROPIC_BASE_URL=https://&lt;gateway&gt;</code></td><td>Messages (also at <code>/anthropic/v1/messages</code>)</td></tr>
+<tr><td>OpenAI</td><td><code>OPENAI_BASE_URL=https://&lt;gateway&gt;/openai/v1</code></td><td>Chat Completions, Responses</td></tr>
+<tr><td>Google</td><td><code>https://&lt;gateway&gt;/google</code></td><td><code>generateContent</code> and its OpenAI-compatible path</td></tr>
+<tr><td>xAI</td><td><code>https://&lt;gateway&gt;/xai/v1</code></td><td>Chat Completions</td></tr>
+<tr><td>OpenRouter</td><td><code>OPENAI_BASE_URL=https://&lt;gateway&gt;/openrouter/v1</code></td><td>Chat Completions; the receipt records the routed provider it reports</td></tr>
 </tbody></table></div>
 <p>Streaming passes through chunk by chunk. The receipt id is assigned before the first byte; the response's own salt arrives in <code>Apostille-Salt</code> and stays with you: the log holds only salted hashes.</p>
 <div class="code" data-lang="ts"><span class="code-lang">ts</span><button class="code-copy" type="button">Copy</button><pre><code>import Anthropic from "@anthropic-ai/sdk";
 
 const client = new Anthropic({
-  baseURL: "https://api.apostille.ai",
+  baseURL: "https://&lt;gateway&gt;",
   defaultHeaders: { "Apostille-Tab": process.env.APOSTILLE_TAB },
 });
 const msg = await client.messages.create({ model: "claude-haiku-5-5", max_tokens: 256, messages: [{ role: "user", content: "Is 7919 prime?" }] });
@@ -76,10 +76,10 @@ const msg = await client.messages.create({ model: "claude-haiku-5-5", max_tokens
 
 <h2 id="claude-code">Claude Code and Cursor<a class="anchor" href="#claude-code" aria-label="Link to this section">#</a></h2>
 <p>Claude Code reads the base URL and custom headers from the environment. For clients that cannot send a header, put the tab token in the path.</p>
-<div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>export ANTHROPIC_BASE_URL=https://api.apostille.ai
+<div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>export ANTHROPIC_BASE_URL=https://&lt;gateway&gt;
 export ANTHROPIC_CUSTOM_HEADERS="Apostille-Tab: $APOSTILLE_TAB"
 # or, header-free:
-export ANTHROPIC_BASE_URL=https://api.apostille.ai/t/$APOSTILLE_TAB
+export ANTHROPIC_BASE_URL=https://&lt;gateway&gt;/t/$APOSTILLE_TAB
 
 # one command for a child process
 npx apostille wrap -- claude</code></pre></div>
@@ -95,7 +95,7 @@ npx apostille tab show &lt;tab address&gt;</code></pre></div>
 <p><code>@apostille/sdk</code> verifies a receipt with no network: the leaf, the notary's promise, the inclusion proof, the signed batch head, the epoch fold and, if you pass the salt and texts, both commits. The receipt page runs the same code in your browser.</p>
 <div class="code" data-lang="ts"><span class="code-lang">ts</span><button class="code-copy" type="button">Copy</button><pre><code>import { ApostilleClient, verifyBundle } from "@apostille/sdk";
 
-const api = new ApostilleClient({ api: "https://apostille.ai/v1" });
+const api = new ApostilleClient({ api: "/v1" });
 const bundle = await api.get(`/receipts/${id}`);
 const notary = (await api.get("/notaries")).items.find(n =&gt; n.pubkey === bundle.receipt.notary);
 const res = await verifyBundle(bundle, { registeredGrade: notary?.grade });

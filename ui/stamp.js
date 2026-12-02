@@ -69,7 +69,7 @@ export function normalize(v) {
 }
 
 /** the ten fields; `full` keeps the untruncated value for tables and copy */
-export function fields(s, { host = 'apostille.ai', width = 40 } = {}) {
+export function fields(s, { host = '', width = 40 } = {}) {
   if (!s) return LABELS.map((label, i) => ({ n: i + 1, label, value: '', full: '' }));
   const asked = s.modelReported && s.modelRequested && s.modelReported !== s.modelRequested
     ? `${s.modelReported} (asked ${s.modelRequested})` : s.modelReported;
@@ -89,7 +89,7 @@ export function fields(s, { host = 'apostille.ai', width = 40 } = {}) {
   const wit = !batched ? 'after the batch lands'
     : s.batch.cosigns >= s.batch.quorum ? `${s.batch.cosigns} independent keys`
     : `${s.batch.cosigns} of ${s.batch.quorum} so far`;
-  const link = `${host.replace(/^https?:\/\//, '').replace(/\/$/, '')}/r/${s.id}`;
+  const link = `${String(host || '').replace(/^https?:\/\//, '').replace(/\/$/, '')}/r/${s.id}`;
   const full = [
     `${s.provider} · ${s.host}`, asked, s.requestCommit, s.responseCommit, s.requestIdHash,
     between, s.grade !== 'B' && m?.digest ? `${m.platform || ''} ${m.digest}${m.build ? ` build ${m.build}` : ''}`.trim() : meas, batchLeaf, wit, link,

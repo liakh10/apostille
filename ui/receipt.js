@@ -7,8 +7,8 @@ import { esc, group, comma, hashGroups } from './fmt.js';
 import { copy } from './app.js';
 
 const cfg = window.APOSTILLE || {};
-const DOMAIN = cfg.DOMAIN || 'apostille.ai';
-const ORIGIN = `https://${DOMAIN}`;
+const DOMAIN = cfg.DOMAIN || location.host;
+const ORIGIN = cfg.DOMAIN ? `https://${cfg.DOMAIN}` : location.origin;
 const id = decodeURIComponent((location.pathname.match(/^\/r\/([^/?#]+)/) || [])[1] || new URLSearchParams(location.search).get('id') || '');
 const $ = s => document.querySelector(s);
 const ICON = {

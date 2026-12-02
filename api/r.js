@@ -16,8 +16,9 @@ export default function handler(req, res) {
     res.setHeader('content-type', 'text/html; charset=utf-8');
     return res.end(page);
   }
-  const canon = /<link rel="canonical" href="([^"]+)\/r">/.exec(page);
-  const origin = canon ? canon[1] : '';
+  const canon = /<link rel="canonical" href="([^"]*)\/r">/.exec(page);
+  // a configured domain is baked into the page; without one, previews point at the host that served this request
+  const origin = canon && canon[1] ? canon[1] : `${req.headers['x-forwarded-proto'] || 'https'}://${req.headers['x-forwarded-host'] || req.headers.host || ''}`;
   const url = `${origin}/r/${encodeURIComponent(id)}`;
   const card = `${origin}/api/card?id=${encodeURIComponent(id)}`;
   const html = page

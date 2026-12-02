@@ -268,7 +268,7 @@ hr.rule { border: 0; border-top: 1.5px solid var(--type); margin: 0; }
   .hero { display: flex; flex-direction: column; }
   .side { display: contents; }
   .tagline { order: 1; margin: 0; }
-  .setting-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 16px; padding-right: 28px; -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent); mask-image: linear-gradient(90deg, #000 82%, transparent); }
+  .setting-tabs { flex-wrap: wrap; gap: 8px 18px; }
   .setting-tabs button { flex: none; font-size: 14px; }
   .envline code { white-space: normal; font-size: 14.5px; line-height: 1.45; overflow: visible; }
   .envline code i { display: block; overflow-wrap: anywhere; }
