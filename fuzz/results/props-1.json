@@ -1,0 +1,1239 @@
+{
+ "seed": "1",
+ "scale": 1,
+ "started": "2026-12-02T09:03:23.168Z",
+ "plan": {
+  "static": {
+   "cases": 1,
+   "ms": 1
+  },
+  "codec": {
+   "cases": 10000,
+   "ms": 4654
+  },
+  "merkle": {
+   "cases": 8000,
+   "ms": 128756
+  },
+  "consistency": {
+   "cases": 2500,
+   "ms": 8279
+  },
+  "epoch": {
+   "cases": 1200,
+   "ms": 5498
+  },
+  "faults": {
+   "cases": 6000,
+   "ms": 55249
+  },
+  "walk": {
+   "cases": 5000,
+   "ms": 19434
+  },
+  "token": {
+   "cases": 800,
+   "ms": 1435
+  },
+  "canon": {
+   "cases": 10000,
+   "ms": 2698
+  },
+  "stream": {
+   "cases": 7000,
+   "ms": 31419
+  }
+ },
+ "cases": 50501,
+ "checks": 2613742,
+ "byInv": {
+  "K7 tag prefix-free": {
+   "checks": 56,
+   "failed": 0
+  },
+  "K9 fixed lengths 135/140/154": {
+   "checks": 1,
+   "failed": 0
+  },
+  "K8 signed message never a transaction message": {
+   "checks": 3,
+   "failed": 0
+  },
+  "K2 fixed size": {
+   "checks": 1,
+   "failed": 0
+  },
+  "M1 empty root": {
+   "checks": 1,
+   "failed": 0
+  },
+  "K2 size": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "K1 round trip": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "K3 every field is committed": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "K5 string boundary": {
+   "checks": 6795,
+   "failed": 0
+  },
+  "K4 truncation refused": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "K4 trailing bytes refused": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "K4 string > 64 refused": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "K4 invalid UTF-8 refused": {
+   "checks": 8959,
+   "failed": 0
+  },
+  "K6 65-byte string refused": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "K6 u32 overflow refused": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "K6 u64 overflow refused": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "K6 31-byte key refused": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "K9 promise length": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "K9 promise binds program, notary, seq, index, issue slot": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "K9 head length": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 program-js encode = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 program-js leaf = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 program-js promise = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 program-js head = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 program-js settle = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 program-js signers_hash and batch leaf = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 program-js sample = model (COSIGN-2)": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 program-js report_data = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D2 program-js decode/encode round trip": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D2 program-js decode refuses reserved flags": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 gateway encode = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 gateway leaf = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 gateway promise = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 gateway head = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D2 gateway decode refuses reserved flags": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D2 gateway decode refuses grade 3": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D2 gateway decode/encode round trip": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D2 gateway decode refuses truncation": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D2 gateway decode refuses trailing bytes": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D2 gateway decode refuses string > 64": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 log encode = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 log leaf = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 log promise = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 log head = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 log report_data = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 log sample index = model (COSIGN-2)": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 log signers_hash and batch leaf = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D2 log decode/encode round trip": {
+   "checks": 10000,
+   "failed": 356
+  },
+  "D2 log decode refuses trailing bytes": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D2 log decode refuses string > 64": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D2 log decode refuses reserved flags": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 sdk encode = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 sdk leaf = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 sdk promise = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 sdk head = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 sdk batch leaf = CONTRACT BATCH-2": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D2 sdk decode/encode round trip": {
+   "checks": 10000,
+   "failed": 356
+  },
+  "D2 sdk decode refuses trailing bytes": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "K10 signers_hash binds the cosign order": {
+   "checks": 7526,
+   "failed": 0
+  },
+  "M1 recursive root = streamed root": {
+   "checks": 8000,
+   "failed": 0
+  },
+  "D3 gateway root = model": {
+   "checks": 8000,
+   "failed": 0
+  },
+  "D3 sdk root = model": {
+   "checks": 7867,
+   "failed": 0
+  },
+  "D3 log root = model": {
+   "checks": 7867,
+   "failed": 0
+  },
+  "D3 program-js root = model": {
+   "checks": 7867,
+   "failed": 0
+  },
+  "M2 inclusion verifies": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "M2 path length": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 gateway path = model": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 gateway verifies": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 program-js path = model": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 program-js verifies": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 log path = model": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 log verifies": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 sdk path = model": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 sdk verifies": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "M3 mutation refused: bit flip": {
+   "checks": 23256,
+   "failed": 0
+  },
+  "D3 gateway refuses: bit flip": {
+   "checks": 23256,
+   "failed": 0
+  },
+  "D3 log refuses: bit flip": {
+   "checks": 23256,
+   "failed": 0
+  },
+  "D3 program-js refuses: bit flip": {
+   "checks": 23256,
+   "failed": 0
+  },
+  "D3 sdk refuses: bit flip": {
+   "checks": 23256,
+   "failed": 0
+  },
+  "M3 mutation refused: extra element": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 gateway refuses: extra element": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 log refuses: extra element": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 program-js refuses: extra element": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 sdk refuses: extra element": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "M3 mutation refused: dropped element": {
+   "checks": 23256,
+   "failed": 0
+  },
+  "D3 gateway refuses: dropped element": {
+   "checks": 23256,
+   "failed": 0
+  },
+  "D3 log refuses: dropped element": {
+   "checks": 23256,
+   "failed": 0
+  },
+  "D3 program-js refuses: dropped element": {
+   "checks": 23256,
+   "failed": 0
+  },
+  "D3 sdk refuses: dropped element": {
+   "checks": 23256,
+   "failed": 0
+  },
+  "M3 mutation refused: swapped elements": {
+   "checks": 22307,
+   "failed": 0
+  },
+  "D3 gateway refuses: swapped elements": {
+   "checks": 22307,
+   "failed": 0
+  },
+  "D3 log refuses: swapped elements": {
+   "checks": 22307,
+   "failed": 0
+  },
+  "D3 program-js refuses: swapped elements": {
+   "checks": 22307,
+   "failed": 0
+  },
+  "D3 sdk refuses: swapped elements": {
+   "checks": 22307,
+   "failed": 0
+  },
+  "M3 mutation refused: index = size": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 gateway refuses: index = size": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 log refuses: index = size": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 program-js refuses: index = size": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 sdk refuses: index = size": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "M3 mutation refused: index 2^32 + i": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 gateway refuses: index 2^32 + i": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 log refuses: index 2^32 + i": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 program-js refuses: index 2^32 + i": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 sdk refuses: index 2^32 + i": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "M3 mutation refused: negative index": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 gateway refuses: negative index": {
+   "checks": 23601,
+   "failed": 977
+  },
+  "D3 log refuses: negative index": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 program-js refuses: negative index": {
+   "checks": 23601,
+   "failed": 977
+  },
+  "D3 sdk refuses: negative index": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "M3 mutation refused: other leaf": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 gateway refuses: other leaf": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 log refuses: other leaf": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 program-js refuses: other leaf": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "D3 sdk refuses: other leaf": {
+   "checks": 23601,
+   "failed": 0
+  },
+  "M3 mutation refused: other index": {
+   "checks": 21970,
+   "failed": 0
+  },
+  "D3 gateway refuses: other index": {
+   "checks": 21970,
+   "failed": 0
+  },
+  "D3 log refuses: other index": {
+   "checks": 21970,
+   "failed": 0
+  },
+  "D3 program-js refuses: other index": {
+   "checks": 21970,
+   "failed": 0
+  },
+  "D3 sdk refuses: other index": {
+   "checks": 21970,
+   "failed": 0
+  },
+  "M5 nothing verifies in an empty tree": {
+   "checks": 133,
+   "failed": 0
+  },
+  "M6 consistency verifies": {
+   "checks": 2500,
+   "failed": 0
+  },
+  "D3 log consistency proof = model": {
+   "checks": 2500,
+   "failed": 0
+  },
+  "D3 log consistency verifies": {
+   "checks": 2500,
+   "failed": 0
+  },
+  "D3 sdk consistency proof = model": {
+   "checks": 2500,
+   "failed": 0
+  },
+  "D3 sdk consistency verifies": {
+   "checks": 2500,
+   "failed": 0
+  },
+  "M6 consistency mutation refused: bit flip": {
+   "checks": 2433,
+   "failed": 0
+  },
+  "D3 log consistency refuses: bit flip": {
+   "checks": 2433,
+   "failed": 0
+  },
+  "D3 sdk consistency refuses: bit flip": {
+   "checks": 2433,
+   "failed": 0
+  },
+  "M6 consistency mutation refused: other old root": {
+   "checks": 2500,
+   "failed": 0
+  },
+  "D3 log consistency refuses: other old root": {
+   "checks": 2500,
+   "failed": 0
+  },
+  "D3 sdk consistency refuses: other old root": {
+   "checks": 2500,
+   "failed": 0
+  },
+  "M6 consistency mutation refused: other new root": {
+   "checks": 2500,
+   "failed": 0
+  },
+  "D3 log consistency refuses: other new root": {
+   "checks": 2500,
+   "failed": 0
+  },
+  "D3 sdk consistency refuses: other new root": {
+   "checks": 2500,
+   "failed": 0
+  },
+  "M6 consistency mutation refused: extra element": {
+   "checks": 2433,
+   "failed": 0
+  },
+  "D3 log consistency refuses: extra element": {
+   "checks": 2433,
+   "failed": 0
+  },
+  "D3 sdk consistency refuses: extra element": {
+   "checks": 2433,
+   "failed": 0
+  },
+  "M6 consistency mutation refused: wrong old size": {
+   "checks": 2373,
+   "failed": 0
+  },
+  "D3 log consistency refuses: wrong old size": {
+   "checks": 2373,
+   "failed": 0
+  },
+  "D3 sdk consistency refuses: wrong old size": {
+   "checks": 2373,
+   "failed": 0
+  },
+  "E0 honest post accepted": {
+   "checks": 11299,
+   "failed": 0
+  },
+  "W1 honest cosign accepted": {
+   "checks": 22558,
+   "failed": 0
+  },
+  "E3 fold then post": {
+   "checks": 658,
+   "failed": 0
+  },
+  "E2 cosign after the window refused": {
+   "checks": 1200,
+   "failed": 0
+  },
+  "E0 a complete epoch folds (E3 kept its roots)": {
+   "checks": 1746,
+   "failed": 0
+  },
+  "E4 incomplete epoch refuses to fold": {
+   "checks": 1200,
+   "failed": 0
+  },
+  "V1 honest receipt verifies (ring)": {
+   "checks": 5745,
+   "failed": 0
+  },
+  "V4 verify returns the cosigner set and bond": {
+   "checks": 5745,
+   "failed": 0
+  },
+  "V4 signers_hash = chain over the cosigners": {
+   "checks": 5745,
+   "failed": 0
+  },
+  "V1 honest receipt verifies (epoch)": {
+   "checks": 5509,
+   "failed": 0
+  },
+  "E1 epoch proof = batch proof": {
+   "checks": 3502,
+   "failed": 0
+  },
+  "E5 epoch record lie refused: size": {
+   "checks": 4560,
+   "failed": 0
+  },
+  "E5 epoch record lie refused: slot": {
+   "checks": 4560,
+   "failed": 0
+  },
+  "E5 epoch record lie refused: cosigns": {
+   "checks": 4560,
+   "failed": 0
+  },
+  "E5 epoch record lie refused: seq": {
+   "checks": 4560,
+   "failed": 0
+  },
+  "E5 epoch record lie refused: cosigner set": {
+   "checks": 3289,
+   "failed": 0
+  },
+  "E5 epoch record lie refused: cosigner order": {
+   "checks": 2483,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: omission with a neighbour leaf and its proof": {
+   "checks": 5506,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: equivocation: a promise signature replayed as a head": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: omission with an interior node as the other leaf": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: omission at index ≥ size, unsigned": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: equivocation: head signed for another program": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: equivocation with the honest head twice": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: omission with a promise for another program": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: equivocation: honest head vs chain": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: omission with a forged leaf": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: omission with the true leaf": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: late with the issue slot edited into the future": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: equivocation with two heads of different seqs": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: equivocation with a forged second head": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: equivocation: honest heads differing only in the after range": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: late on a batch posted in time": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: omission with a bad signature": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: late with the promise edited to a future seq": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 fund untouched by refused proofs": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F4 a valid proof is accepted: late-future-issue": {
+   "checks": 1026,
+   "failed": 0
+  },
+  "F5 bounty = min(fault_cap, fund_before × fault_bps, forfeited)": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F6 fund never shrinks on a fault (AP-14)": {
+   "checks": 43673,
+   "failed": 0
+  },
+  "F2 the same proof is refused the second time": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F9 an earlier-seq proof on a faulted notary is accepted (AP-24)": {
+   "checks": 5230,
+   "failed": 0
+  },
+  "F9 it pays nothing more": {
+   "checks": 5230,
+   "failed": 0
+  },
+  "F9 fault_seq = the earliest proven seq": {
+   "checks": 5230,
+   "failed": 0
+  },
+  "V2 faulted notary cannot post": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "V2 no verify on a faulted notary's later batch": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "V3 batches before fault_seq still verify": {
+   "checks": 4967,
+   "failed": 0
+  },
+  "V5 seq ≥ fault_seq never verifies": {
+   "checks": 11996,
+   "failed": 0
+  },
+  "F4 self-fault proof is valid": {
+   "checks": 27083,
+   "failed": 0
+  },
+  "F6 third-party money in the fund stays (AP-14)": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F8 self-faulting never profits the operator (AP-14)": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F4 a valid proof is accepted: omission": {
+   "checks": 1060,
+   "failed": 0
+  },
+  "F4 a valid proof is accepted: equivocation-chain": {
+   "checks": 961,
+   "failed": 0
+  },
+  "F4 a valid proof is accepted: omission-size": {
+   "checks": 947,
+   "failed": 0
+  },
+  "F4 a valid proof is accepted: equivocation": {
+   "checks": 978,
+   "failed": 0
+  },
+  "F1 not late before max_merge_slots": {
+   "checks": 1028,
+   "failed": 0
+  },
+  "F4 a valid proof is accepted: late": {
+   "checks": 1028,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: claim_witness": {
+   "checks": 13265,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: top_up": {
+   "checks": 6036,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: draw_ops": {
+   "checks": 13142,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: settle": {
+   "checks": 33975,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: close": {
+   "checks": 11593,
+   "failed": 0
+  },
+  "F1 forged evidence never pays": {
+   "checks": 13216,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: fault with a forged head": {
+   "checks": 13216,
+   "failed": 0
+  },
+  "F7 no witness slash on a fault (AP-15)": {
+   "checks": 10590,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: self-fault": {
+   "checks": 2730,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: request_close": {
+   "checks": 7219,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: open": {
+   "checks": 5249,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: withdraw_treasury": {
+   "checks": 11857,
+   "failed": 0
+  },
+  "S6 settle within every cap": {
+   "checks": 6204,
+   "failed": 0
+  },
+  "S5 split sums to the fee": {
+   "checks": 6204,
+   "failed": 0
+  },
+  "S7 split share = floor(fee × bps)": {
+   "checks": 18612,
+   "failed": 0
+  },
+  "S7 treasury takes its share plus at most 3 lamports of dust": {
+   "checks": 6204,
+   "failed": 0
+  },
+  "S8 no settle on a closed tab": {
+   "checks": 1894,
+   "failed": 0
+  },
+  "T1 valid token accepted": {
+   "checks": 800,
+   "failed": 0
+  },
+  "T2 token for another program refused (AP-17)": {
+   "checks": 800,
+   "failed": 0
+  },
+  "T2 expired refused": {
+   "checks": 727,
+   "failed": 0
+  },
+  "T2 other tab refused": {
+   "checks": 800,
+   "failed": 0
+  },
+  "T2 other session key refused": {
+   "checks": 800,
+   "failed": 0
+  },
+  "T2 any flipped bit refused": {
+   "checks": 800,
+   "failed": 0
+  },
+  "T2 padded / non-canonical form refused": {
+   "checks": 800,
+   "failed": 0
+  },
+  "D4 gateway tab message = model (AP-17 audience)": {
+   "checks": 800,
+   "failed": 0
+  },
+  "D4 sdk accepts the model token": {
+   "checks": 800,
+   "failed": 0
+  },
+  "D4 sdk refuses a flipped bit": {
+   "checks": 800,
+   "failed": 0
+  },
+  "C1 equal JSON, one commit (key order, whitespace, escapes, number spelling)": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "C1 reference = JCS of the value": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "C6 stream flag not committed": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "C3 NFC ≠ NFD (no normalisation)": {
+   "checks": 3571,
+   "failed": 0
+  },
+  "C3 one more char, another commit": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "C3 one more key, another commit": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "C4 reference refuses: trailing comma": {
+   "checks": 1104,
+   "failed": 0
+  },
+  "D5 gateway: equal JSON, one commit": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D5 gateway body = reference": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D5 gateway: stream flag not committed": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D5 gateway: one more char, another commit": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D5 gateway refuses: trailing comma": {
+   "checks": 1104,
+   "failed": 0
+  },
+  "C5 gateway never drops a __proto__ key silently": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "C4 reference refuses: NaN": {
+   "checks": 1070,
+   "failed": 0
+  },
+  "D5 gateway refuses: NaN": {
+   "checks": 1070,
+   "failed": 0
+  },
+  "C4 reference refuses: BOM": {
+   "checks": 1093,
+   "failed": 0
+  },
+  "D5 gateway refuses: BOM": {
+   "checks": 1093,
+   "failed": 0
+  },
+  "C4 reference refuses: lone low surrogate": {
+   "checks": 1110,
+   "failed": 0
+  },
+  "D5 gateway refuses: lone low surrogate": {
+   "checks": 1110,
+   "failed": 0
+  },
+  "C4 reference refuses: integer beyond 2^53": {
+   "checks": 1155,
+   "failed": 0
+  },
+  "D5 gateway refuses: integer beyond 2^53": {
+   "checks": 1155,
+   "failed": 0
+  },
+  "C4 reference refuses: duplicate key": {
+   "checks": 1093,
+   "failed": 0
+  },
+  "D5 gateway refuses: duplicate key": {
+   "checks": 1093,
+   "failed": 0
+  },
+  "C4 reference refuses: invalid UTF-8": {
+   "checks": 1087,
+   "failed": 0
+  },
+  "D5 gateway refuses: invalid UTF-8": {
+   "checks": 1087,
+   "failed": 0
+  },
+  "C4 reference refuses: lone high surrogate": {
+   "checks": 1128,
+   "failed": 0
+  },
+  "D5 gateway refuses: lone high surrogate": {
+   "checks": 1128,
+   "failed": 0
+  },
+  "C4 reference refuses: raw control char": {
+   "checks": 1160,
+   "failed": 0
+  },
+  "D5 gateway refuses: raw control char": {
+   "checks": 1160,
+   "failed": 0
+  },
+  "C2 any chunk split, one commit (reference)": {
+   "checks": 7000,
+   "failed": 0
+  },
+  "C2 stream assembles to the non-streaming body (reference)": {
+   "checks": 7000,
+   "failed": 0
+  },
+  "C2 framing (CR/LF/CRLF, \"data:\" spacing, comments) not committed": {
+   "checks": 7000,
+   "failed": 0
+  },
+  "D6 gateway: any chunk split, one commit": {
+   "checks": 7000,
+   "failed": 0
+  },
+  "D6 gateway: stream = non-streaming body": {
+   "checks": 7000,
+   "failed": 0
+  },
+  "D6 gateway: complete stream not flagged incomplete/error": {
+   "checks": 7000,
+   "failed": 0
+  },
+  "D6 gateway: buffered body = assembled body": {
+   "checks": 7000,
+   "failed": 0
+  },
+  "D6 gateway: truncated stream ≠ complete": {
+   "checks": 6903,
+   "failed": 0
+  }
+ },
+ "failures": [
+  {
+   "case": "codec:0",
+   "inv": "D2 log decode/encode round trip",
+   "what": "model strings [\"o5-mini\",\"﻿   ̙מ🥼ʉ煒\"]"
+  },
+  {
+   "case": "codec:0",
+   "inv": "D2 sdk decode/encode round trip",
+   "what": "model strings [\"o5-mini\",\"﻿   ̙מ🥼ʉ煒\"]"
+  },
+  {
+   "case": "codec:56",
+   "inv": "D2 log decode/encode round trip",
+   "what": "model strings [\"﻿🙎򴂍\\u001d\\u0004🐒\",\"éééééééééééééééééééééééééééééééé\"]"
+  },
+  {
+   "case": "codec:56",
+   "inv": "D2 sdk decode/encode round trip",
+   "what": "model strings [\"﻿🙎򴂍\\u001d\\u0004🐒\",\"éééééééééééééééééééééééééééééééé\"]"
+  },
+  {
+   "case": "codec:57",
+   "inv": "D2 log decode/encode round trip",
+   "what": "model strings [\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"﻿1ש𙷇ܮ\\u0016瓛𕣺\\u0002🗛溸🨊\"]"
+  },
+  {
+   "case": "codec:57",
+   "inv": "D2 sdk decode/encode round trip",
+   "what": "model strings [\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"﻿1ש𙷇ܮ\\u0016瓛𕣺\\u0002🗛溸🨊\"]"
+  },
+  {
+   "case": "codec:100",
+   "inv": "D2 log decode/encode round trip",
+   "what": "model strings [\"﻿̿񺲗🫛̫\\tР9󡔬🙗﻿񔧶Z﻿🝽̀ו򎖞 \",\"gpt-5.1-mini\"]"
+  },
+  {
+   "case": "codec:100",
+   "inv": "D2 sdk decode/encode round trip",
+   "what": "model strings [\"﻿̿񺲗🫛̫\\tР9󡔬🙗﻿񔧶Z﻿🝽̀ו򎖞 \",\"gpt-5.1-mini\"]"
+  },
+  {
+   "case": "codec:107",
+   "inv": "D2 log decode/encode round trip",
+   "what": "model strings [\"o5-mini\",\"﻿🟡\"]"
+  },
+  {
+   "case": "codec:107",
+   "inv": "D2 sdk decode/encode round trip",
+   "what": "model strings [\"o5-mini\",\"﻿🟡\"]"
+  },
+  {
+   "case": "merkle:4",
+   "inv": "D3 gateway refuses: negative index",
+   "what": "n 1 i 0"
+  },
+  {
+   "case": "merkle:4",
+   "inv": "D3 program-js refuses: negative index",
+   "what": "n 1 i 0"
+  },
+  {
+   "case": "merkle:4",
+   "inv": "D3 gateway refuses: negative index",
+   "what": "n 1 i 0"
+  },
+  {
+   "case": "merkle:4",
+   "inv": "D3 program-js refuses: negative index",
+   "what": "n 1 i 0"
+  },
+  {
+   "case": "merkle:4",
+   "inv": "D3 gateway refuses: negative index",
+   "what": "n 1 i 0"
+  },
+  {
+   "case": "merkle:4",
+   "inv": "D3 program-js refuses: negative index",
+   "what": "n 1 i 0"
+  },
+  {
+   "case": "merkle:13",
+   "inv": "D3 gateway refuses: negative index",
+   "what": "n 2 i 1"
+  },
+  {
+   "case": "merkle:13",
+   "inv": "D3 program-js refuses: negative index",
+   "what": "n 2 i 1"
+  },
+  {
+   "case": "merkle:21",
+   "inv": "D3 gateway refuses: negative index",
+   "what": "n 256 i 255"
+  },
+  {
+   "case": "merkle:21",
+   "inv": "D3 program-js refuses: negative index",
+   "what": "n 256 i 255"
+  }
+ ],
+ "observations": {
+  "M4 proof verifies under a different size (size must come from BatchLog)": 34246,
+  "E3 post_batch refused until the epoch is folded (FoldFirst)": 658,
+  "V4 signers and signers_bond are empty once the cosign ring dropped the batch (FZ-08)": 1736,
+  "E1 broken under the superseded epoch leaf 'raw'": 381,
+  "E5 under the superseded leaf 'raw' the epoch does not bind size": 229,
+  "E5 under the superseded leaf 'raw' the epoch does not bind slot": 441,
+  "E5 under the superseded leaf 'raw' the epoch does not bind cosigns": 441,
+  "E5 under the superseded leaf 'raw' the epoch does not bind cosigner set": 348,
+  "E5 under the superseded leaf 'raw' the epoch does not bind cosigner order": 249,
+  "E1 broken under the superseded epoch leaf 'batch1'": 369,
+  "E5 under the superseded leaf 'batch1' the epoch does not bind cosigner set": 354,
+  "E5 under the superseded leaf 'batch1' the epoch does not bind cosigner order": 265,
+  "E1 broken under the superseded epoch leaf 'epoch1'": 449,
+  "E5 under the superseded leaf 'epoch1' the epoch does not bind slot": 508,
+  "E5 under the superseded leaf 'epoch1' the epoch does not bind cosigns": 508,
+  "E5 under the superseded leaf 'epoch1' the epoch does not bind cosigner set": 407,
+  "E5 under the superseded leaf 'epoch1' the epoch does not bind cosigner order": 298,
+  "gateway commits a openai stream missing only its terminal sentinel as complete": 20
+ },
+ "targets": {
+  "prog": true,
+  "gateway": true,
+  "sdk": true,
+  "log": true,
+  "notes": []
+ },
+ "ms": 257430,
+ "known": {
+  "D2 log decode/encode round trip": {
+   "checks": 10000,
+   "failed": 356,
+   "id": "FZ-01 (U+FEFF dropped by TextDecoder)"
+  },
+  "D2 sdk decode/encode round trip": {
+   "checks": 10000,
+   "failed": 356,
+   "id": "FZ-01 (U+FEFF dropped by TextDecoder)"
+  },
+  "D3 gateway refuses: negative index": {
+   "checks": 23601,
+   "failed": 977,
+   "id": "FZ-02 (gateway verifyProof takes index < 0)"
+  },
+  "D3 program-js refuses: negative index": {
+   "checks": 23601,
+   "failed": 977,
+   "id": "FZ-02 (program/lib/bytes.mjs rootFromProof takes index < 0; Rust u64 is safe)"
+  }
+ }
+}

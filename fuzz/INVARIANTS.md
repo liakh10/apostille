@@ -1,0 +1,109 @@
+# Apostille invariants (fuzz)
+
+Three checkers, one list of ids:
+- `fuzz/props.mjs`: 52,500 seeded cases per run against the model in `fuzz/model/` (written from `CONTRACT.md` and the BOARD, not from
+  code), each also run differentially through the other implementations: `program/lib/bytes.mjs` (the vectors' writer), `gateway/src`,
+  `sdk/dist`, `log/lib`. Replay one case: `SEED=<seed> ONLY=<suite>:<index> node fuzz/props.mjs`.
+- `fuzz/vectors-check.mjs`: every byte of `program/test/vectors.json` recomputed by the model.
+- `fuzz/chain/drive.mjs`: a seeded random walk on the fuzz validator (RPC 48899, quick build snapshot by `fuzz/chain/build.sh`), every
+  accepted instruction mirrored in the model, every account compared with it, hostile calls probed by simulation.
+Findings are `FZ-NN` in `reports/fuzz.md`. Known open ones are listed in `props.mjs` (`KNOWN`) and reported, not counted as new.
+
+## Encoders (K)
+- **K1** decode(encode(r)) = r and re-encodes to the same bytes (model, program-js, gateway, SDK, log).
+- **K2** receipt = 277 bytes + the two model strings (u8 length prefixes), at most 405.
+- **K3** every field is committed: any single-field change changes the leaf. **K5** the boundary between the two model strings is too.
+- **K4** decoders refuse truncation, trailing bytes, a string over 64 bytes, invalid UTF-8, reserved flag bits, grade 3, version ≠ 1.
+- **K6** encoders refuse (never truncate or wrap) a 65-byte string, a u32/u64 overflow, a 31-byte key.
+- **K7** domain tags are prefix-free. **K8** no signed message (promise 135 B, head 140 B, settle 154 B) can parse as a Solana
+  transaction message.
+- **K9** promise binds program, notary, seq, index, leaf, issue slot; head binds program, notary, seq, size, root, after range; settle
+  binds program, tab, generation and the four counters. **K10** signers_hash binds the cosign order.
+
+## Merkle (M), RFC 9162
+- **M1** recursive MTH = streamed fold. **M2** every inclusion proof verifies, length ≤ ⌈log2 n⌉.
+- **M3** refused in every implementation: a flipped bit, an extra, dropped or swapped element, index = size, index ≥ 2^32, a negative
+  index, another leaf, another index.
+- **M4** (note) a root does not bind its size: a proof for (i, n) can verify for another n. Sizes come from BatchLog or from a leaf that
+  commits them, never from the caller. **M7** (note) an interior node verifies at a shifted (index, size): verify and `prove_omission`
+  hash receipt bytes or fix (index, size) from chain.
+- **M5** nothing verifies in an empty tree. **M6** consistency proofs verify; mutated ones and wrong sizes are refused.
+
+## Log, epochs, cosigns (E, W)
+- **E0** an honest notary's batches post; its complete epochs fold. Batches closer than batch_slots are refused unless full (`TooSoon`).
+- **E1 epoch proofs equal batch proofs**: a receipt verified through its epoch returns the same data as through the ring (leaf, grade,
+  notary, seq, index, size, after/before slot, cosign count, witnessed, signers_hash, model hashes, commits, usage, tab, flags); only
+  `signers`/`signers_bond`/`via_epoch` may differ (CONTRACT §2). Holds with `APOSTILLE-BATCH-2`; the superseded leaves (`BATCH-1`
+  count only, verifier's `EPOCH-1`, a raw root) break it (FZ-04, closed by the program). Checked in the model and on chain after folds.
+- **E2** cosign counts are final before a fold reads them. **E3** `post_batch` never evicts a ring root whose epoch is not folded
+  (`FoldFirst`, FZ-05). **E4** an incomplete epoch never folds. **E5** a caller's batch record on the epoch path is bound: lying about
+  size, slot, seq, cosign count, cosigner set or order fails.
+- **W1** an honest cosign is accepted: opens after posted_slot + cosign_delay, closes after cosign_window, sample index from the seed (the
+  SlotHashes hash of the oldest slot ≥ posted_slot + cosign_delay, stored by the first cosign), the sample's full receipt and path. A
+  non-sample receipt, an unregistered witness, a second cosign, a cosign after the entry is reused are refused.
+- **W2** (AP-26) witness pay: the witness share of each settle accrues to the settling notary; a batch takes all of it as its budget;
+  each of the first cosign_k cosigners earns budget / cosign_k; the unearned rest returns to the accrual when the cosign entry is reused.
+
+## Verify (V)
+- **V1** an honest receipt verifies (ring and epoch); the program takes the ring while it holds the batch (`via_epoch` false).
+- **V2 no `verify` success on a faulted notary's later batch**: a faulted notary cannot post; seq ≥ fault_seq never verifies; a batch
+  slotted at or after the fault never verifies (defence in depth in the model).
+- **V3** batches with seq < fault_seq still verify. **V5** (AP-05, AP-24) seq ≥ fault_seq never does.
+- **V4** (AP-15) return data = model field by field; `signers` = the cosigners' indexes in cosign order and `signers_bond` = the sum of
+  their bonds, both only while the cosign ring holds the batch (FZ-08: empty afterwards).
+
+## Faults (F)
+- **F1 no fault payout without a valid proof**: refused and paying nothing: omission with the true leaf, a forged leaf, a neighbour leaf
+  and its proof, an interior node, a promise for another program; bad signature; index ≥ size without a signature; late on a batch
+  posted in time, not yet late, a promise edited to another seq or issue slot; equivocation with one head twice, a head matching the
+  chain, heads differing only in the after range, a forged second head, a head for another program, a promise signature replayed as a
+  head, two heads of different seqs.
+- **F2** the same proof is refused the second time (`AlreadyFaulted`); total bounties of a notary ≤ what it forfeited.
+- **F4** every valid proof is accepted: omission, omission by size, late (issue_slot + max_merge_slots passed, or an issue slot in the
+  future), equivocation of two heads, a head contradicting the chain.
+- **F5** bounty = min(fault_cap, fund_before × fault_bps / 10^4, forfeited), forfeited = bond + unwithdrawn ops earnings.
+- **F6** (AP-14) the Fidelity Fund never shrinks on a fault and never drops below the third-party money it held.
+- **F7** (AP-15) a fault never changes a witness bond. **F8** (AP-14) self-drain by fresh notaries never profits the operator.
+- **F9** (AP-24) a proof for an earlier seq stays open on a faulted notary, lowers fault_seq and pays nothing more.
+
+## Money (L, S)
+- **L1 lamport conservation**: Σ tab balances + witness pool + Fidelity Fund + treasury + notary bonds + ops earnings + witness bonds =
+  deposits − (refunds + witness claims + bounties + treasury withdrawals + ops draws). On chain, account by account: tab = rent +
+  deposit − settled; each pool = rent + model; notary = rent + bond + ops_earned; witness = rent + bond; every payout lands exactly.
+- **L2** no pool negative. **L3** witness pool = unclaimed earnings + notary accruals + unpaid batch budgets; `Pool.owed` = earnings.
+- **L4** a refused operation changes nothing. **L5** bonds sum to the bond holdings. **L6** ops earnings sum; `draw_ops` only from the
+  drawing notary's own earnings.
+- **S1–S3 settle never above the caps**: charged calls = min(new paid calls, ⌊min(balance, daily room, max_settle) / fee⌋), the rest
+  stays for a later settle; per tab per day ≤ daily_cap; settled + balance ≤ deposited.
+- **S4** every meter counter is cumulative (`MeterBackwards`); a message that moves nothing is refused (`NothingToSettle`); a settle
+  signed for another generation is refused. **S5** the split sums to the fee. **S7** ops/witness/fidelity = ⌊fee × bps / 10^4⌋, the
+  treasury takes the rest (≤ 3 lamports of dust). **S8** no settle on a closed tab.
+
+## Tab tokens (T)
+- **T1** a valid token is accepted. **T2** refused: expired, another tab, another session key, any flipped bit, a padded or
+  non-canonical base64url form, a token for another program id (AP-17).
+
+## Canonicalisation (C), CONTRACT §4
+- **C1** equal JSON gives one commit: key order, whitespace, `\u` escapes in any case, `\/`, number spellings.
+- **C2** a stream gives one commit for any chunk split (1-byte chunks, mid-code-point, mid-CRLF) and any framing (LF/CRLF/CR, `data:`
+  spacing, comments, pings), equal to the buffered body; a truncated stream never commits as complete (except a stream missing only its
+  terminal sentinel, whose content is whole: noted).
+- **C3** any real difference gives another commit: NFC vs NFD, one more character, one more key.
+- **C4** ambiguous inputs are refused: duplicate keys, lone surrogates, integral numbers beyond 2^53 − 1 in any notation (AP-23), invalid
+  UTF-8, a BOM, trailing commas, NaN, raw control characters. **C5** a `__proto__` key never vanishes silently. **C6** transport fields
+  are not committed.
+
+## Differential (D)
+- **D1** program-js, gateway, SDK and log bytes = the model. **D2** their decoders round-trip and are as strict as the program.
+- **D3** Merkle roots, paths, consistency proofs = the model, every M3 mutation refused. **D4** tab tokens agree. **D5/D6** the gateway's
+  request envelope and stream assembler satisfy C1–C6.
+
+## On chain only (A, P)
+- **A** every instruction the driver sends is accepted on chain exactly when the model accepts it (post_batch, cosign, settle, fold,
+  close, claim, draw, faults), with the same error class where the model names one.
+- **P** probes (simulated, must be refused): corrupted or mismatched Ed25519 heads, a non-sample cosign, a settle for another
+  generation, below-bond witness registration, draws above earnings, every F1 proof against an honest notary, the same fault twice.
+
+## Open points the model had to choose (OPEN(n) in `fuzz/model/*`)
+6 empty batches (refused) · 13/19 a batch posted after issue_slot + max_merge_slots counts as late (model; untested on chain) ·
+15/16 transport fields and assembled shapes (now CONTRACT §4) · 18 `draw_ops` per-day cap not modelled.
