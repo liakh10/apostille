@@ -16,9 +16,10 @@ const kpFile = f => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFile
 
 /** batch_log_space() of the quick build, read from state.rs so a layout change does not silently break the suite */
 function logSpace() {
-  const s = fs.readFileSync(new URL('../../program/programs/apostille/src/state.rs', import.meta.url), 'utf8');
-  const q = name => Number(new RegExp(`feature = "quick"\\)\\]\\s*pub const ${name}: usize = (\\d+)`).exec(s)[1]);
-  const c = name => Number(new RegExp(`pub const ${name}: usize = (\\d+)`).exec(s)[1]);
+  const s = fs.readFileSync(`${RUN}/state.rs`, 'utf8');
+  const grab = re => { const m = re.exec(s); if (!m) throw new Error(`state.rs layout changed: ${re}`); return Number(m[1]); };
+  const q = name => grab(new RegExp(`feature = "quick"\\)\\]\\s*pub const ${name}: usize = (\\d+)`));
+  const c = name => grab(new RegExp(`pub const ${name}: usize = (\\d+)`));
   return 8 + c('LOG_HEADER') + q('RING') * c('ENTRY_LEN') + q('CRING') * c('CENTRY_LEN');
 }
 
@@ -104,6 +105,8 @@ export async function world() {
   };
   /** post a batch of receipt bytes; returns {root, leaves, head, res} */
   W.post = async (N, seq, receipts, { payer = W.admin } = {}) => {
+    const nt = await W.notary(N.key.pk);
+    if (Number(nt.next_seq) > 0) await W.waitSlot(Number(nt.last_post_slot) + Number((await W.config()).params.batch_slots) + 1); // AP-26 spacing
     const leaves = receipts.map(r => B.leafHash(r));
     const root = B.merkleRoot(leaves);
     const afters = receipts.map(r => B.decodeReceipt(r).after_slot).map(BigInt);
@@ -114,6 +117,19 @@ export async function world() {
     const res = await W.try([W.ed(N.key.publicKey, head.msg, head.sig), ix], [payer]);
     return { root, leaves, head, res };
   };
+  /** AP-16 seed: the SlotHashes hash of the oldest slot >= posted_slot + cosign_delay (waits for that slot to pass) */
+  W.cosignSeed = async (N, seq) => {
+    const cfg = await W.config();
+    const e = (await chain.batchLog(N.batchLog)).entry(BigInt(seq));
+    const target = BigInt(e.posted_slot) + BigInt(cfg.params.cosign_delay);
+    await W.waitSlot(Number(target) + 2);
+    const d = (await conn.getAccountInfo(web3.SYSVAR_SLOT_HASHES_PUBKEY, 'confirmed')).data;
+    const n = Number(d.readBigUInt64LE(0));
+    let found = null;
+    for (let i = 0; i < n; i++) { const s = d.readBigUInt64LE(8 + 40 * i); if (s < target) break; found = d.subarray(16 + 40 * i, 48 + 40 * i); if (s === target) break; }
+    return found;
+  };
+  W.cosignIx = (N, k, seq, receipt, proof) => chain.ix('cosign', { seq: BigInt(seq), receipt, proof }, { key: k.publicKey, config: chain.configPda, witness: chain.witnessPda(k.publicKey), notary: N.pda, batch_log: N.batchLog, witness_pool: W.pool(1), slot_hashes: web3.SYSVAR_SLOT_HASHES_PUBKEY });
   W.faultAccounts = (N, prover, recipient) => ({ prover: prover.publicKey, recipient: recipient || prover.publicKey, config: chain.configPda, notary: N.pda, batch_log: N.batchLog, fidelity: W.pool(2), instructions: web3.SYSVAR_INSTRUCTIONS_PUBKEY });
   W.proveOmission = (N, prover, { seq, index, leaf, issueSlot, other, proof, promise }) =>
     W.try([W.ed(N.key.publicKey, promise.msg, promise.sig), chain.ix('prove_omission', { seq: BigInt(seq), index, leaf, issue_slot: BigInt(issueSlot), other, proof }, W.faultAccounts(N, prover))], [prover]);
@@ -126,11 +142,10 @@ export async function world() {
   /** verify by simulation (read-only): {ok, code, result} with the decoded VerifyResult */
   W.verify = async (N, receipt, proof) => {
     const ix = chain.ix('verify', { receipt, proof, epoch_proof: null }, { config: chain.configPda, notary: N.pda, batch_log: N.batchLog, epoch: null });
-    const payer = W.admin;
     const { blockhash } = await conn.getLatestBlockhash('confirmed');
-    const tx = new web3.Transaction({ feePayer: payer.publicKey, recentBlockhash: blockhash }).add(ix);
-    tx.sign(payer);
-    const sim = await conn.simulateTransaction(tx);
+    const msg = new web3.TransactionMessage({ payerKey: W.admin.publicKey, recentBlockhash: blockhash, instructions: [ix] }).compileToV0Message();
+    const vtx = new web3.VersionedTransaction(msg);
+    const sim = await conn.simulateTransaction(vtx, { replaceRecentBlockhash: true, sigVerify: false, commitment: 'confirmed' });
     const logs = sim.value.logs || [];
     if (sim.value.err) { const m = /Error Code: (\w+)/.exec(logs.join('\n')); return { ok: false, code: m ? m[1] : JSON.stringify(sim.value.err), logs }; }
     const rd = sim.value.returnData;

@@ -37,7 +37,10 @@ if busy; then echo "ports $base/$((base+1))/$faucet/$gossip in use: not starting
 so=${APOSTILLE_AUDIT_SO:-$repo/program/target/quick}  # APOSTILLE_AUDIT_SO: a patched scratch build, said so in the findings
 [[ -f $so/apostille.so ]] || { echo "no $so/apostille.so (program/test/build.sh makes it)"; rm -rf $lock; exit 1; }
 cp $so/apostille.so $so/consumer.so $run/
-cp $repo/program/idl/apostille.json $run/apostille.json
+src=${APOSTILLE_AUDIT_SRC:-$repo/program}  # the source tree the .so was built from (a git archive of a commit, or the working tree)
+cp $src/idl/apostille.json $run/apostille.json
+cp $src/idl/consumer.json $run/consumer.json
+cp $src/programs/apostille/src/state.rs $run/state.rs  # layout constants of the snapshotted build
 [[ -f $run/authority.json ]] || solana-keygen new --no-bip39-passphrase -s -o $run/authority.json >/dev/null
 pid=$(solana-keygen pubkey $repo/program/target/deploy/apostille-keypair.json)
 cid=$(solana-keygen pubkey $repo/program/target/deploy/consumer-keypair.json)

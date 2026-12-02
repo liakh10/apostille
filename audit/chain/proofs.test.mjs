@@ -10,7 +10,7 @@ const W = await world();
 const C = W.chain;
 const params = await (async () => {
   await W.init();
-  return W.setParams({ notary_delay: 2n, measurement_delay: 2n, max_merge_slots: 20n, cosign_window: 40n, epoch_batches: 2, close_delay: 2n, max_leaves: 8, fault_cap: 1_000_000_000n, fault_bps: 1000 });
+  return W.setParams({ notary_delay: 2n, measurement_delay: 2n, max_merge_slots: 20n, cosign_window: 40n, epoch_batches: 2, close_delay: 2n, max_leaves: 8, fault_cap: 1_000_000_000n, fault_bps: 1000, batch_slots: 1n });
 })();
 const prover = await W.kp(5);
 const transferIx = (from, to, lamports) => web3.SystemProgram.transfer({ fromPubkey: from.publicKey, toPubkey: new PublicKey(to), lamports });
@@ -170,9 +170,10 @@ test('AP-26: one owner\'s witnesses cosigning back-to-back full batches earn no 
     const rc = W.receipts(N, seq, params.max_leaves, { afterSlot: s });
     const p = await W.post(N, seq, rc);
     if (!p.res.ok) break;
+    const seed = await W.cosignSeed(N, seq);
     for (const k of wits) {
-      const i = B.sampleIndex(p.root, k.publicKey, rc.length);
-      await W.try([C.ix('cosign', { seq: BigInt(seq), receipt: rc[i], proof: B.inclusionProof(i, p.leaves) }, { key: k.publicKey, config: C.configPda, witness: C.witnessPda(k.publicKey), notary: N.pda, batch_log: N.batchLog, witness_pool: W.pool(1) })], [k]);
+      const i = B.sampleIndex(seed, p.root, k.publicKey, rc.length);
+      ok(await W.try([W.cosignIx(N, k, seq, rc[i], B.inclusionProof(i, p.leaves))], [k]), `cosign ${seq}`);
     }
   }
   let paid = 0n, cosigns = 0;
@@ -219,4 +220,53 @@ test('AP-15: fresh witnesses of one owner cannot vouch a Grade A notary into act
   await W.waitSlot((await W.slot()) + 4);
   const act = await W.try([C.ix('activate_notary', {}, { config: C.configPda, notary: C.notaryPda(key.pk), measurement: C.measurementPda(digest) })], [W.admin]);
   assert.ok(!act.ok, `a Grade A notary went active on ${vouched} vouches by fresh witnesses of one owner`);
+});
+
+test('AP-16: no cosign before the seed slot passes, and the sample comes from that slot\'s hash', async () => {
+  const N = await W.newNotary();
+  const s = await W.slot();
+  const rc = W.receipts(N, 0, params.max_leaves, { afterSlot: s });
+  const p = await W.post(N, 0, rc); ok(p.res, 'post');
+  const k = await W.kp(1);
+  ok(await W.try([C.ix('register_witness', { owner: k.publicKey, bond: BigInt((await W.config()).params.witness_bond) }, { key: k.publicKey, config: C.configPda, witness: C.witnessPda(k.publicKey), system_program: web3.SystemProgram.programId })], [k]), 'register');
+  const early = await W.try([W.cosignIx(N, k, 0, rc[0], B.inclusionProof(0, p.leaves))], [k]);
+  assert.ok(!early.ok, 'cosigned before the seed slot existed');
+  const seed = await W.cosignSeed(N, 0);
+  const i = B.sampleIndex(seed, p.root, k.publicKey, rc.length);
+  const wrong = (i + 1) % rc.length;
+  const w = await W.try([W.cosignIx(N, k, 0, rc[wrong], B.inclusionProof(wrong, p.leaves))], [k]);
+  assert.equal(w.code, 'WrongSample', `a leaf other than the seeded sample: ${w.code || w.err}`);
+  ok(await W.try([W.cosignIx(N, k, 0, rc[i], B.inclusionProof(i, p.leaves))], [k]), 'the seeded sample cosigns');
+});
+
+test('AP-31: the example bounty pays only a signing claimer whose own tab paid the sealed call', async () => {
+  const { IdlCoder } = await import('../../log/lib/idl.mjs');
+  const fs = await import('node:fs');
+  const { RUN } = await import('./world.mjs');
+  const cidl = JSON.parse(fs.readFileSync(`${RUN}/consumer.json`, 'utf8'));
+  const cc = new IdlCoder(cidl);
+  const CID = new PublicKey(cidl.address);
+  const cix = (name, args, accounts) => { const { data, keys } = cc.instruction(name, args, accounts); return new web3.TransactionInstruction({ programId: CID, data: Buffer.from(data), keys: keys.map(k => ({ ...k, pubkey: new PublicKey(k.pubkey) })) }); };
+  const N = await W.newNotary();
+  const victim = await W.kp(2), thief = await W.kp(2), creator = await W.kp(3);
+  const vTab = await openTab(victim, 31, 0), tTab = await openTab(thief, 31, 0);
+  const request = Buffer.alloc(32, 0x31);
+  const s = await W.slot();
+  const rc = W.receipts(N, 0, 1, { afterSlot: s, over: () => ({ tab: vTab, request_commit: request }) });
+  const p = await W.post(N, 0, rc); ok(p.res, 'post');
+  const bounty = PublicKey.findProgramAddressSync([Buffer.from('bounty'), creator.publicKey.toBuffer(), Buffer.from(new BigUint64Array([7n]).buffer)], CID)[0];
+  ok(await W.try([cix('open_bounty', { id: 7n, model_hash: B.sha256(Buffer.from('claude-haiku-5-5')), min_grade: 0, min_witnesses: 0, request_commit: request, lamports: 100_000_000n },
+    { creator: creator.publicKey, bounty, system_program: web3.SystemProgram.programId })], [creator]), 'open_bounty');
+  const claim = (claimer, tab) => W.try([cix('claim', { receipt: rc[0], proof: [], epoch_proof: null },
+    { claimer: claimer.publicKey, tab, bounty, creator: creator.publicKey, apostille: W.program, config: C.configPda, notary: N.pda, batch_log: N.batchLog, epoch: null })], [claimer]);
+  const a = await claim(thief, tTab);
+  assert.ok(!a.ok, 'a thief with its own tab took the bounty with the victim\'s receipt');
+  const b = await claim(thief, vTab);
+  assert.ok(!b.ok, 'a thief naming the victim\'s tab took the bounty');
+  ok(await claim(victim, vTab), 'the claimer whose tab paid the call');
+});
+
+test('AP-30: init_config passes on this build with the launch parameters (the suite set up from them)', async () => {
+  const c = await W.config();
+  assert.ok(c && c.params, 'no Config account: init_config failed');
 });

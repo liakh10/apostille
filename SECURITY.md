@@ -27,18 +27,18 @@ while the program is upgradeable; Grade B receipts, which prove only that our se
   the fix lands; `todo` tests wait for the part they need.
 - Launch gate: zero open Critical or High findings, every fixed finding's proof test green twice.
 
-## Known issues (audit round 5, against program ee59a8e, gateway a96396e, SDK 48d952b, witness ae8d838)
-Every High finding is verified fixed: AP-01, AP-02, AP-04, AP-05, AP-08, AP-11, AP-14, AP-15, AP-24. Chain proofs run on the program's
-own quick build (`audit/chain/`, 12 tests, green twice); SDK and gateway proofs in `audit/test/`. Open Critical: 0. Open High: 0.
+## Known issues (audit round 6, against program f80f968, gateway 74f80cc, SDK 48d952b, examples b4e11b5)
+Open Critical: 0. Open High: 0. Open Medium: 0. Every High finding (AP-01, 02, 04, 05, 08, 11, 14, 15, 24) is verified fixed; chain proofs
+run on a quick build of the committed program (`audit/chain/`, 15 tests, green twice), SDK and gateway proofs in `audit/test/`
+(19 tests, green twice), plus the gateway's own heap/log/data key-leak test (green twice).
 
 | id | severity | issue | status |
 |---|---|---|---|
-| AP-31 | Medium | the example bounty consumer pays any claimer (front-runnable; `request_commit` optional) | open |
-| AP-16 | Medium | the cosign sample is known before the batch lands (one leaf per friendly witness proves availability) | open |
-| AP-10 | Low | the response commit covers the assembled answer, not the raw stream bytes | open |
-| AP-13 | Low | one holder balance can rotate across wallets for the exemption | open |
-| AP-28 | Low | passthrough needs no tab (unauthenticated relay) | open |
-| AP-29 | Low | streams are labelled sealed before the seal | open |
+| AP-34 | Low | the example bounty pays any sealed answer to its question; the answer's content is not checked | open |
+| AP-13 | Low | one holder balance can rotate across wallets for the exemption (free calls only, counted apart) | accepted |
 
 Stated limits (not findings): a quorum of witnesses is as strong as the bond capital behind it, and witness owners are not
-identified; at launch every quorum includes a genesis witness of ours.
+identified; at launch every quorum includes a genesis witness of ours. Cosign sampling stops a notary from pre-building a batch whose
+samples it knows; it cannot stop a witness that colludes with the notary from cosigning with only its sample. The response commit
+covers the assembled answer (error and incomplete included), not the raw stream bytes (CONTRACT §4). The key-leak test reads the V8
+heap, logs and data files; off-heap socket buffers and the enclave's memory are covered by the measured build, not by that test.
