@@ -2,7 +2,8 @@
 import { createHash, createPublicKey, createPrivateKey, sign as edSign, verify as edVerify } from 'node:crypto';
 
 export const enc = new TextEncoder();
-export const dec = new TextDecoder('utf-8', { fatal: true });
+// ignoreBOM: a model string may begin with U+FEFF and must round-trip byte for byte (FZ-01)
+export const dec = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 export function concat(...parts) {
   let n = 0;

@@ -64,6 +64,12 @@ test('receipt: borsh round trip, strict decode, view round trip, leaf tag', () =
   assert.ok(equal(encodeReceipt(receiptFromView(JSON.parse(JSON.stringify(receiptView(d))))), b));
   assert.ok(equal(leafOf(b), sha256(Uint8Array.of(0), 'APOSTILLE-1', b)));
   assert.throws(() => encodeReceipt({ ...r, model_reported: 'x'.repeat(65) }), /64/);
+  // FZ-01: a leading U+FEFF survives decode, so the re-encoded bytes (and the leaf) are the same
+  const bom = encodeReceipt({ ...r, model_requested: '\uFEFFclaude', model_reported: '\uFEFF' });
+  const bd = decodeReceipt(bom);
+  assert.equal(bd.model_requested, '\uFEFFclaude'); assert.equal(bd.model_reported, '\uFEFF');
+  assert.ok(equal(encodeReceipt(bd), bom));
+  assert.ok(equal(encodeReceipt(receiptFromView(JSON.parse(JSON.stringify(receiptView(bd))))), bom));
   assert.throws(() => encodeReceipt({ ...r, usage_in: 2 ** 32 }), /range/);
   assert.throws(() => encodeReceipt({ ...r, usage_in: -1 }), /range/);
   assert.throws(() => decodeReceipt(encodeReceipt({ ...r, flags: 0x100 })), /reserved/);
