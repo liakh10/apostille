@@ -32,7 +32,7 @@ pub const CRING: usize = 64;
 #[cfg(feature = "quick")]
 pub const CRING: usize = 8;
 pub const ENTRY_LEN: usize = 88;
-pub const CENTRY_LEN: usize = 88;
+pub const CENTRY_LEN: usize = 120;
 /// Header after the 8-byte discriminator: notary 32, ring_len u32, cring_len u32, reserved 24.
 pub const LOG_HEADER: usize = 64;
 pub const fn batch_log_space() -> usize {
@@ -104,11 +104,15 @@ pub struct Params {
     /// Lamports one settle may move from one tab.
     pub max_settle: u64,
     pub close_delay: u64,
-    /// Informational for the gateway (CONTRACT §3): a batch every `batch_slots` or at `max_leaves`.
+    /// A batch every `batch_slots` or at `max_leaves`: post_batch refuses a batch sooner than `batch_slots` after the notary's previous
+    /// one unless it is full (AP-26: no stream of tiny batches).
     pub batch_slots: u64,
     pub max_leaves: u32,
     /// Snapshotted into a notary at `propose_notary`.
     pub max_merge_slots: u64,
+    /// AP-16: cosigns open `cosign_delay` slots after the post; the sample index derives from the hash of that slot (SlotHashes), which
+    /// the notary cannot know when it builds the batch. The window stays inside SlotHashes' 512 slots.
+    pub cosign_delay: u64,
     pub cosign_window: u64,
     /// AP-26: the witness share of the fees a notary settles accrues to that notary; each batch it posts takes everything accrued since
     /// its previous batch as the batch's witness budget, split equally among its first `cosign_k` cosigners. A batch posted when
@@ -160,7 +164,8 @@ impl Params {
             batch_slots: 150,
             max_leaves: 4_096,
             max_merge_slots: 600,
-            cosign_window: 1_500,
+            cosign_delay: 2,
+            cosign_window: 450,
             cosign_k: 7,
             witness_quorum: 3,
             epoch_batches: EPOCH_AT_INIT,
@@ -200,7 +205,9 @@ impl Params {
             && (1..=216_000).contains(&self.batch_slots)
             && (1..=16_384).contains(&self.max_leaves)
             && (MIN_WINDOW..=216_000).contains(&self.max_merge_slots)
-            && (MIN_WINDOW..=216_000).contains(&self.cosign_window)
+            && (1..=32).contains(&self.cosign_delay)
+            && (MIN_WINDOW..=480).contains(&self.cosign_window)
+            && self.cosign_delay < self.cosign_window
             && (1..=COSIGN_SLOTS as u8).contains(&self.cosign_k)
             && (1..=COSIGN_SLOTS as u8).contains(&self.witness_quorum)
             && (MIN_EPOCH..=(RING as u32) / 2).contains(&self.epoch_batches)
@@ -330,6 +337,7 @@ pub struct Notary {
     pub max_merge_slots: u64,
     pub leaves: u64,
     pub retired_slot: u64,
+    pub last_post_slot: u64,
     /// AP-26: witness-pool lamports from this notary's settles not yet assigned to a batch's witness budget.
     pub witness_accrued: u64,
     /// AP-14: lamports held in this account above rent = bond + ops_earned. The ops share of every settle fills the bond up to

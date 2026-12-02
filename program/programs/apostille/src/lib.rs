@@ -391,15 +391,19 @@ pub mod apostille {
         let mut d = info.try_borrow_mut_data()?;
         let mut e = log::find(&d, seq).ok_or(E::NotInRing)?;
         require!(slot <= e.posted_slot + p.cosign_window, E::CosignClosed);
+        require!(slot > e.posted_slot + p.cosign_delay, E::TooEarly);
         let mut c = log::cget(&d, seq);
         require!(c.seq == seq, E::CosignClosed);
+        if c.seed == [0u8; 32] {
+            c.seed = ext::slot_hash_from(&ctx.accounts.slot_hashes, e.posted_slot + p.cosign_delay)?.ok_or(E::BadSlotHashes)?;
+        }
         let w = &mut ctx.accounts.witness;
         require!(w.leave_at == 0, E::NotEligible);
         require!(!c.signers[..c.n as usize].contains(&w.index), E::AlreadyCosigned);
         require!((c.n as usize) < COSIGN_SLOTS, E::CosignsFull);
         let r = parse_receipt(&receipt)?;
         require!(r.notary == n.key && r.batch_seq == seq, E::ReceiptMismatch);
-        require!(r.leaf_index == sample_index(&e.root, &w.key, e.size), E::WrongSample);
+        require!(r.leaf_index == sample_index(&c.seed, &e.root, &w.key, e.size), E::WrongSample);
         let root = root_from_proof(r.leaf_index as u64, e.size as u64, &leaf_hash(&receipt), &proof);
         require!(root == Some(e.root), E::BadProof);
         c.signers[c.n as usize] = w.index;
@@ -454,6 +458,7 @@ pub mod apostille {
         require!(seq == n.next_seq, E::BadSeq);
         require!(size >= 1 && size <= c.params.max_leaves, E::BadSize);
         require!(first_after_slot <= last_after_slot && last_after_slot <= slot, E::BadAfterRange);
+        require!(n.next_seq == 0 || size == c.params.max_leaves || slot >= n.last_post_slot + c.params.batch_slots, E::TooSoon);
         let info = ctx.accounts.batch_log.to_account_info();
         log::check(&info, &n.key)?;
         let mut d = info.try_borrow_mut_data()?;
@@ -472,6 +477,7 @@ pub mod apostille {
         n.witness_accrued = 0;
         log::cput(&mut d, seq, &log::CEntry { seq, budget, ..Default::default() });
         n.next_seq += 1;
+        n.last_post_slot = slot;
         n.leaves += size as u64;
         c.counters.batches += 1;
         c.counters.leaves += size as u64;
@@ -1144,6 +1150,8 @@ pub struct Cosign<'info> {
     pub batch_log: UncheckedAccount<'info>,
     #[account(mut, seeds = [POOL_SEED, &[POOL_WITNESS]], bump = witness_pool.bump)]
     pub witness_pool: Account<'info, Pool>,
+    /// CHECK: the SlotHashes sysvar (address checked in `ext::slot_hash_from`)
+    pub slot_hashes: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]

@@ -10,7 +10,7 @@ pub const TAG_LEAF: &[u8] = b"APOSTILLE-1";
 pub const TAG_PROMISE: &[u8] = b"APOSTILLE-PROMISE-1";
 pub const TAG_HEAD: &[u8] = b"APOSTILLE-HEAD-1";
 pub const TAG_NOTARY: &[u8] = b"APOSTILLE-NOTARY-1";
-pub const TAG_COSIGN: &[u8] = b"APOSTILLE-COSIGN-1";
+pub const TAG_COSIGN: &[u8] = b"APOSTILLE-COSIGN-2";
 pub const TAG_BATCH: &[u8] = b"APOSTILLE-BATCH-2";
 pub const TAG_SETTLE: &[u8] = b"APOSTILLE-SETTLE-1";
 
@@ -276,9 +276,10 @@ pub fn signers_next(h: &[u8; 32], witness: &Pubkey) -> [u8; 32] {
     sha256(&[h, witness.as_ref()])
 }
 
-/// The leaf a witness must show for a batch: u32_le(sha256("APOSTILLE-COSIGN-1" || root || witness)[0..4]) mod size
-pub fn sample_index(root: &[u8; 32], witness: &Pubkey, size: u32) -> u32 {
-    let h = sha256(&[TAG_COSIGN, root, witness.as_ref()]);
+/// The leaf a witness must show for a batch (AP-16): u32_le(sha256("APOSTILLE-COSIGN-2" || seed || root || witness)[0..4]) mod size,
+/// seed = the SlotHashes hash of the oldest slot >= posted_slot + cosign_delay (kept in the cosign entry from the first cosign on).
+pub fn sample_index(seed: &[u8; 32], root: &[u8; 32], witness: &Pubkey, size: u32) -> u32 {
+    let h = sha256(&[TAG_COSIGN, seed, root, witness.as_ref()]);
     u32::from_le_bytes(h[..4].try_into().unwrap()) % size
 }
 

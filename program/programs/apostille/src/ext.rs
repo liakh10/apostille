@@ -17,6 +17,30 @@ pub const TOKEN_2022_ID: Pubkey = pubkey!("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXE
 pub const LOADER_ID: Pubkey = pubkey!("BPFLoaderUpgradeab1e11111111111111111111111");
 pub const ED25519_ID: Pubkey = pubkey!("Ed25519SigVerify111111111111111111111111111");
 pub const INSTRUCTIONS_ID: Pubkey = pubkey!("Sysvar1nstructions1111111111111111111111111");
+pub const SLOT_HASHES_ID: Pubkey = pubkey!("SysvarS1otHashes111111111111111111111111111");
+
+/// The hash of the oldest slot at or after `target` that the SlotHashes sysvar still holds (u64 count, then (u64 slot, [32] hash)
+/// newest first), or None when `target` has not happened or already fell out.
+pub fn slot_hash_from(sysvar: &AccountInfo, target: u64) -> Result<Option<[u8; 32]>> {
+    require_keys_eq!(sysvar.key(), SLOT_HASHES_ID, ApostilleError::BadSlotHashes);
+    let d = sysvar.try_borrow_data()?;
+    require!(d.len() >= 8, ApostilleError::BadSlotHashes);
+    let n = (u64::from_le_bytes(d[..8].try_into().unwrap()) as usize).min((d.len() - 8) / 40);
+    let mut found = None;
+    for i in 0..n {
+        let at = 8 + 40 * i;
+        let s = u64::from_le_bytes(d[at..at + 8].try_into().unwrap());
+        if s < target {
+            return Ok(found);
+        }
+        found = Some(d[at + 8..at + 40].try_into().unwrap());
+        if s == target {
+            return Ok(found);
+        }
+    }
+    // every held slot is newer than target: the first slot at or after it already fell out
+    Ok(None)
+}
 
 fn key_at(d: &[u8], at: usize) -> Pubkey {
     Pubkey::new_from_array(d[at..at + 32].try_into().unwrap())

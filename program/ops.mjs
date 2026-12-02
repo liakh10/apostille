@@ -55,7 +55,7 @@ export function pubOf(file) {
 const u64 = n => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
 export const POOL = { witness: 1, fidelity: 2, treasury: 3 };
 export const RINGS = { launch: { ring: 1024, cring: 64 }, quick: { ring: 16, cring: 8 } };
-export const batchLogSpace = (build = 'launch') => 8 + 64 + RINGS[build].ring * 88 + RINGS[build].cring * 88;
+export const batchLogSpace = (build = 'launch') => 8 + 64 + RINGS[build].ring * 88 + RINGS[build].cring * 120;
 
 /* the `apostille` client: PDAs, the BatchLog reader and instruction builders from the committed IDL (this wallet object never signs) */
 export function makeAp(conn, payer, idlFile = path.join(here, 'idl', 'apostille.json')) {
@@ -84,7 +84,7 @@ export function makeAp(conn, payer, idlFile = path.join(here, 'idl', 'apostille.
     if (!info) return null;
     const d = info.data, ring = d.readUInt32LE(40), cring = d.readUInt32LE(44);
     const entry = seq => { const at = 72 + (Number(seq) % ring) * 88; return { seq: d.readBigUInt64LE(at), root: d.subarray(at + 8, at + 40), size: d.readUInt32LE(at + 40), cosigns: d[at + 44], posted: d[at + 45] === 1, postedSlot: d.readBigUInt64LE(at + 48), signersHash: d.subarray(at + 56, at + 88) }; };
-    const cosign = seq => { const at = 72 + ring * 88 + (Number(seq) % cring) * 88; const n = d[at + 72]; return { seq: d.readBigUInt64LE(at), signers: [...Array(n).keys()].map(i => d.readUInt32LE(at + 8 + 4 * i)), n, earned: d[at + 73], budget: d.readBigUInt64LE(at + 80) }; };
+    const cosign = seq => { const at = 72 + ring * 88 + (Number(seq) % cring) * 120; const n = d[at + 72]; return { seq: d.readBigUInt64LE(at), signers: [...Array(n).keys()].map(i => d.readUInt32LE(at + 8 + 4 * i)), n, earned: d[at + 73], budget: d.readBigUInt64LE(at + 80), seed: d.subarray(at + 88, at + 120) }; };
     const find = seq => { const e = entry(seq); return e.posted && e.seq === BigInt(seq) ? e : null; };
     return { notary: new PublicKey(d.subarray(8, 40)), ring, cring, entry, cosign, find, size: d.length };
   }
@@ -96,9 +96,22 @@ export function makeAp(conn, payer, idlFile = path.join(here, 'idl', 'apostille.
     const space = batchLogSpace(build);
     return SystemProgram.createAccount({ fromPubkey: payerKey, newAccountPubkey: logKey, lamports: await conn.getMinimumBalanceForRentExemption(space), space, programId: PID });
   }
+  /* AP-16: the cosign sample seed of a batch: kept in its cosign entry from the first cosign, else read from the SlotHashes sysvar
+     (the hash of the oldest slot >= posted_slot + cosign_delay); null while that slot is not in the sysvar yet */
+  async function sampleSeed(logAddr, seq, cosignDelay) {
+    const L = await batchLog(logAddr), e = L && L.find(seq);
+    if (!e) return null;
+    const c = L.cosign(seq);
+    if (c.seq === BigInt(seq) && c.seed.some(x => x)) return Buffer.from(c.seed);
+    const sh = (await conn.getAccountInfo(web3.SYSVAR_SLOT_HASHES_PUBKEY, 'confirmed')).data;
+    const n = Number(sh.readBigUInt64LE(0)), target = e.postedSlot + BigInt(cosignDelay);
+    let found = null;
+    for (let i = 0; i < n; i++) { const s = sh.readBigUInt64LE(8 + 40 * i); if (s < target) return found; found = Buffer.from(sh.subarray(16 + 40 * i, 48 + 40 * i)); if (s === target) return found; }
+    return null;
+  }
   /* verify's return data (Borsh VerifyResult) from a simulation or a transaction's meta */
   const decodeVerify = b64 => program.coder.types.decode('verifyResult', Buffer.from(b64, 'base64'));
-  return { program, idl, PID, K, fetch, batchLog, ed25519, ed25519Sig, createBatchLogIx, decodeVerify, m: program.methods };
+  return { program, idl, PID, K, fetch, batchLog, sampleSeed, ed25519, ed25519Sig, createBatchLogIx, decodeVerify, m: program.methods };
 }
 
 /* send: simulated first (a refusal stops with the program's logs), resent until confirmed, re-signed when its blockhash expires */

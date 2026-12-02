@@ -38,7 +38,7 @@ Program id (local and planned mainnet): `3JxefZgJaz6XTuzcZ9qvBQbBnBDTVWsebvtgANr
 | `APOSTILLE-HEAD-1` | 16 | signed batch head = what `post_batch` posts |
 | `APOSTILLE-SETTLE-1` | 18 | the notary's signed meter = what `settle` applies |
 | `APOSTILLE-BATCH-2` | 17 | batch leaf folded into an epoch (v2 commits the cosigner set, FZ-04) |
-| `APOSTILLE-COSIGN-1` | 18 | cosign sample index |
+| `APOSTILLE-COSIGN-2` | 18 | cosign sample index (v2: seeded by a slot hash after the post, AP-16) |
 | `APOSTILLE-NOTARY-1` | 18 | attestation report_data binding |
 | `APOSTILLE-TAB-1` | 15 | tab token (gateway, §8 meter half) |
 
@@ -58,7 +58,7 @@ All Anchor accounts (8-byte discriminator first; fields in the IDL). Rent at 6,9
 | `Pool` ×3 | `["pool", [kind]]` kind 1 witness pool, 2 Fidelity Fund, 3 treasury | 34 | ~0.0011 each | admin → dev |
 | `Measurement` | `["measurement", digest]` | IDL | ~0.0017 | admin → admin |
 | `Notary` | `["notary", key]` | IDL | ~0.0037 | admin → admin; its bond + ops earnings → its ops payer |
-| `BatchLog` | **no PDA**: a client-made account (`SystemProgram.createAccount`, owner = program, exact size below), bound at `propose_notary`, its address in `Notary.batch_log` | 8 + 64 + RING·88 + CRING·88 = 95,816 at launch | launch ≈ 0.668 | admin → admin |
+| `BatchLog` | **no PDA**: a client-made account (`SystemProgram.createAccount`, owner = program, exact size below), bound at `propose_notary`, its address in `Notary.batch_log` | 8 + 64 + RING·88 + CRING·120 = 97,864 at launch | launch ≈ 0.682 | admin → admin |
 | `Epoch` | `["epoch", notary key, n u64]` | IDL | ~0.0017 | the crank caller → it |
 | `Witness` | `["witness", key]` | IDL | ~0.0015 + bond | the witness key → its owner |
 | `Tab` | `["tab", owner, id u64]` | IDL | ~0.0035 + deposit | owner → owner |
@@ -67,16 +67,16 @@ All Anchor accounts (8-byte discriminator first; fields in the IDL). Rent at 6,9
 `BatchLog` layout (launch RING = 1024, CRING = 64; quick test build RING = 16, CRING = 8): discriminator 8 · header 64 (`notary` 32,
 `ring_len` u32, `cring_len` u32, reserved 24) · RING batch entries at `72 + (seq % RING)·88`: `seq u64 @0 · root [32] @8 · size u32 @40 ·
 cosigns u8 @44 · state u8 @45 (1 posted) · pad 2 · posted_slot u64 @48 · signers_hash [32] @56` · then CRING cosign entries at
-`72 + RING·88 + (seq % CRING)·88`:
-`seq u64 @0 · signers [u32; 16] @8 (witness indexes in cosign order) · n u8 @72 · earned u8 @73 · pad 6 · budget u64 @80`. A ring slot is overwritten only
+`72 + RING·88 + (seq % CRING)·120`:
+`seq u64 @0 · signers [u32; 16] @8 (witness indexes in cosign order) · n u8 @72 · earned u8 @73 · pad 6 · budget u64 @80 · seed [32] @88` (zero until the first cosign). A ring slot is overwritten only
 after the epoch of its old batch is folded (`FoldFirst`); epochs ≤ RING/2 batches.
 
 ## §2 Instructions, caps, errors, return data
 The IDL is the list (args, accounts, errors, events). Rules that are not visible in it:
 - **Params** (`Config.params`, launch values / hard caps): fee_per_call 50,000 / ≤ 5,000,000 · split 5500/1500/2000/1000 bps (sum 10,000,
   fidelity ≥ 1,000, witness ≥ 500, treasury ≤ 2,000) · exempt_quota 2,000 / ≤ 100,000 · holder_min 1,000,000 whole tokens · exempt_slots,
-  day_slots 216,000 · tab deposit 0.001..100 SOL (cap 1,000) · max_settle 1 SOL · close_delay 9,000 · batch_slots 150 · max_leaves 4,096 /
-  ≤ 16,384 · max_merge_slots 600 · cosign_window 1,500 · cosign_k 7 · witness_quorum 3 · epoch_batches 512 (64..RING/2, AP-30) ·
+  day_slots 216,000 · tab deposit 0.001..100 SOL (cap 1,000) · max_settle 1 SOL · close_delay 9,000 · batch_slots 150 (a non-full batch sooner than this after the previous is refused, `TooSoon`) · max_leaves 4,096 /
+  ≤ 16,384 · max_merge_slots 600 · cosign_delay 2 (1..32) · cosign_window 450 (≤ 480, inside SlotHashes) · cosign_k 7 · witness_quorum 3 · epoch_batches 512 (64..RING/2, AP-30) ·
   measurement_delay 216,000 · notary_delay 9,000 (floors 9,000) · vouch_quorum 2 · fault_bps 1,000 (≤ 2,500) · fault_cap 10 SOL (0.1..100) ·
   bond_target 2 SOL · unbond_slots 432,000 · witness_bond 0.1 SOL · witness_unbond 216,000 · vouch_min_bond 0.1 SOL · vouch_age 432,000 ·
   vouch_weight_cap 1 SOL · vouch_quorum_bond 0.2 SOL. A tab keeps its fee from its opening (a cut reaches it, a rise does not); a notary
@@ -122,7 +122,9 @@ settle msg  = "APOSTILLE-SETTLE-1" ‖ program_id ‖ tab ‖ u64 generation (= 
               u64 tokens_in ‖ u64 tokens_out ‖ meter_root                                                              154 B
 batch leaf  = sha256(0x00 ‖ "APOSTILLE-BATCH-2" ‖ u64 seq ‖ u32 size ‖ root ‖ u64 posted_slot ‖ u8 cosigns ‖ signers_hash)
 signers_hash: h0 = 32 zero bytes, h(i+1) = sha256(h(i) ‖ witness_pubkey(i)) in cosign order (kept per batch in the ring)
-sample      = u32_le(sha256("APOSTILLE-COSIGN-1" ‖ root ‖ witness_pubkey)[0..4]) mod size
+sample      = u32_le(sha256("APOSTILLE-COSIGN-2" ‖ seed ‖ root ‖ witness_pubkey)[0..4]) mod size
+seed        = the SlotHashes hash of the oldest slot ≥ posted_slot + cosign_delay (cosigns open at slot > posted_slot + cosign_delay;
+              the first cosign stores the seed in the batch's cosign entry, later witnesses read it there)
 report_data = sha256("APOSTILLE-NOTARY-1" ‖ program_id ‖ notary)   (first 32 bytes of the quote's report_data; rest zero)
 ```
 - The promise's `issue_slot` is when the leaf became final (after the last upstream byte); the batch is due on chain by
@@ -219,6 +221,8 @@ AP-10 (what the response commit covers), AP-28 (no open relay), AP-29 (streams s
 - Split of a settled amount: ops = ⌊a·5500/10⁴⌋ to the settling notary's account (bond until bond_target, then ops earnings drawn by
   its ops payer), witnesses ⌊a·1500/10⁴⌋, Fidelity Fund ⌊a·2000/10⁴⌋, treasury the rest. Vectors: `fee_splits`.
 - `request_close` → `close_tab` after close_delay (permissionless; a final settle may land in the window); everything left to the owner.
+- Known issue AP-13 (residual, disclosed): the exemption checks the balance at `refresh_exempt` only; one bag moved between wallets can
+  refresh several owners within exempt_slots. Bounded by the per-owner daily quota and exempt_slots; a snapshot rule is phase 1.5.
 - `refresh_exempt`: the owner's token account of the root mint (SPL Token or Token-2022, mint/owner/amount read by hand) with ≥ holder_min
   whole tokens points the owner's one `Holder` at a tab until now + exempt_slots.
 
@@ -229,3 +233,6 @@ Changes:
   signers_hash.
 - 2026-12-02 · program · AP-30 epoch_batches 512 at launch (≤ RING/2); AP-26 witness budget per batch from settled fees (cosign_bps gone);
   cosign entry 88 B with budget; BatchLog 95,816 B.
+- 2026-12-02 · program · AP-16 cosign sample seeded by the slot hash after the post (`APOSTILLE-COSIGN-2`, cosign_delay, cosign_window
+  450); cosign entry 120 B; post_batch spacing (`TooSoon`); AP-31 example consumer pays only a signing claimer whose own tab paid the
+  sealed call, request_commit required; AP-13 residual disclosed.

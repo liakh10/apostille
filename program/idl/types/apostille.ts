@@ -877,6 +877,9 @@ export type Apostille = {
         {
           "name": "witnessPool",
           "writable": true
+        },
+        {
+          "name": "slotHashes"
         }
       ],
       "args": [
@@ -3641,211 +3644,221 @@ export type Apostille = {
     },
     {
       "code": 6018,
+      "name": "tooSoon",
+      "msg": "too soon after the previous batch (batch_slots) for a batch that is not full"
+    },
+    {
+      "code": 6019,
       "name": "badAfterRange",
       "msg": "after slots must satisfy first <= last <= now"
     },
     {
-      "code": 6019,
+      "code": 6020,
       "name": "foldFirst",
       "msg": "the ring slot still holds a batch of an epoch not folded yet: fold it first"
     },
     {
-      "code": 6020,
+      "code": 6021,
       "name": "notInRing",
       "msg": "this batch is not in the notary's ring"
     },
     {
-      "code": 6021,
+      "code": 6022,
       "name": "cosignClosed",
       "msg": "the cosign window of this batch is over"
     },
     {
-      "code": 6022,
+      "code": 6023,
       "name": "alreadyCosigned",
       "msg": "this witness already cosigned this batch"
     },
     {
-      "code": 6023,
+      "code": 6024,
       "name": "cosignsFull",
       "msg": "this batch has its maximum number of cosigns"
     },
     {
-      "code": 6024,
+      "code": 6025,
       "name": "wrongSample",
       "msg": "the receipt is not the derived sample leaf of this batch"
     },
     {
-      "code": 6025,
+      "code": 6026,
       "name": "badProof",
       "msg": "the Merkle proof does not lead to the root"
     },
     {
-      "code": 6026,
+      "code": 6027,
       "name": "badReceipt",
       "msg": "malformed APOSTILLE-1 receipt"
     },
     {
-      "code": 6027,
+      "code": 6028,
       "name": "receiptMismatch",
       "msg": "the receipt names another notary or batch"
     },
     {
-      "code": 6028,
+      "code": 6029,
       "name": "gradeAboveNotary",
       "msg": "the receipt claims a grade above the notary's"
     },
     {
-      "code": 6029,
+      "code": 6030,
       "name": "afterBeyondBatch",
       "msg": "the receipt's after slot is later than its batch"
     },
     {
-      "code": 6030,
+      "code": 6031,
       "name": "faultedBatch",
       "msg": "the notary is faulted: batches from its fault seq on do not verify"
     },
     {
-      "code": 6031,
+      "code": 6032,
       "name": "needEpoch",
       "msg": "the batch left the ring: pass its epoch and an epoch proof"
     },
     {
-      "code": 6032,
+      "code": 6033,
       "name": "wrongEpoch",
       "msg": "wrong epoch account for this batch"
     },
     {
-      "code": 6033,
+      "code": 6034,
       "name": "epochNotReady",
       "msg": "this epoch is not ready to fold (batches missing or cosign window open)"
     },
     {
-      "code": 6034,
+      "code": 6035,
       "name": "epochOrder",
       "msg": "epochs fold in order"
     },
     {
-      "code": 6035,
+      "code": 6036,
       "name": "noSignature",
       "msg": "no Ed25519 instruction where expected"
     },
     {
-      "code": 6036,
+      "code": 6037,
       "name": "badSignatureLayout",
       "msg": "the Ed25519 instruction is not in the one accepted layout"
     },
     {
-      "code": 6037,
+      "code": 6038,
       "name": "wrongSigner",
       "msg": "signed by another key"
     },
     {
-      "code": 6038,
+      "code": 6039,
       "name": "wrongMessage",
       "msg": "the signed message is not the expected one"
     },
     {
-      "code": 6039,
+      "code": 6040,
       "name": "noFault",
       "msg": "no fault: the evidence is consistent"
     },
     {
-      "code": 6040,
+      "code": 6041,
       "name": "alreadyFaulted",
       "msg": "the notary is already faulted"
     },
     {
-      "code": 6041,
+      "code": 6042,
       "name": "badDeposit",
       "msg": "deposit outside the tab limits"
     },
     {
-      "code": 6042,
+      "code": 6043,
       "name": "badCap",
       "msg": "daily cap below one call's fee"
     },
     {
-      "code": 6043,
+      "code": 6044,
       "name": "tabClosing",
       "msg": "the tab is closing"
     },
     {
-      "code": 6044,
+      "code": 6045,
       "name": "tabNotClosable",
       "msg": "the tab is not closing or its close delay has not passed"
     },
     {
-      "code": 6045,
+      "code": 6046,
       "name": "notTabOwner",
       "msg": "not the tab's owner"
     },
     {
-      "code": 6046,
+      "code": 6047,
       "name": "meterBackwards",
       "msg": "a meter count went backwards"
     },
     {
-      "code": 6047,
+      "code": 6048,
       "name": "meterFull",
       "msg": "the tab's meter slots are full"
     },
     {
-      "code": 6048,
+      "code": 6049,
       "name": "exemptQuota",
       "msg": "over the holder-exempt quota for today"
     },
     {
-      "code": 6049,
+      "code": 6050,
       "name": "notExempt",
       "msg": "exempt calls on a tab that is not exempt"
     },
     {
-      "code": 6050,
+      "code": 6051,
       "name": "nothingToSettle",
       "msg": "nothing to settle"
     },
     {
-      "code": 6051,
+      "code": 6052,
       "name": "notHolder",
       "msg": "not a holder account of the root mint owned by the tab owner with enough tokens"
     },
     {
-      "code": 6052,
+      "code": 6053,
       "name": "noRootMint",
       "msg": "the root mint is not set"
     },
     {
-      "code": 6053,
+      "code": 6054,
       "name": "notOpsPayer",
       "msg": "only the notary's ops payer may draw"
     },
     {
-      "code": 6054,
+      "code": 6055,
       "name": "nothingToMove",
       "msg": "nothing to draw or withdraw"
     },
     {
-      "code": 6055,
+      "code": 6056,
       "name": "notWitness",
       "msg": "not this witness"
     },
     {
-      "code": 6056,
+      "code": 6057,
       "name": "stillLive",
       "msg": "live accounts remain: close them first"
     },
     {
-      "code": 6057,
+      "code": 6058,
       "name": "overflow",
       "msg": "arithmetic overflow"
     },
     {
-      "code": 6058,
+      "code": 6059,
       "name": "notEligible",
       "msg": "this witness may not vouch or cosign (bond, age or leaving)"
     },
     {
-      "code": 6059,
+      "code": 6060,
+      "name": "badSlotHashes",
+      "msg": "not the SlotHashes sysvar, or the seed slot is not in it"
+    },
+    {
+      "code": 6061,
       "name": "wrongRecipient",
       "msg": "wrong recipient"
     }
@@ -4631,6 +4644,10 @@ export type Apostille = {
             "type": "u64"
           },
           {
+            "name": "lastPostSlot",
+            "type": "u64"
+          },
+          {
             "name": "witnessAccrued",
             "docs": [
               "AP-26: witness-pool lamports from this notary's settles not yet assigned to a batch's witness budget."
@@ -4838,7 +4855,8 @@ export type Apostille = {
           {
             "name": "batchSlots",
             "docs": [
-              "Informational for the gateway (CONTRACT §3): a batch every `batch_slots` or at `max_leaves`."
+              "A batch every `batch_slots` or at `max_leaves`: post_batch refuses a batch sooner than `batch_slots` after the notary's previous",
+              "one unless it is full (AP-26: no stream of tiny batches)."
             ],
             "type": "u64"
           },
@@ -4850,6 +4868,14 @@ export type Apostille = {
             "name": "maxMergeSlots",
             "docs": [
               "Snapshotted into a notary at `propose_notary`."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "cosignDelay",
+            "docs": [
+              "AP-16: cosigns open `cosign_delay` slots after the post; the sample index derives from the hash of that slot (SlotHashes), which",
+              "the notary cannot know when it builds the batch. The window stays inside SlotHashes' 512 slots."
             ],
             "type": "u64"
           },

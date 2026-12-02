@@ -93,7 +93,14 @@ export type Consumer = {
       "accounts": [
         {
           "name": "claimer",
-          "writable": true
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "tab",
+          "docs": [
+            "The Apostille tab the sealed call was paid from (its owner must be the claimer)."
+          ]
         },
         {
           "name": "bounty",
@@ -251,12 +258,10 @@ export type Consumer = {
         {
           "name": "requestCommit",
           "type": {
-            "option": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
+            "array": [
+              "u8",
+              32
+            ]
           }
         },
         {
@@ -309,8 +314,8 @@ export type Consumer = {
     },
     {
       "code": 6002,
-      "name": "used",
-      "msg": "the receipt was already used"
+      "name": "notClaimersTab",
+      "msg": "the sealed call was not paid from the claimer's own tab"
     }
   ],
   "types": [
@@ -347,12 +352,10 @@ export type Consumer = {
           {
             "name": "requestCommit",
             "type": {
-              "option": {
-                "array": [
-                  "u8",
-                  32
-                ]
-              }
+              "array": [
+                "u8",
+                32
+              ]
             }
           },
           {
@@ -446,6 +449,140 @@ export type Consumer = {
                 ]
               }
             }
+          }
+        ]
+      }
+    },
+    {
+      "name": "meter",
+      "docs": [
+        "A notary's cumulative meter on a tab (CONTRACT §8): settles carry cumulative counts, so a replay moves nothing."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "notary",
+            "docs": [
+              "notary index + 1 (0 = empty slot)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "paid",
+            "type": "u64"
+          },
+          {
+            "name": "exempt",
+            "type": "u64"
+          },
+          {
+            "name": "tokensIn",
+            "type": "u64"
+          },
+          {
+            "name": "tokensOut",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tab",
+      "docs": [
+        "`[\"tab\", owner, id u64]`: a prepaid tab in SOL. Lamports = rent + deposit - settled, always."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "id",
+            "type": "u64"
+          },
+          {
+            "name": "mint",
+            "docs": [
+              "Zero = SOL (USDC vaults are phase 1.5)."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "deposit",
+            "type": "u64"
+          },
+          {
+            "name": "settled",
+            "type": "u64"
+          },
+          {
+            "name": "fee",
+            "docs": [
+              "Lamports per call, snapshotted at open (a settle charges min(this, the config's))."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "sessionKeyHash",
+            "docs": [
+              "sha256(session public key): the gateway checks tab tokens against it."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "dailyCap",
+            "type": "u64"
+          },
+          {
+            "name": "day",
+            "type": "u64"
+          },
+          {
+            "name": "spentToday",
+            "type": "u64"
+          },
+          {
+            "name": "minGrade",
+            "docs": [
+              "AP-11: only notaries of at least this grade settle this tab (chosen at open; 1 = A by default in clients once A exists)."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "closeAt",
+            "docs": [
+              "0 = open; else the slot from which `close_tab` runs."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "openedSlot",
+            "type": "u64"
+          },
+          {
+            "name": "meters",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "meter"
+                  }
+                },
+                4
+              ]
+            }
+          },
+          {
+            "name": "bump",
+            "type": "u8"
           }
         ]
       }

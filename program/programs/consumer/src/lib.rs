@@ -1,10 +1,11 @@
 //! An example Apostille consumer: a bounty that pays only for a sealed answer.
 //!
 //! The creator escrows lamports with a policy: the exact model that must have answered (sha256 of the model string the provider
-//! reported), the least grade, the least number of witness cosigns, and optionally the exact request commit (so only an answer to
-//! this question counts). `claim` CPIs `apostille::verify` with the receipt and its proof; the payout moves only if Apostille's return
-//! data, read straight from the runtime and checked to come from the Apostille program itself, meets the policy. `check` runs the same
-//! CPI without money and logs what came back (the lab uses it).
+//! reported), the least grade, the least number of witness cosigns, and the exact request commit (only an answer to this question
+//! counts). `claim` CPIs `apostille::verify` with the receipt and its proof; the payout moves only if Apostille's return data, read
+//! straight from the runtime and checked to come from the Apostille program itself, meets the policy, and only to the claimer who
+//! signs and whose own Apostille tab paid for the sealed call (AP-31: a receipt seen in flight cannot be claimed by someone else).
+//! `check` runs the same CPI without money and logs what came back (the lab uses it).
 //!
 //! Copy this pattern: never trust return data without checking its program id (Anchor's `Return::get` does not), and pass the
 //! Apostille program as the program you CPI (Anchor's CPI helper pins its id).
@@ -21,8 +22,8 @@ pub enum ConsumerError {
     NoReturn,
     #[msg("the receipt does not meet this bounty's policy")]
     Policy,
-    #[msg("the receipt was already used")]
-    Used,
+    #[msg("the sealed call was not paid from the claimer's own tab")]
+    NotClaimersTab,
 }
 
 fn verify_cpi<'info>(
@@ -48,7 +49,7 @@ fn verify_cpi<'info>(
 pub mod consumer {
     use super::*;
 
-    pub fn open_bounty(ctx: Context<OpenBounty>, id: u64, model_hash: [u8; 32], min_grade: u8, min_witnesses: u8, request_commit: Option<[u8; 32]>, lamports: u64) -> Result<()> {
+    pub fn open_bounty(ctx: Context<OpenBounty>, id: u64, model_hash: [u8; 32], min_grade: u8, min_witnesses: u8, request_commit: [u8; 32], lamports: u64) -> Result<()> {
         anchor_lang::system_program::transfer(
             CpiContext::new(ctx.accounts.system_program.key(), anchor_lang::system_program::Transfer { from: ctx.accounts.creator.to_account_info(), to: ctx.accounts.bounty.to_account_info() }),
             lamports,
@@ -84,8 +85,9 @@ pub mod consumer {
             && r.grade >= b.min_grade
             && r.witnesses >= b.min_witnesses
             && !r.notary_faulted
-            && b.request_commit.map_or(true, |c| c == r.request_commit);
+            && b.request_commit == r.request_commit;
         require!(ok, ConsumerError::Policy);
+        require!(r.tab == a.tab.key() && a.tab.owner == a.claimer.key(), ConsumerError::NotClaimersTab);
         msg!("sealed answer accepted: leaf {:?} batch {} grade {} witnesses {}", &r.leaf[..8], r.batch_seq, r.grade, r.witnesses);
         let pay = b.lamports;
         let bi = a.bounty.to_account_info();
@@ -121,7 +123,7 @@ pub struct Bounty {
     pub model_hash: [u8; 32],
     pub min_grade: u8,
     pub min_witnesses: u8,
-    pub request_commit: Option<[u8; 32]>,
+    pub request_commit: [u8; 32],
     pub lamports: u64,
     pub bump: u8,
 }
@@ -149,9 +151,10 @@ pub struct OpenBounty<'info> {
 
 #[derive(Accounts)]
 pub struct Claim<'info> {
-    /// CHECK: receives the escrow
     #[account(mut)]
-    pub claimer: UncheckedAccount<'info>,
+    pub claimer: Signer<'info>,
+    /// The Apostille tab the sealed call was paid from (its owner must be the claimer).
+    pub tab: Box<Account<'info, apostille::state::Tab>>,
     #[account(mut, close = creator, has_one = creator, seeds = [b"bounty", creator.key().as_ref(), &bounty.id.to_le_bytes()], bump = bounty.bump)]
     pub bounty: Account<'info, Bounty>,
     /// CHECK: the bounty's creator (gets the rent back)

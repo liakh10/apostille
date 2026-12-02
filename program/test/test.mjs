@@ -53,8 +53,8 @@ let cfg = await ap.fetch('config', K.config);
 ok(cfg && cfg.admin.equals(admin.publicKey) && cfg.dev.equals(admin.publicKey) && cfg.genesisRequired && Number(cfg.params.feePerCall) === 50_000 && cfg.params.epochBatches === 4, 'init_config: admin = dev = the authority, launch params, genesis rule on');
 const P = { ...cfg.params };
 const test = {
-  ...P, closeDelay: new BN(5), maxMergeSlots: new BN(8), cosignWindow: new BN(6), epochBatches: 4, measurementDelay: new BN(3), notaryDelay: new BN(3),
-  unbondSlots: new BN(3), witnessUnbond: new BN(3), vouchAge: new BN(0), maxLeaves: 8, bondTarget: new BN(SOL / 10), daySlots: new BN(100_000), exemptSlots: new BN(1_000),
+  ...P, closeDelay: new BN(5), maxMergeSlots: new BN(8), cosignWindow: new BN(15), epochBatches: 4, measurementDelay: new BN(3), notaryDelay: new BN(3),
+  unbondSlots: new BN(3), witnessUnbond: new BN(3), vouchAge: new BN(0), maxLeaves: 8, batchSlots: new BN(1), bondTarget: new BN(SOL / 10), daySlots: new BN(100_000), exemptSlots: new BN(1_000),
 };
 await refused(send(admin, [await m.setParams({ ...test, opsBps: 5000 }).accountsPartial({ admin: admin.publicKey, config: K.config }).instruction()], 'bad split'), 'BadParams', 'set_params: the split must sum to 10,000');
 await refused(send(admin, [await m.setParams({ ...test, faultBps: 5000 }).accountsPartial({ admin: admin.publicKey, config: K.config }).instruction()], 'bad fault'), 'BadParams', 'set_params: fault_bps capped at 2,500');
@@ -149,7 +149,7 @@ const postIxs = async (nkp, log, seq, b, first, last, signer = nkp, msgOverride 
   ap.ed25519(signer, msgOverride || A.headMsg(PID, nkp.publicKey, seq, b.size, b.root, first, last)),
   await m.postBatch(new BN(seq), [...b.root], b.size, new BN(first), new BN(last)).accountsPartial({ payer: admin.publicKey, config: K.config, notary: K.notary(nkp.publicKey), batchLog: log, instructions: K.instructions }).instruction(),
 ];
-const post = async (nkp, log, seq, b) => { const s = (await slot()) - 1; return send(admin, await postIxs(nkp, log, seq, b, s, s), `post ${seq}`); };
+const post = async (nkp, log, seq, b) => { await waitSlots(1); const s = (await slot()) - 1; return send(admin, await postIxs(nkp, log, seq, b, s, s), `post ${seq}`); };
 let s0 = (await slot()) - 2;
 const b0 = mkBatch(nB.publicKey, 0, 5, i => ({ after: s0, tab: tab0, ...(i === 4 ? { flags: A.FLAGS.salted | A.gradeBits(1) } : {}), ...(i === 3 ? { after: s0 + 100_000 } : {}) }));
 await refused(send(admin, [await m.postBatch(new BN(0), [...b0.root], 5, new BN(s0), new BN(s0)).accountsPartial({ payer: admin.publicKey, config: K.config, notary: K.notary(nB.publicKey), batchLog: logB, instructions: K.instructions }).instruction()], 'nosig'), 'NoSignature', 'post_batch: without the notary\'s signed head');
@@ -170,6 +170,12 @@ let L = await ap.batchLog(logB);
 let e0 = L.find(0);
 ok(e0 && Buffer.from(e0.root).equals(b0.root) && e0.size === 5 && e0.cosigns === 0 && L.ring === 16 && L.size === batchLogSpace('quick'), 'post_batch: batch 0 in the ring (root, size, quick ring 16)');
 ok(Number((await ap.fetch('notary', K.notary(nB.publicKey))).nextSeq) === 1 && Number((await ap.fetch('config', K.config)).counters.batches) === 1, 'post_batch: next_seq and the batches counter advance');
+{
+  // AP-26: a non-full batch sooner than batch_slots after the previous one is refused; a full one is not
+  await send(admin, [await m.setParams({ ...test, batchSlots: new BN(1000) }).accountsPartial({ admin: admin.publicKey, config: K.config }).instruction()], 'slow');
+  await refused(post(nB, logB, 1, mkBatch(nB.publicKey, 1, 2, () => ({ after: 2 }))), 'TooSoon', 'post_batch: a small batch sooner than batch_slots is refused (AP-26)');
+  await send(admin, [await m.setParams(test).accountsPartial({ admin: admin.publicKey, config: K.config }).instruction()], 'fast');
+}
 
 /* ---------------- verify ---------------- */
 section('verify');
@@ -241,7 +247,7 @@ await refused(send(opsB, await settleIxs(nB, tab0, await gen(tab0), 200, 5, 1000
 // a big tab: ops beyond the bond target (0.1 SOL in the test params) becomes ops earnings
 await send(opsB, await settleIxs(nB, tab2, await gen(tab2), 10_000, 0, 0, 0), 'big');
 NB = await ap.fetch('notary', K.notary(nB.publicKey));
-ok(Number(NB.bond) === SOL / 10 && Number(NB.opsEarned) === 0.55 * 0.5 * SOL + 275_000 - SOL / 10, 'settle: ops share past bond_target goes to ops earnings');
+ok(Number(NB.bond) === SOL / 10 && Number(NB.opsEarned) === 0.55 * 0.5 * SOL + 100 * 27_500 - SOL / 10, 'settle: ops share past bond_target goes to ops earnings');
 await refused(send(other, [await m.drawOps(new BN(1000)).accountsPartial({ opsPayer: other.publicKey, config: K.config, notary: K.notary(nB.publicKey) }).instruction()], 'draw'), 'NotOpsPayer', 'draw_ops: only the notary\'s ops payer');
 {
   const before = await lam(opsB.publicKey);
@@ -277,13 +283,17 @@ await refused(send(opsB, await settleIxs(nB, tab0, await gen(tab0), 200, 6, 1000
 
 /* ---------------- cosign ---------------- */
 section('cosign');
-const cosignIx = async (wk, nk, log, seq, receipt, proof) => m.cosign(new BN(seq), Buffer.from(receipt), proof.map(p => [...p])).accountsPartial({ key: wk.publicKey, config: K.config, witness: K.witness(wk.publicKey), notary: K.notary(nk), batchLog: log, witnessPool: K.pool(1) }).instruction();
-const cosignFor = async (wk, nk, log, seq) => { const b = batches.get(`${nk.toBase58()}/${seq}`); const i = A.sampleIndex(b.root, wk.publicKey, b.size); return cosignIx(wk, nk, log, seq, b.receipts[i], proofOf(b, i)); };
+const cosignIx = async (wk, nk, log, seq, receipt, proof) => m.cosign(new BN(seq), Buffer.from(receipt), proof.map(p => [...p])).accountsPartial({ key: wk.publicKey, config: K.config, witness: K.witness(wk.publicKey), notary: K.notary(nk), batchLog: log, witnessPool: K.pool(1), slotHashes: web3.SYSVAR_SLOT_HASHES_PUBKEY }).instruction();
+const seedOf = async (log, seq) => { for (let i = 0; i < 40; i++) { const s = await ap.sampleSeed(log, seq, 2); if (s) return s; await sleep(300); } throw Error('no seed'); };
+const sampleOf = async (wk, nk, log, seq) => { const b = batches.get(`${nk.toBase58()}/${seq}`); return A.sampleIndex(await seedOf(log, seq), b.root, wk.publicKey, b.size); };
+const cosignFor = async (wk, nk, log, seq) => { const b = batches.get(`${nk.toBase58()}/${seq}`); const i = await sampleOf(wk, nk, log, seq); return cosignIx(wk, nk, log, seq, b.receipts[i], proofOf(b, i)); };
 // fresh batch 1 of B (the cosign window of batch 0 may be over)
 const b1 = mkBatch(nB.publicKey, 1, 6, () => ({ after: 2, tab: tab0 }));
 await post(nB, logB, 1, b1);
 {
-  const i0 = A.sampleIndex(b1.root, w[0].publicKey, 6), wrong = (i0 + 1) % 6;
+  await refused(send(w[0], [await cosignIx(w[0], nB.publicKey, logB, 1, b1.receipts[0], proofOf(b1, 0))], 'early'), 'TooEarly', 'cosign: not before cosign_delay slots after the post (AP-16)');
+  await waitSlots(3);
+  const i0 = await sampleOf(w[0], nB.publicKey, logB, 1), wrong = (i0 + 1) % 6;
   await refused(send(w[0], [await cosignIx(w[0], nB.publicKey, logB, 1, b1.receipts[wrong], proofOf(b1, wrong))], 'wrong'), 'WrongSample', 'cosign: only the sample leaf derived from the root and the witness key');
   await refused(send(w[0], [await cosignIx(w[0], nB.publicKey, logB, 1, b1.receipts[i0], proofOf(b1, wrong))], 'proof'), 'BadProof', 'cosign: the sample leaf must prove into the root');
   const pool0 = await ap.fetch('pool', K.pool(1));
@@ -298,13 +308,14 @@ await post(nB, logB, 1, b1);
   L = await ap.batchLog(logB);
   const e1 = L.find(1);
   ok(e1.cosigns === 2 && Buffer.from(e1.signersHash).equals(A.signersHash([w[0].publicKey, w[1].publicKey])) && JSON.stringify(L.cosign(1).signers) === '[0,1]', 'cosign: count 2, signers_hash chain = sha256(sha256(0^32 || w0) || w1) (FZ-04), indexes kept');
+  ok(L.cosign(1).seed.some(x => x), 'cosign: the first cosign stores the slot-hash seed in the cosign entry');
   v = await verifyRes(nB.publicKey, logB, b1.receipts[2], proofOf(b1, 2), null, null, [K.witness(w[0].publicKey), K.witness(w[1].publicKey), K.witness(w[2].publicKey)]);
   ok(v.r && v.r.witnesses === 2 && !v.r.witnessed && v.r.signersKnown && JSON.stringify(v.r.signers) === '[0,1]' && Number(v.r.signersBond) === SOL / 5 && Buffer.from(v.r.signersHash).equals(e1.signersHash), 'verify: cosigner set, its hash and the bonds of the passed cosigners (a non-cosigner is ignored)', v.err + v.logs);
   const before = await lam(wOwner[0]);
   await refused(send(w[1], [await m.claimWitness().accountsPartial({ key: w[1].publicKey, config: K.config, witness: K.witness(w[1].publicKey), owner: wOwner[0], witnessPool: K.pool(1) }).instruction()], 'claim wrong'), 'WrongRecipient', 'claim_witness: only to the witness\'s owner');
   await send(w[0], [await m.claimWitness().accountsPartial({ key: w[0].publicKey, config: K.config, witness: K.witness(w[0].publicKey), owner: wOwner[0], witnessPool: K.pool(1) }).instruction()], 'claim');
   ok((await lam(wOwner[0])) - before === expect && Number((await ap.fetch('witness', K.witness(w[0].publicKey))).earned) === 0, 'claim_witness: the earnings to the owner');
-  await waitSlots(7);
+  await waitSlots(16);
   await refused(send(w[2], [await cosignFor(w[2], nB.publicKey, logB, 1)], 'late'), 'CosignClosed', 'cosign: not after cosign_window');
 }
 
@@ -315,7 +326,7 @@ await refused(send(admin, [await foldIx(nB.publicKey, logB, 0)], 'early'), 'Epoc
 for (const s of [2, 3]) await post(nB, logB, s, mkBatch(nB.publicKey, s, s, () => ({ after: 2 })));
 await refused(send(admin, [await foldIx(nB.publicKey, logB, 1)], 'order'), 'EpochOrder', 'fold_epoch: in order');
 await refused(send(admin, [await foldIx(nB.publicKey, logB, 0)], 'window'), 'EpochNotReady', 'fold_epoch: not while a cosign window is open');
-await waitSlots(7);
+await waitSlots(16);
 await send(admin, [await foldIx(nB.publicKey, logB, 0)], 'fold 0');
 {
   L = await ap.batchLog(logB);
@@ -326,7 +337,7 @@ await send(admin, [await foldIx(nB.publicKey, logB, 0)], 'fold 0');
 // fill the ring (16): seqs 4..15, then 16 overwrites seq 0 (epoch 0 folded), then 20 would overwrite seq 4 (epoch 1 not folded)
 for (let s = 4; s <= 19; s++) await post(nB, logB, s, mkBatch(nB.publicKey, s, 1 + (s % 3), () => ({ after: 2 })));
 await refused(post(nB, logB, 20, mkBatch(nB.publicKey, 20, 1, () => ({ after: 2 }))), 'FoldFirst', 'post_batch: a ring slot of an unfolded epoch is never overwritten (FZ-05)');
-await waitSlots(7);
+await waitSlots(16);
 for (const n of [1, 2]) await send(admin, [await foldIx(nB.publicKey, logB, n)], 'fold ' + n);
 await post(nB, logB, 20, batches.get(`${nB.publicKey.toBase58()}/20`));
 L = await ap.batchLog(logB);
@@ -363,9 +374,9 @@ await send(admin, [await foldIx(nB.publicKey, logB, 3)], 'fold 3');
   ok(Buffer.from(EP.root).equals(A.merkleRoot(leaves)), 'epoch 2 root = the batch leaves of its ring entries');
 }
 // evict 5..11 by posting 21..27 after folding epoch 4 (16..19) when ready
-await waitSlots(7);
+await waitSlots(16);
 await send(admin, [await foldIx(nB.publicKey, logB, 4)], 'fold 4');
-for (let s = 21; s <= 27; s++) await post(nB, logB, s, mkBatch(nB.publicKey, s, 2, () => ({ after: 2 })));
+for (let s = 21; s <= 27; s++) await post(nB, logB, s, mkBatch(nB.publicKey, s, 2, () => ({ after: 2, tab: s === 27 ? tab0 : null })));
 L = await ap.batchLog(logB);
 ok(!L.find(9) && L.find(12), 'batches 5..11 left the ring');
 {
@@ -384,18 +395,22 @@ ok(!L.find(9) && L.find(12), 'batches 5..11 left the ring');
 /* ---------------- the consumer's bounty ---------------- */
 section('consumer bounty');
 {
-  const claimer = Keypair.generate().publicKey;
-  const modelHash = [...H(Buffer.from('claude-haiku-5-5-20261015'))];
-  const openB = async (id, mh, minW) => cons.m.openBounty(new BN(id), mh, 0, minW, null, new BN(SOL / 2)).accountsPartial({ creator: owner.publicKey, bounty: cons.K.tab ? PublicKey.findProgramAddressSync([Buffer.from('bounty'), owner.publicKey.toBuffer(), new BN(id).toArrayLike(Buffer, 'le', 8)], C)[0] : null }).instruction();
-  const bountyAddr = id => PublicKey.findProgramAddressSync([Buffer.from('bounty'), owner.publicKey.toBuffer(), new BN(id).toArrayLike(Buffer, 'le', 8)], C)[0];
-  await send(owner, [await openB(0, modelHash, 0)], 'bounty 0');
-  await send(owner, [await openB(1, [...H('gpt-6')], 0)], 'bounty 1');
+  const creator = await fresh(5);
+  const modelHash = [...H(Buffer.from('claude-haiku-5-5-20261015'))], task = [...H('req 27 0')];
+  const bountyAddr = id => PublicKey.findProgramAddressSync([Buffer.from('bounty'), creator.publicKey.toBuffer(), new BN(id).toArrayLike(Buffer, 'le', 8)], C)[0];
+  const openB = async (id, mh, rc) => cons.m.openBounty(new BN(id), mh, 0, 0, rc, new BN(SOL / 2)).accountsPartial({ creator: creator.publicKey, bounty: bountyAddr(id) }).instruction();
+  await send(creator, [await openB(0, modelHash, task)], 'bounty 0');
+  await send(creator, [await openB(1, [...H('gpt-6')], task)], 'bounty 1');
+  await send(creator, [await openB(2, modelHash, [...H('another question')])], 'bounty 2');
   const b = batches.get(`${nB.publicKey.toBase58()}/27`);
-  const claimIx = async (id, apostille = PID) => cons.m.claim(Buffer.from(b.receipts[0]), proofOf(b, 0).map(p => [...p]), null).accountsPartial({ claimer, bounty: bountyAddr(id), creator: owner.publicKey, apostille, config: K.config, notary: K.notary(nB.publicKey), batchLog: logB, epoch: null }).instruction();
-  await refused(send(admin, [await claimIx(1)], 'policy'), 'Policy', 'consumer: a sealed answer from another model does not pay');
-  await refused(send(admin, [await claimIx(0, Keypair.generate().publicKey)], 'spoof'), 'InvalidProgramId', 'consumer: a fake Apostille program id is refused by the CPI account check');
-  await send(admin, [await claimIx(0)], 'claim');
-  ok((await lam(claimer)) === BigInt(SOL / 2) && !(await conn.getAccountInfo(bountyAddr(0))), 'consumer: the sealed answer pays 0.5 SOL by CPI verify; the bounty closes');
+  const claimIx = async (id, claimer, apostille = PID) => cons.m.claim(Buffer.from(b.receipts[0]), proofOf(b, 0).map(p => [...p]), null).accountsPartial({ claimer: claimer.publicKey, tab: tab0, bounty: bountyAddr(id), creator: creator.publicKey, apostille, config: K.config, notary: K.notary(nB.publicKey), batchLog: logB, epoch: null }).instruction();
+  await refused(send(owner, [await claimIx(1, owner)], 'policy'), 'Policy', 'consumer: a sealed answer from another model does not pay');
+  await refused(send(owner, [await claimIx(2, owner)], 'task'), 'Policy', 'consumer: a sealed answer to another question (request_commit) does not pay');
+  await refused(send(other, [await claimIx(0, other)], 'steal'), 'NotClaimersTab', 'consumer: a receipt seen in flight cannot be claimed by someone else: the call was not paid from their tab (AP-31)');
+  await refused(send(owner, [await claimIx(0, owner, Keypair.generate().publicKey)], 'spoof'), 'InvalidProgramId', 'consumer: a fake Apostille program id is refused by the CPI account check');
+  const o0 = await lam(owner.publicKey);
+  await send(owner, [await claimIx(0, owner)], 'claim');
+  ok((await lam(owner.publicKey)) - o0 === BigInt(SOL / 2) - 5000n && !(await conn.getAccountInfo(bountyAddr(0))), 'consumer: the claimer whose tab paid the sealed call gets 0.5 SOL by CPI verify; the bounty closes');
 }
 
 /* ---------------- the vectors on chain ---------------- */
@@ -414,9 +429,12 @@ section('vectors on chain');
   batches.set(`${vn.publicKey.toBase58()}/${V.batch.seq}`, vb);
   ok(vb.receipts.every((r, i) => A.leafHash(r).equals(vb.leaves[i])) && A.merkleRoot(vb.leaves).equals(vb.root), 'vectors: leaves and root recompute');
   await post(vn, vlog, V.batch.seq, vb);
-  const smp = V.cosign_samples[0];
+  await waitSlots(3);
+  const si = await sampleOf(vw1, vn.publicKey, vlog, V.batch.seq);
   await send(vw1, [await cosignFor(vw1, vn.publicKey, vlog, V.batch.seq)], 'cosign vectors');
-  ok(A.sampleIndex(vb.root, vw1.publicKey, 5) === smp.index && (await ap.batchLog(vlog)).find(V.batch.seq).cosigns === 1, `vectors: the program parses the vector receipt at sample index ${smp.index}, its leaf and proof (cosign accepted)`);
+  ok((await ap.batchLog(vlog)).find(V.batch.seq).cosigns === 1, `vectors: the program parses the vector receipt at sample index ${si}, its leaf and proof (cosign accepted)`);
+  const smp = V.cosign_samples[0];
+  ok(A.sampleIndex(Buffer.from(smp.seed, 'hex'), Buffer.from(smp.root, 'hex'), Buffer.from(smp.witness, 'hex'), smp.size) === smp.index, 'vectors: the cosign sample (APOSTILLE-COSIGN-2 with seed) recomputes');
   const pr = V.batch.promises[1];
   const omitIx = async (seq, index, leaf, issue, other_, proof) => m.proveOmission(new BN(seq), index, [...leaf], new BN(issue), [...other_], proof.map(p => [...p])).accountsPartial({ prover: admin.publicKey, recipient: admin.publicKey, config: K.config, notary: K.notary(vn.publicKey), batchLog: vlog, fidelity: K.pool(2), instructions: K.instructions }).instruction();
   await refused(send(admin, [ap.ed25519Sig(vn.publicKey, Buffer.from(pr.sig, 'hex'), Buffer.from(pr.msg, 'hex')), await omitIx(V.batch.seq, 1, vb.leaves[1], pr.issue_slot, vb.leaves[1], proofOf(vb, 1))], 'v promise'), 'NoFault', 'vectors: the vector promise signature (135 B) is accepted as the program\'s promise message (and shows no fault)');
@@ -456,7 +474,7 @@ const promiseIx = (f, seq, index, leaf, issue, signer = f) => ap.ed25519(signer,
   await refused(send(other, [promiseIx(f, 0, 7, H('lost'), 5, other), await omit(7, H('lost'), 5, H('x'), [])], 'signer'), 'WrongSigner', 'prove_omission: a promise signed by another key proves nothing');
   const NF = await ap.fetch('notary', K.notary(f.publicKey));
   const forfeited = BigInt(NF.bond.toString()) + BigInt(NF.opsEarned.toString());
-  const fund0 = await lam(K.pool(2)), fundFree0 = fund0 - BigInt(await conn.getMinimumBalanceForRentExemption(8 + 25));
+  const fund0 = await lam(K.pool(2)), fundFree0 = fund0 - BigInt(await conn.getMinimumBalanceForRentExemption((await conn.getAccountInfo(K.pool(2))).data.length));
   await send(other, [promiseIx(f, 0, 7, H('lost'), 5), await omit(7, H('lost'), 5, H('x'), [])], 'omission');
   const NF2 = await ap.fetch('notary', K.notary(f.publicKey));
   const bounty = [10n * BigInt(SOL), fundFree0 * 1000n / 10000n, forfeited].reduce((a, b) => (a < b ? a : b));
@@ -539,7 +557,7 @@ section('treasury, pools, tab close');
   await send(admin, [await m.withdrawTreasury().accountsPartial({ admin: admin.publicKey, config: K.config, treasury: K.pool(3), dev: admin.publicKey }).instruction()], 'treasury');
   const tre2 = await ap.fetch('pool', K.pool(3));
   ok(BigInt(tre2.outflow.toString()) === BigInt(tre.inflow.toString()) && (await lam(admin.publicKey)) - d0 === BigInt(tre.inflow.toString()) - 5000n, 'withdraw_treasury: the treasury\'s free lamports to the dev');
-  const rent = BigInt(await conn.getMinimumBalanceForRentExemption(8 + 25));
+  const rent = BigInt(await conn.getMinimumBalanceForRentExemption((await conn.getAccountInfo(K.pool(1))).data.length));
   let inv = true;
   for (const k of [1, 2, 3]) { const p = await ap.fetch('pool', K.pool(k)); inv &&= (await lam(K.pool(k))) === rent + BigInt(p.inflow.toString()) - BigInt(p.outflow.toString()); }
   ok(inv, 'every pool holds exactly rent + inflow - outflow');

@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 
 export const TAGS = {
   leaf: 'APOSTILLE-1', promise: 'APOSTILLE-PROMISE-1', head: 'APOSTILLE-HEAD-1', notary: 'APOSTILLE-NOTARY-1',
-  tab: 'APOSTILLE-TAB-1', cosign: 'APOSTILLE-COSIGN-1', batch: 'APOSTILLE-BATCH-2', settle: 'APOSTILLE-SETTLE-1',
+  tab: 'APOSTILLE-TAB-1', cosign: 'APOSTILLE-COSIGN-2', batch: 'APOSTILLE-BATCH-2', settle: 'APOSTILLE-SETTLE-1',
 };
 export const MODEL_MAX = 64;
 export const RECEIPT_FIXED = 277;
@@ -95,7 +95,8 @@ export const settleMsg = (programId, tab, generation, paid, exempt, tokensIn, to
 export const batchLeaf = (seq, size, root, postedSlot, cosigns, signersHash) => sha256(u8(0), TAGS.batch, u64(seq), u32(size), h32(root, 'root'), u64(postedSlot), u8(cosigns), h32(signersHash, 'signers_hash'));
 /** the cosigner chain: h0 = 32 zero bytes, h(i+1) = sha256(h(i) || witness pubkey), in cosign order */
 export const signersHash = witnesses => witnesses.reduce((h, w) => sha256(h, pk(w, 'witness')), Buffer.alloc(32));
-export const sampleIndex = (root, witness, size) => sha256(TAGS.cosign, h32(root, 'root'), pk(witness, 'witness')).readUInt32LE(0) % size;
+/** AP-16: seed = SlotHashes hash of the oldest slot >= posted_slot + cosign_delay (the cosign entry keeps it from the first cosign) */
+export const sampleIndex = (seed, root, witness, size) => sha256(TAGS.cosign, h32(seed, 'seed'), h32(root, 'root'), pk(witness, 'witness')).readUInt32LE(0) % size;
 export const notaryReportData = (programId, notary) => sha256(TAGS.notary, pk(programId, 'program'), pk(notary, 'notary'));
 
 /** CONTRACT §8: ops, witnesses, Fidelity Fund rounded down (u128 math), the treasury takes the rest */

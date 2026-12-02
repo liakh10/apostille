@@ -38,6 +38,8 @@ pub enum ApostilleError {
     BadSeq,
     #[msg("batch size outside 1..=max_leaves")]
     BadSize,
+    #[msg("too soon after the previous batch (batch_slots) for a batch that is not full")]
+    TooSoon,
     #[msg("after slots must satisfy first <= last <= now")]
     BadAfterRange,
     #[msg("the ring slot still holds a batch of an epoch not folded yet: fold it first")]
@@ -120,6 +122,8 @@ pub enum ApostilleError {
     Overflow,
     #[msg("this witness may not vouch or cosign (bond, age or leaving)")]
     NotEligible,
+    #[msg("not the SlotHashes sysvar, or the seed slot is not in it")]
+    BadSlotHashes,
     #[msg("wrong recipient")]
     WrongRecipient,
 }

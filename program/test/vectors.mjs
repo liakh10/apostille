@@ -71,7 +71,8 @@ const epochBatches = [0, 1, 2, 3].map(j => ({ seq: 8 + j, size: j + 1, root: hex
 const eLeaves = epochBatches.map(b => A.batchLeaf(b.seq, b.size, Buffer.from(b.root, 'hex'), b.posted_slot, b.cosigns, Buffer.from(b.signers_hash, 'hex')));
 const epoch = { n: 2, epoch_batches: 4, first_seq: 8, batches: epochBatches.map((b, j) => ({ ...b, batch_leaf: hex(eLeaves[j]), path: A.inclusionProof(j, eLeaves).map(hex) })), root: hex(A.merkleRoot(eLeaves)) };
 
-const samples = [[w1, SIZE], [w2, SIZE], [w1, 1], [w2, 4096]].map(([w, size]) => ({ root: hex(root), witness: w.public_hex, size, index: A.sampleIndex(root, w.k.publicKey, size) }));
+const SEED = A.sha256('slot hash of posted_slot + cosign_delay');
+const samples = [[w1, SIZE], [w2, SIZE], [w1, 1], [w2, 4096]].map(([w, size]) => ({ seed: hex(SEED), root: hex(root), witness: w.public_hex, size, index: A.sampleIndex(SEED, root, w.k.publicKey, size) }));
 const splits = [0, 1, 9, 50_000, 99_999, 1_000_000_007, 18_000_000_000_000_000_000n].map(a => { const s = A.feeSplit(a); return { amount: String(a), ops: String(s.ops), witness: String(s.witness), fidelity: String(s.fidelity), treasury: String(s.treasury) }; });
 
 const v = {
