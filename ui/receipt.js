@@ -160,6 +160,7 @@ async function main() {
   if (id === 'specimen') {
     // the sample stamp from the home page: drawn from built-in values, no API call, nothing to verify
     drawStamp(SPECIMEN, true);
+    $('[data-rerun]').hidden = true;   // nothing to run again on sample values
     $('[data-rstate]').textContent = 'Specimen: sample values, not a real call. Every real receipt has a page like this one, with its checks.';
     $('[data-checks]').innerHTML = `<li data-ok="null">${ICON.null}<span class="lbl">Nothing to verify on a specimen</span><span class="det">a real receipt runs every check here: leaf, promise, inclusion, signed head, batch on chain, witnesses, grade</span></li>`;
     return;

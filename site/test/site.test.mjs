@@ -46,13 +46,24 @@ test('stamp: impressions never cover text (row 9 value ends before the impressio
   }
 });
 
-test('stamp: the specimen is stamped SPECIMEN, never WITNESSED, and says sample on its footer', () => {
+test('stamp: the specimen carries no label stamp and no WITNESSED impression; its footer says sample', () => {
   for (const layout of ['wide', 'tall']) {
     const svg = stampSVG(normalize(SPECIMEN), { layout, specimen: true });
-    assert.match(svg, />SPECIMEN</);
+    assert.doesNotMatch(svg, /class="st-wit/);   // no second impression of any kind
     assert.doesNotMatch(svg, />WITNESSED</);
     assert.match(svg, /SAMPLE VALUES, NOT A REAL CALL/);
   }
+});
+
+test('host: a *.vercel.app deployment address is never printed on a stamp or a card', () => {
+  for (const host of ['apostille-sol.vercel.app', 'https://x-y-z.vercel.app/']) {
+    const svg = stampSVG(normalize(SPECIMEN), { layout: 'wide', specimen: true, host });
+    assert.doesNotMatch(svg, /vercel\.app/);
+    assert.match(svg, />\/r\/specimen</);
+    assert.doesNotMatch(cardSVG(null, { host }), /vercel\.app/);
+    assert.doesNotMatch(cardSVG(SPECIMEN, { specimen: true, host }), /vercel\.app/);
+  }
+  assert.match(cardSVG(SPECIMEN, { specimen: true, host: 'apostille.example' }), /apostille\.example\/r\/specimen/);
 });
 
 test('stamp: the exact model is one line, cut at the edge, the full string kept in a tooltip', () => {

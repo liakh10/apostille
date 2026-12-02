@@ -3,7 +3,7 @@
 import { stampSVG, normalize } from './stamp.js';
 import { SPECIMEN } from './specimen.js';
 export { SPECIMEN };
-import { esc, group, fit } from './fmt.js';
+import { esc, group, fit, publicHost } from './fmt.js';
 
 export const CARD_W = 1200, CARD_H = 630;
 
@@ -16,7 +16,8 @@ function tint() {
 }
 
 /** view: a /v1 receipt (or null for the site card); host: the domain printed in field 10 */
-export function cardSVG(view, { host = '', registeredGrade, specimen = false } = {}) {
+export function cardSVG(view, { host: rawHost = '', registeredGrade, specimen = false } = {}) {
+  const host = publicHost(rawHost);
   const s = view ? normalize({ ...view, registered_grade: registeredGrade || view.registered_grade }) : null;
   const stamp = stampSVG(s, { layout: 'wide', uid: 'cd', host, palette: PALETTE, specimen })
     .replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
@@ -30,10 +31,10 @@ export function cardSVG(view, { host = '', registeredGrade, specimen = false } =
     out.push(`<text x="${x}" y="150" ${D} font-weight="900" font-size="30" letter-spacing="4" fill="#1b1b1f">APOSTILLE</text>`);
     out.push(`<text x="${x}" y="250" ${D} font-weight="900" font-size="64" fill="#1b1b1f">Every AI call</text>`);
     out.push(`<text x="${x}" y="314" ${D} font-weight="900" font-size="64" fill="#1b1b1f">comes back</text>`);
-    out.push(`<text x="${x}" y="378" ${D} font-weight="900" font-size="64" fill="#3d2f9c">certified.</text>`);
+    out.push(`<text x="${x}" y="378" ${D} font-weight="900" font-size="64" fill="#3d2f9c">certified</text>`);
     out.push(`<text x="${x}" y="456" ${M} font-size="19" fill="#5d6862">one base URL, your own key,</text>`);
     out.push(`<text x="${x}" y="482" ${M} font-size="19" fill="#5d6862">a receipt anchored on Solana</text>`);
-    out.push(`<text x="${x}" y="566" ${M} font-weight="700" font-size="22" fill="#3d2f9c">${esc(host)}</text>`);
+    if (host) out.push(`<text x="${x}" y="566" ${M} font-weight="700" font-size="22" fill="#3d2f9c">${esc(host)}</text>`);
   } else {
     const model = fit(s.modelReported, 30);
     const msize = Math.min(58, Math.floor(430 / (model.length * .6)));

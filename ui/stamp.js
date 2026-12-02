@@ -4,7 +4,7 @@
 //   fields(view, { host })        → [{ n, label, value, full }] the ten fields (also used for tables and the ASCII card)
 //   stampSVG(view, opts)          → '<svg …>' string; opts.layout 'wide' (860×760) | 'tall' (420×830)
 // Ink is a filter (turbulence voids + slight displacement), never a raster. Typed values are crisp text over the ink.
-import { esc, group, hashShort, fit, pk } from './fmt.js';
+import { esc, group, hashShort, fit, pk, publicHost } from './fmt.js';
 
 export const PROVIDERS = {
   1: { id: 'anthropic', host: 'api.anthropic.com' },
@@ -89,7 +89,7 @@ export function fields(s, { host = '', width = 40 } = {}) {
   const wit = !batched ? 'after the batch lands'
     : s.batch.cosigns >= s.batch.quorum ? `${s.batch.cosigns} independent keys`
     : `${s.batch.cosigns} of ${s.batch.quorum} so far`;
-  const link = `${String(host || '').replace(/^https?:\/\//, '').replace(/\/$/, '')}/r/${s.id}`;
+  const link = `${publicHost(host)}/r/${s.id}`;
   const full = [
     `${s.provider} · ${s.host}`, asked, s.requestCommit, s.responseCommit, s.requestIdHash,
     between, s.grade !== 'B' && m?.digest ? `${m.platform || ''} ${m.digest}${m.build ? ` build ${m.build}` : ''}`.trim() : meas, batchLeaf, wit, link,
@@ -192,10 +192,9 @@ export function stampSVG(s, opts = {}) {
   out.push(`</g>`);
 
   // second impressions sit in the empty right end of one row, never on text: WITNESSED (row 9) when the batch reaches quorum,
-  // SPECIMEN on the sample stamp shown before the first real receipt, FAULT PROVEN (alarm ink, in place of WITNESSED)
+  // FAULT PROVEN (alarm ink, in place of WITNESSED). The specimen gets none: its footer line says what it is (no label stamps)
   const witnessed = !opts.specimen && !(s && s.fault) && (opts.witnessed ?? (s && s.batch && s.batch.cosigns >= s.batch.quorum));
   if (s && witnessed) out.push(secondImpression(g.wit, p, filt, fillInk, strokeStyle, 'WITNESSED', 'st-wit'));
-  if (opts.specimen) out.push(secondImpression(g.wit, p, filt, fillInk, strokeStyle, 'SPECIMEN', 'st-wit'));
   if (s && s.fault) {
     const fp = { ...p, ink: p.alarm };
     out.push(secondImpression(g.wit, fp, filt, style(p.alarm), strokeStyle, 'FAULT PROVEN', 'st-fault'));

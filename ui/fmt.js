@@ -2,6 +2,12 @@
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+/** the host printed on stamps and cards: never a *.vercel.app deployment address (house rule), so with no DOMAIN set it is '' */
+export function publicHost(h) {
+  const x = String(h || '').replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  return /(^|\.)vercel\.app$/i.test(x.split(':')[0]) ? '' : x;
+}
+
 /** digits grouped by thin spaces, the way the stamp types numbers: 476 470 669 */
 export function group(n, sep = ' ') {
   if (n === null || n === undefined || n === '') return '';
