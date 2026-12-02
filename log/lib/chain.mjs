@@ -70,6 +70,15 @@ export class Chain {
 
   pda(...seeds) { return PublicKey.findProgramAddressSync(seeds.map(s => (typeof s === 'string' ? enc(s) : s instanceof PublicKey ? s.toBuffer() : Buffer.from(s))), this.program)[0]; }
   get configPda() { return this.pda('config'); }
+  /** A2-09: the cluster domain every signed message carries (Config.domain, set at init_config to the genesis hash) */
+  async domain() {
+    if (this._domain) return this._domain;
+    const c = await this.config();
+    if (!c) throw new Error('no Config on this cluster: the domain is unknown');
+    return (this._domain = Uint8Array.from(c.domain));
+  }
+  /** the cluster's genesis hash as 32 bytes (what init_config takes) */
+  async genesisDomain() { return fromB58(await this.read(c => c.getGenesisHash()), 32); }
   poolPda(kind) { return this.pda('pool', Uint8Array.of(kind)); }
   notaryPda(key) { return this.pda('notary', pk(key)); }
   witnessPda(key) { return this.pda('witness', pk(key)); }

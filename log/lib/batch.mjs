@@ -59,7 +59,7 @@ export async function readBatch(store, notary, seq) {
  * Checks a batch. `onchain` (optional) = the BatchLog entry {seq, root, size, slot}; `notaryInfo` (optional) =
  * {grade}. Returns {ok, problems, root, leaves, receipts, paths, ids}. Never throws on bad data: every defect is a problem.
  */
-export function checkBatch({ programId, notary, seq, batch, onchain = null, notaryInfo = null, maxLeaves = 4096, withPaths = false }) {
+export function checkBatch({ programId, domain, notary, seq, batch, onchain = null, notaryInfo = null, maxLeaves = 4096, withPaths = false }) {
   const problems = [];
   const bad = (code, detail, index) => problems.push(index === undefined ? { code, detail } : { code, detail, index });
   const out = { ok: false, problems, root: null, leaves: [], receipts: [], paths: null, ids: [] };
@@ -69,7 +69,7 @@ export function checkBatch({ programId, notary, seq, batch, onchain = null, nota
   // C1 the head
   if (!equal(head.notary, nk)) bad('HEAD_NOTARY', 'head.json names another notary');
   if (head.seq !== BigInt(seq)) bad('HEAD_SEQ', `head.json says seq ${head.seq}`);
-  if (!verifyHead(programId, nk, head)) bad('HEAD_SIG', 'the head signature does not verify');
+  if (!verifyHead(programId, domain, nk, head)) bad('HEAD_SIG', 'the head signature does not verify');
   if (!(head.size >= 1)) bad('EMPTY', 'a batch has at least one leaf');
   if (head.size > maxLeaves) bad('TOO_MANY', `size ${head.size} over max_leaves ${maxLeaves}`);
   if (onchain) {
@@ -100,7 +100,7 @@ export function checkBatch({ programId, notary, seq, batch, onchain = null, nota
     if (!equal(r.notary, nk)) bad('RECEIPT_NOTARY', 'receipt names another notary', i);
     if (r.batch_seq !== head.seq) bad('RECEIPT_SEQ', `receipt says seq ${r.batch_seq}`, i);
     if (r.leaf_index !== i) bad('RECEIPT_INDEX', `receipt says index ${r.leaf_index}`, i);
-    if (!promises[i] || issue[i] === undefined || !verifyPromise(programId, nk, head.seq, i, leaf, issue[i], promises[i])) bad('PROMISE_SIG', 'promise signature does not verify', i);
+    if (!promises[i] || issue[i] === undefined || !verifyPromise(programId, domain, nk, head.seq, i, leaf, issue[i], promises[i])) bad('PROMISE_SIG', 'promise signature does not verify', i);
     else if (issue[i] < r.after_slot || (landing !== null && issue[i] > landing)) bad('ISSUE_RANGE', `issue slot ${issue[i]} outside [after ${r.after_slot}, landing ${landing ?? '-'}]`, i);
     if (grade !== undefined && grade !== null && gradeOf(r.flags) !== grade) bad('GRADE', `flags grade ${gradeOf(r.flags)}, notary grade ${grade}`, i);
     if (minAfter === null || r.after_slot < minAfter) minAfter = r.after_slot;

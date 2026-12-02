@@ -15,12 +15,20 @@ import { b58, fromB58, hex, fromHex } from './bytes.mjs';
 import { isStorePath } from './store.mjs';
 
 export class LogService {
-  constructor({ store, programId, indexerFile = null, maxCache = 64 }) {
+  constructor({ store, programId, domain = null, indexerFile = null, maxCache = 64 }) {
     Object.assign(this, { store, indexerFile, maxCache });
+    this.domain = typeof domain === 'string' ? fromB58(domain, 32) : domain;
     this.programId = typeof programId === 'string' ? fromB58(programId, 32) : programId;
     this.checked = new Map(); // "notary/seq" -> check result (closed batches never change)
     this.ids = new Map();     // id or leaf hex -> {notary, seq, index}
     this.scanned = new Set(); // "notary/seq" indexed into ids
+  }
+
+  /** the domain: given, or the indexer state's (it records Config.domain) */
+  domainNow() {
+    if (this.domain) return this.domain;
+    const d = this.indexer()?.domain;
+    return d ? fromHex(d, 32) : null;
   }
 
   indexer() {
@@ -35,7 +43,7 @@ export class LogService {
     if (!b) return null;
     const st = this.indexer();
     const grade = st?.notaries?.find(n => n.pubkey === notary)?.grade;
-    const c = checkBatch({ programId: this.programId, notary, seq: BigInt(seq), batch: b, notaryInfo: grade === null || grade === undefined ? null : { grade } });
+    const c = checkBatch({ programId: this.programId, domain: this.domainNow(), notary, seq: BigInt(seq), batch: b, notaryInfo: grade === null || grade === undefined ? null : { grade } });
     const v = { notary, seq: String(seq), head: headJson(b.head), ok: c.ok, problems: c.problems, leaves: c.leaves, receipts: b.receiptsRaw ? safeSplit(b.receiptsRaw) : [], promises: b.promisesRaw, issue: c.issue, ids: c.ids };
     this.checked.set(k, v);
     if (this.checked.size > this.maxCache) this.checked.delete(this.checked.keys().next().value);
@@ -72,7 +80,7 @@ export class LogService {
     const out = {
       id, notary: loc.notary, seq: loc.seq, index: i, leaf: hex(b.leaves[i]), receipt_hex: hex(receipt), receipt: receiptView(decodeReceipt(receipt)),
       promise_sig: b.promises ? hex(b.promises.slice(64 * i, 64 * i + 64)) : null, issue_slot: b.issue?.[i]?.toString() ?? null,
-      promise_msg: b.issue?.[i] !== undefined ? hex(promiseMsg(this.programId, fromB58(loc.notary, 32), BigInt(loc.seq), i, b.leaves[i], b.issue[i])) : null,
+      promise_msg: b.issue?.[i] !== undefined && this.domainNow() ? hex(promiseMsg(this.programId, this.domainNow(), fromB58(loc.notary, 32), BigInt(loc.seq), i, b.leaves[i], b.issue[i])) : null,
       head: b.head, checks: { ok: b.ok, problems: b.problems }, proof: null, batch: null, epoch: null,
     };
     if (b.ok) out.proof = { index: i, size: b.leaves.length, path: inclusionPath(b.leaves, i).map(hex) };

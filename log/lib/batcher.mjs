@@ -42,47 +42,29 @@ export class Batcher {
     const posted = [];
     let seq = BigInt(n.next_seq);
     const programId = this.chain.program.toBytes();
+    const domain = await this.chain.domain();
     const params = (await this.chain.config())?.params;
     for (let k = 0; k < this.maxPerStep; k++, seq++) {
       const batch = await readBatch(this.store, this.notary, seq);
       if (!batch) break;
-      // AP-26 spacing: a batch that is not full waits until the program's rule allows it (A2-01: post at that slot, not later)
-      if (params && seq > 0n && batch.head.size < Number(params.max_leaves)) {
-        const nn = k === 0 ? n : await this.chain.notary(this.notary);
-        const due = this.dueSlot(nn, batch.head, params);
-        const now = BigInt(await this.chain.slot());
-        if (now < due) { this.setStatus({ waiting: { seq: seq.toString(), until_slot: due.toString() } }); break; }
-      }
-      const c = checkBatch({ programId, notary: this.notary, seq, batch, notaryInfo: { grade: n.grade }, maxLeaves: params?.max_leaves ?? 4096 });
+      const c = checkBatch({ programId, domain, notary: this.notary, seq, batch, notaryInfo: { grade: n.grade }, maxLeaves: params?.max_leaves ?? 4096 });
       if (!c.ok) {
         this.setStatus({ blocked: { seq: seq.toString(), problems: c.problems.slice(0, 20) }, next_seq: seq.toString() });
         this.log(`batch ${seq} of ${this.notary} fails its checks: ${c.problems.slice(0, 3).map(p => p.code).join(', ')}`);
         break;
       }
-      const ixs = this.chain.postBatchIxs({ payer: (this.payer || this.notarySigner).publicKey, notary: this.notary, head: batch.head, headMessage: headMsg(programId, fromB58(this.notary, 32), batch.head), batchLog: n.batch_log });
+      const ixs = this.chain.postBatchIxs({ payer: (this.payer || this.notarySigner).publicKey, notary: this.notary, head: batch.head, headMessage: headMsg(programId, domain, fromB58(this.notary, 32), batch.head), batchLog: n.batch_log });
       const signers = [this.payer || this.notarySigner];
       if (this.chain.postBatchNeedsNotary && this.payer) signers.push(this.notarySigner);
-      let sig;
-      try { sig = await this.chain.send(ixs, signers); } catch (e) {
-        // the landing slot came earlier than the rule allows: retry at the next slot (never a block)
-        if (/TooSoon/.test(`${e.code} ${e.message}`)) { this.setStatus({ waiting: { seq: seq.toString(), until_slot: (BigInt(await this.chain.slot()) + 1n).toString(), too_soon: true } }); break; }
-        throw e;
-      }
+      const sig = await this.chain.send(ixs, signers);
       posted.push({ seq: seq.toString(), size: batch.head.size, root: hex(batch.head.root), sig });
       this.log(`posted batch ${seq} (${batch.head.size} leaves) of ${this.notary}: ${sig}`);
-      this.setStatus({ blocked: null, waiting: null });
+      this.setStatus({ blocked: null });
     }
     this.status.posted = [...posted, ...this.status.posted].slice(0, 50);
     const slot = await this.chain.slot().catch(() => null);
     this.setStatus({ next_seq: seq.toString(), slot, last_error: null, lag: await this.lag(seq, slot, n) });
     return posted;
-  }
-
-  /** the first slot the program accepts a non-full batch: by default last_post_slot + batch_slots (program lib.rs); when the notary
-   *  carries the signed-head window instead (A2-01 program fix), next window = previous first_after_slot + batch_slots */
-  dueSlot(n, head, params) {
-    if (n.last_first_after_slot !== undefined && n.last_first_after_slot !== null) return 0n; // the program checks the head window: nothing to wait for here
-    return BigInt(n.last_post_slot) + BigInt(params.batch_slots);
   }
 
   /** A2-01: slots since the oldest promise of the first unposted batch (open or closed); ALERT above alertLag, deadline margin */
@@ -100,17 +82,14 @@ export class Batcher {
     return { seq: seq.toString(), oldest_issue_slot: min.toString(), slots: Number(lag), deadline_margin: Number(margin), alert };
   }
 
-  /** steps forever; while a post waits for its slot it polls the slot (pollMs) and posts in the first slot allowed */
-  async run({ intervalMs = 2000, pollMs = 100, stop = () => false, after = async () => {} } = {}) {
+  /** steps every intervalMs (A2-01: the program has no on-chain spacing, a closed batch posts at the next step) */
+  async run({ intervalMs = 1000, stop = () => false, after = async () => {} } = {}) {
     while (!stop()) {
       try { await this.step(); await after(); } catch (e) { this.setStatus({ last_error: `${e.code || ''} ${e.message}` }); this.log(`step failed: ${e.code || ''} ${e.message}`); }
-      const w = this.status.waiting?.until_slot;
-      if (w) {
-        const t = Date.now();
-        while (!stop() && Date.now() - t < 120000 && BigInt(await this.chain.slot().catch(() => 0)) < BigInt(w)) await new Promise(r => setTimeout(r, pollMs));
-      } else for (let t = 0; t < intervalMs && !stop(); t += 100) await new Promise(r => setTimeout(r, 100));
+      for (let t = 0; t < intervalMs && !stop(); t += 100) await new Promise(r => setTimeout(r, 100));
     }
   }
+
 
   setStatus(patch) {
     Object.assign(this.status, patch);

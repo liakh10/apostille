@@ -1,5 +1,5 @@
 /* The settler (audit2 A2-14): next to the batcher, it submits `settle` for the tabs this notary metered. Per tab it reads the gateway's
-   signed cumulative meter (GET <gateway>/meter/:tab: counts + settle_msg + settle_sig), rebuilds the 154-byte settle message itself
+   signed cumulative meter (GET <gateway>/meter/:tab: counts + settle_msg + settle_sig), rebuilds the 186-byte settle message itself
    and checks the notary's signature (it never relays bytes it did not recompute), compares with the tab's on-chain meter for this
    notary, and settles when
      - the tab asked to close (Tab.close_at != 0): at once, so the final fees land before close_tab;
@@ -9,11 +9,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Chain, INSTRUCTIONS_SYSVAR } from './chain.mjs';
-import { concat, enc, u64le, fromB58, fromHex, hex, equal, edVerify32 } from './bytes.mjs';
+import { fromB58, fromHex, hex, equal, edVerify32 } from './bytes.mjs';
+import { settleMsg } from './receipt.mjs';
 
-/** settle message (154 B) = "APOSTILLE-SETTLE-1" ‖ program_id ‖ tab ‖ u64 generation ‖ u64 paid ‖ u64 exempt ‖ u64 in ‖ u64 out ‖ meter_root */
-export const settleMsg = ({ programId, tab, generation, paid, exempt, tokensIn, tokensOut, meterRoot }) =>
-  concat(enc.encode('APOSTILLE-SETTLE-1'), programId, tab, u64le(generation), u64le(paid), u64le(exempt), u64le(tokensIn), u64le(tokensOut), meterRoot);
+export { settleMsg };
 
 export class Settler {
   constructor({ chain, notary, gateway, payer, stateFile = null, threshold = 2000n, everySlots = null, log = () => {}, fetchImpl = fetch }) {
@@ -44,7 +43,7 @@ export class Settler {
     const generation = BigInt(m.generation);
     if (generation !== BigInt(t.opened_slot)) return { skip: `meter generation ${generation} is not the tab's (${t.opened_slot})` };
     const args = { paid: BigInt(m.paid_calls), exempt: BigInt(m.exempt_calls), tokensIn: BigInt(m.tokens_in), tokensOut: BigInt(m.tokens_out), meterRoot: fromHex(m.meter_root, 32) };
-    const msg = settleMsg({ programId: this.chain.program.toBytes(), tab: fromB58(tab, 32), generation, ...args });
+    const msg = settleMsg({ programId: this.chain.program.toBytes(), domain: await this.chain.domain(), tab: fromB58(tab, 32), generation, ...args });
     const sig = fromHex(m.settle_sig, 64);
     if (m.settle_msg && !equal(fromHex(m.settle_msg), msg)) throw new Error('the gateway\'s settle message differs from the recomputed one');
     if (!edVerify32(fromB58(this.notary, 32), msg, sig)) throw new Error('the settle signature is not the notary\'s');

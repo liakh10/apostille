@@ -57,6 +57,7 @@ const store = kit.store;
 const admin = kit.admin;
 const K = { ...kit.K, H: kit.key('H'), Q: kit.key('Q'), L: kit.key('L') };
 const simKey = kp => kit.simKey(kp);
+let DOMAIN = null;
 const waitSlot = t => kit.waitSlot(t);
 const balance = pub => kit.balance(pub);
 const expectFail = async (f, code) => { try { await f(); } catch (e) { const m = `${e.code || ''} ${e.message} ${(e.logs || []).join(' ')}`; if (code && !m.includes(code)) throw new Error(`expected ${code}, got ${m.slice(0, 300)}`); return m; } throw new Error(`expected a failure${code ? ` (${code})` : ''}`); };
@@ -81,6 +82,8 @@ function verifyAccounts(notaryKey, batchLog, epoch = null) { return { config: ch
 
 async function main() {
   const params = await setup();
+  DOMAIN = await chain.domain();
+  assert.equal(hex(DOMAIN), hex(await chain.genesisDomain()), 'Config.domain = this cluster\'s genesis hash');
   const logs = {};
   for (const n of ['H', 'Q', 'L']) logs[n] = await addNotary(K[n]);
   step('notaries activated by the batcher after the notice', Object.fromEntries(Object.entries(logs).map(([k]) => [k, K[k].publicKey.toBase58()])));
@@ -92,7 +95,7 @@ async function main() {
   step('bonded by settled tabs', { fidelity_lamports: fid0 });
 
   // ---- the honest flow ----
-  const H = new SimNotary({ store, programId: program.toBytes(), key: simKey(K.H) });
+  const H = new SimNotary({ store, programId: program.toBytes(), domain: DOMAIN, key: simKey(K.H) });
   let slot = BigInt(await chain.slot());
   const written = [];
   for (let s = 0n; s < 4n; s++) written.push(await H.writeBatch(s, [5, 9, 16, 3][Number(s)], { afterSlot: slot - 12n }));
@@ -101,14 +104,14 @@ async function main() {
   assert.equal(posted.length, 4);
   step('batcher posted', { seqs: posted.map(p => p.seq), signed_head: chain.postBatchByHead });
   // a tampered head never posts
-  await expectFail(() => chain.send(chain.postBatchIxs({ payer: K.ops.publicKey, notary: K.H.publicKey.toBase58(), head: { ...written[0].head, seq: 4n }, headMessage: headMsg(program.toBytes(), K.H.publicKey.toBytes(), { ...written[0].head, seq: 4n }), batchLog: logs.H }), [K.ops]));
+  await expectFail(() => chain.send(chain.postBatchIxs({ payer: K.ops.publicKey, notary: K.H.publicKey.toBase58(), head: { ...written[0].head, seq: 4n }, headMessage: headMsg(program.toBytes(), DOMAIN, K.H.publicKey.toBytes(), { ...written[0].head, seq: 4n }), batchLog: logs.H }), [K.ops]));
 
   const mkWitness = (kp, owner, name) => new Witness({ chain, store, key: kp, owner: owner?.publicKey?.toBase58(), indexer: new Indexer({ chain, stateFile: path.join(data, `${name}-events.json`) }), stateFile: path.join(data, `${name}.json`) });
   const W1 = mkWitness(K.w1, K.w1owner, 'w1'), W2 = mkWitness(K.w2, null, 'w2');
   await kit.cosignOpen((await chain.batchLog(logs.H)).entry(3n).posted_slot);
   const r1 = await W1.step(), r2 = await W2.step();
   assert.equal(r1.cosigned.length, 4); assert.equal(r2.cosigned.length, 4);
-  step('two witnesses cosigned', { w1: r1.cosigned.map(c => `${c.seq}:${c.sample}`), w2: r2.cosigned.map(c => `${c.seq}:${c.sample}`), spacing_waits: 'batch_slots between posts' });
+  step('two witnesses cosigned', { w1: r1.cosigned.map(c => `${c.seq}:${c.sample}`), w2: r2.cosigned.map(c => `${c.seq}:${c.sample}`) });
   const again = await W1.step();
   assert.equal(again.cosigned.length, 0, 'no double cosign');
 
@@ -166,12 +169,13 @@ async function main() {
   assert.equal(indexer.state.programs[consumer.toBase58()]?.calls, 1);
   step('proofs', { log_proof: 'ok', verify_one_hop: { witnesses: vr.witnesses, signers: vr.signers, signers_bond: String(vr.signers_bond), grade: vr.grade, before_slot: String(vr.before_slot) }, verify_epoch_hop: 'ok', bad_path: 'refused', consumer_cpi: csig });
 
-  // ---- A2-01: the batcher posts each non-full batch in the first slot the rule allows ----
+  // ---- A2-01: no on-chain spacing; the batcher posted the four closed batches in one step, and reports the lag ----
   {
     const rg = await chain.batchLog(logs.H);
-    const gaps = [1n, 2n, 3n].map(q => rg.entry(q).posted_slot - rg.entry(q - 1n).posted_slot);
-    assert.ok(gaps.every(g => g >= BigInt(params.batch_slots) && g <= BigInt(params.batch_slots) + 4n), `posts at the due slot: gaps ${gaps}`);
-    step('posts at due', { gaps: gaps.map(String), batch_slots: String(params.batch_slots), lag: batcher.status.lag });
+    const span = rg.entry(3n).posted_slot - rg.entry(0n).posted_slot;
+    assert.ok(span <= 12n, `four closed batches post back to back: ${span} slots`);
+    assert.equal(batcher.status.lag.alert, false);
+    step('posts at once', { span_slots: String(span), lag: batcher.status.lag });
   }
 
   // ---- A2-14: the settler settles a tab from the gateway's signed meter (here a mock /meter built with the gateway's own bytes) ----
@@ -183,7 +187,7 @@ async function main() {
     const opened = (await chain.decoded('Tab', tab)).opened_slot;
     let counts = { paid: 120n, exempt: 0n, tin: 12000n, tout: 4800n, root: randomBytes(32) };
     const srv = http.createServer((req, res) => {
-      const msg = settleMessage({ programId: program.toBytes(), tab: tab.toBytes(), generation: opened, paid: counts.paid, exempt: counts.exempt, tokensIn: counts.tin, tokensOut: counts.tout, meterRoot: counts.root });
+      const msg = settleMessage({ programId: program.toBytes(), domain: DOMAIN, tab: tab.toBytes(), generation: opened, paid: counts.paid, exempt: counts.exempt, tokensIn: counts.tin, tokensOut: counts.tout, meterRoot: counts.root });
       res.end(JSON.stringify({ tab: tab.toBase58(), notary: K.H.publicKey.toBase58(), generation: String(opened), paid_calls: String(counts.paid), exempt_calls: '0', tokens_in: String(counts.tin), tokens_out: String(counts.tout),
         meter_root: hex(counts.root), settle_msg: hex(msg), settle_sig: hex(simKey(K.H).sign(msg)) }));
     });
@@ -232,11 +236,11 @@ async function main() {
   step('drill omission', { sig: osig, prover_net_gain_lamports: proverGain, fault_seq: String(nH.fault_seq), forged_leaf_verify: 'refused', earlier_receipts: 'verify', second_proof: 'refused' });
 
   // ---- drill 2: equivocation. Q publishes a signed head for seq 0 and posts another root for the same seq ----
-  const Q = new SimNotary({ store, programId: program.toBytes(), key: simKey(K.Q) });
+  const Q = new SimNotary({ store, programId: program.toBytes(), domain: DOMAIN, key: simKey(K.Q) });
   slot = BigInt(await chain.slot());
   const wq = await Q.writeBatch(0n, 4, { afterSlot: slot - 12n });
   const other = Q.signHead({ ...wq.head, root: randomBytes(32) });
-  await chain.send(chain.postBatchIxs({ payer: K.ops.publicKey, notary: K.Q.publicKey.toBase58(), head: other, headMessage: headMsg(program.toBytes(), K.Q.publicKey.toBytes(), other), batchLog: logs.Q }), [K.ops]);
+  await chain.send(chain.postBatchIxs({ payer: K.ops.publicKey, notary: K.Q.publicKey.toBase58(), head: other, headMessage: headMsg(program.toBytes(), DOMAIN, K.Q.publicKey.toBytes(), other), batchLog: logs.Q }), [K.ops]);
   const ownerBefore = await balance(K.w1owner.publicKey);
   await kit.cosignOpen(await chain.slot());
   const rq = await W1.step();
@@ -249,7 +253,7 @@ async function main() {
   step('drill equivocation', { sig: rq.proven[0].sig, witness_owner_gain_lamports: ownerGain, w1_findings: W1.state.findings.map(f => f.code) });
 
   // ---- drill 3: late. L issues promises for seq 0 and never posts the batch ----
-  const L = new SimNotary({ store, programId: program.toBytes(), key: simKey(K.L) });
+  const L = new SimNotary({ store, programId: program.toBytes(), domain: DOMAIN, key: simKey(K.L) });
   slot = BigInt(await chain.slot());
   const wl = await L.writeBatch(0n, 3, { afterSlot: slot - 1n, writeHead: false });
   const lp = wl.promised[1];

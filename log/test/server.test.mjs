@@ -17,9 +17,9 @@ import { newKey } from './helpers.mjs';
 test('log service: proofs by id and by leaf, epoch paths from the indexer state, raw mirror, refusals', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apostille-srv-'));
   const store = new DirStore(path.join(dir, 'store'));
-  const PROGRAM = randomBytes(32);
+  const PROGRAM = randomBytes(32), DOMAIN = randomBytes(32);
   const key = newKey();
-  const sim = new SimNotary({ store, programId: PROGRAM, key });
+  const sim = new SimNotary({ store, programId: PROGRAM, domain: DOMAIN, key });
   const written = [];
   for (let s = 0n; s < 4n; s++) written.push(await sim.writeBatch(s, 3 + Number(s) * 5, { afterSlot: 1000n + s * 10n }));
   // an indexer state: all four landed, epoch 0 = seqs 0..1 (epoch_batches 2), batch 1 cosigned twice
@@ -32,7 +32,7 @@ test('log service: proofs by id and by leaf, epoch paths from the indexer state,
   st.epochs[`${key.address}/0`] = { notary: key.address, n: '0', root: hex(mroot(eleaves)), first_seq: '0', last_seq: '1', count: 2 };
   const stateFile = path.join(dir, 'state.json');
   fs.writeFileSync(stateFile, JSON.stringify(st));
-  const svc = new LogService({ store, programId: PROGRAM, indexerFile: stateFile });
+  const svc = new LogService({ store, programId: PROGRAM, domain: DOMAIN, indexerFile: stateFile });
 
   const b1 = written[1];
   const id = b58((await readBatch(store, key.address, 1n)).idsRaw.slice(16 * 4, 16 * 5));
@@ -65,14 +65,14 @@ test('log service: proofs by id and by leaf, epoch paths from the indexer state,
     assert.equal((await fetch(`${base}/log/batch/${key.address}/2`, { method: 'POST' })).status, 405);
     const mirror = new HttpStore(`${base}/log/raw`);
     const mb = await readBatch(mirror, key.address, 2n);
-    assert.ok(checkBatch({ programId: PROGRAM, notary: key.address, seq: 2n, batch: mb }).ok);
+    assert.ok(checkBatch({ programId: PROGRAM, domain: DOMAIN, notary: key.address, seq: 2n, batch: mb }).ok);
     assert.equal(await mirror.get(batchPath(key.address, 9n, 'head.json')), null);
   } finally { server.close(); }
 
   // a tampered closed batch is served with its problems and no proof
   const rp = path.join(dir, 'store', batchPath(key.address, 0n, 'receipts.bin'));
   const bytes = fs.readFileSync(rp); bytes[40] ^= 1; fs.writeFileSync(rp, bytes);
-  const svc2 = new LogService({ store, programId: PROGRAM, indexerFile: stateFile });
+  const svc2 = new LogService({ store, programId: PROGRAM, domain: DOMAIN, indexerFile: stateFile });
   const bad = await svc2.proof(hex(written[0].leaves[0]));
   assert.equal(bad, null, 'the tampered leaf is no longer the leaf the store hashes to');
   const b0 = await svc2.batch(key.address, 0n);

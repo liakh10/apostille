@@ -13,7 +13,7 @@ import { DirStore } from './store.mjs';
 import { SimNotary } from './sim.mjs';
 import { Batcher } from './batcher.mjs';
 import { assess, prove } from './prove.mjs';
-import { headMsg } from './receipt.mjs';
+import { headMsg, settleMsg } from './receipt.mjs';
 import { signer, concat, u64le, enc, hex } from './bytes.mjs';
 
 const { Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL } = web3;
@@ -69,7 +69,7 @@ export class DrillKit {
     if (!cfg) {
       if (!this.admin) throw new Error('no config on this chain and no upgrade authority key in the run dir');
       const programData = PublicKey.findProgramAddressSync([this.program.toBuffer()], new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111'))[0];
-      await ch.send([ch.ix('init_config', {}, { admin: this.admin.publicKey, config: ch.configPda, witness_pool: ch.poolPda(1), fidelity: ch.poolPda(2), treasury: ch.poolPda(3), program_data: programData, system_program: SystemProgram.programId })], [this.admin]);
+      await ch.send([ch.ix('init_config', { domain: await ch.genesisDomain() }, { admin: this.admin.publicKey, config: ch.configPda, witness_pool: ch.poolPda(1), fidelity: ch.poolPda(2), treasury: ch.poolPda(3), program_data: programData, system_program: SystemProgram.programId })], [this.admin]);
       cfg = await ch.config();
       await ch.send([ch.ix('set_params', { params: { ...cfg.params, ...DRILL_PARAMS } }, { admin: this.admin.publicKey, config: ch.configPda })], [this.admin]);
       cfg = await ch.config();
@@ -106,7 +106,7 @@ export class DrillKit {
       { owner: this.K.user.publicKey, config: ch.configPda, tab, system_program: SystemProgram.programId })], [this.K.user]);
     const t = await ch.decoded('Tab', tab);
     const meter = randomBytes(32);
-    const msg = concat(enc.encode('APOSTILLE-SETTLE-1'), this.program.toBytes(), tab.toBytes(), u64le(t.opened_slot), u64le(calls), u64le(0), u64le(calls * 100), u64le(calls * 40), meter);
+    const msg = settleMsg({ programId: this.program.toBytes(), domain: await ch.domain(), tab: tab.toBytes(), generation: BigInt(t.opened_slot), paid: BigInt(calls), exempt: 0n, tokensIn: BigInt(calls * 100), tokensOut: BigInt(calls * 40), meterRoot: meter });
     await ch.send([Chain.ed25519(kp.publicKey.toBytes(), msg, this.simKey(kp).sign(msg)), ch.ix('settle', { paid_calls: BigInt(calls), exempt_calls: 0n, tokens_in: BigInt(calls * 100), tokens_out: BigInt(calls * 40), meter_root: meter },
       { config: ch.configPda, notary: ch.notaryPda(kp.publicKey), tab, witness_pool: ch.poolPda(1), fidelity: ch.poolPda(2), treasury: ch.poolPda(3), instructions: new PublicKey('Sysvar1nstructions1111111111111111111111111') })], [this.K.ops]);
     const n = await ch.notary(kp.publicKey);
@@ -118,7 +118,7 @@ export class DrillKit {
     const kp = Keypair.generate();
     const batchLog = await this.addNotary(kp);
     await this.bond(kp);
-    return { kp, batchLog, sim: new SimNotary({ store: this.store, programId: this.program.toBytes(), key: this.simKey(kp) }) };
+    return { kp, batchLog, sim: new SimNotary({ store: this.store, programId: this.program.toBytes(), domain: await this.chain.domain(), key: this.simKey(kp) }) };
   }
 
   /** the FaultProven event of a transaction */
@@ -146,7 +146,7 @@ export class DrillKit {
     const slot = BigInt(await this.chain.slot());
     const w = await sim.writeBatch(0n, 4, { afterSlot: slot - 12n });
     const other = sim.signHead({ ...w.head, root: randomBytes(32) });
-    const postSig = await this.chain.send(this.chain.postBatchIxs({ payer: this.K.ops.publicKey, notary: kp.publicKey.toBase58(), head: other, headMessage: headMsg(this.program.toBytes(), kp.publicKey.toBytes(), other), batchLog }), [this.K.ops]);
+    const postSig = await this.chain.send(this.chain.postBatchIxs({ payer: this.K.ops.publicKey, notary: kp.publicKey.toBase58(), head: other, headMessage: headMsg(this.program.toBytes(), await this.chain.domain(), kp.publicKey.toBytes(), other), batchLog }), [this.K.ops]);
     await this.cosignOpen(await this.chain.slot());
     const r = await witness.step();
     const proven = r.proven.find(x => x.notary === kp.publicKey.toBase58());

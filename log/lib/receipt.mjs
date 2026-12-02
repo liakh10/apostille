@@ -4,7 +4,7 @@
 import { concat, sha256, u8, u16le, u32le, u64le, enc, dec, equal, edVerify32, b58, fromB58 } from './bytes.mjs';
 
 export const TAG = {
-  LEAF: 'APOSTILLE-1', PROMISE: 'APOSTILLE-PROMISE-1', HEAD: 'APOSTILLE-HEAD-1', NOTARY: 'APOSTILLE-NOTARY-1',
+  LEAF: 'APOSTILLE-1', PROMISE: 'APOSTILLE-PROMISE-2', HEAD: 'APOSTILLE-HEAD-2', SETTLE: 'APOSTILLE-SETTLE-2', NOTARY: 'APOSTILLE-NOTARY-1',
   COSIGN: 'APOSTILLE-COSIGN-2', BATCH: 'APOSTILLE-BATCH-2', MEASURE: 'APOSTILLE-MEASURE-1',
 };
 export const FLAG = { STREAMED: 1, SALTED: 2, PUBLISHED: 4, GRADE_SHIFT: 3, GRADE_MASK: 0b11000, UPSTREAM_ERROR: 32, EXEMPT: 64, X402: 128 };
@@ -62,16 +62,21 @@ export function decodeReceipt(b) {
 }
 
 export const leafOf = receiptBytes => sha256(Uint8Array.of(0), TAG.LEAF, receiptBytes);
-/** promise (bytes.rs promise_msg, 135 B): APOSTILLE-PROMISE-1 ‖ program_id ‖ notary ‖ u64 seq ‖ u32 index ‖ leaf ‖ u64 issue_slot */
-export const promiseMsg = (programId, notary, seq, index, leaf, issueSlot) =>
-  concat(enc.encode(TAG.PROMISE), programId, notary, u64le(seq), u32le(index), leaf, u64le(issueSlot));
-export const verifyPromise = (programId, notary, seq, index, leaf, issueSlot, sig) => edVerify32(notary, promiseMsg(programId, notary, seq, index, leaf, issueSlot), sig);
+/** promise (bytes.rs promise_msg, 167 B): APOSTILLE-PROMISE-2 ‖ program_id ‖ domain ‖ notary ‖ u64 seq ‖ u32 index ‖ leaf ‖ u64 issue_slot
+    (A2-09: domain = Config.domain = the cluster's genesis hash) */
+export const promiseMsg = (programId, domain, notary, seq, index, leaf, issueSlot) =>
+  concat(enc.encode(TAG.PROMISE), programId, dom(domain), notary, u64le(seq), u32le(index), leaf, u64le(issueSlot));
+export const verifyPromise = (programId, domain, notary, seq, index, leaf, issueSlot, sig) => edVerify32(notary, promiseMsg(programId, domain, notary, seq, index, leaf, issueSlot), sig);
+function dom(d) { if (!d || d.length !== 32) throw new Error('the cluster domain (32 bytes) is required'); return d; }
 
-/** head (bytes.rs head_msg, 140 B): APOSTILLE-HEAD-1 ‖ program_id ‖ notary ‖ u64 seq ‖ u32 size ‖ root ‖ u64 first_after_slot ‖
+/** head (bytes.rs head_msg, 172 B): APOSTILLE-HEAD-2 ‖ program_id ‖ domain ‖ notary ‖ u64 seq ‖ u32 size ‖ root ‖ u64 first_after_slot ‖
     u64 last_after_slot; post_batch posts exactly a signed head */
-export const headMsg = (programId, notary, h) =>
-  concat(enc.encode(TAG.HEAD), programId, notary, u64le(h.seq), u32le(h.size), h.root, u64le(h.first_after_slot), u64le(h.last_after_slot));
-export const verifyHead = (programId, notary, h) => edVerify32(notary, headMsg(programId, notary, h), h.head_sig);
+export const headMsg = (programId, domain, notary, h) =>
+  concat(enc.encode(TAG.HEAD), programId, dom(domain), notary, u64le(h.seq), u32le(h.size), h.root, u64le(h.first_after_slot), u64le(h.last_after_slot));
+export const verifyHead = (programId, domain, notary, h) => edVerify32(notary, headMsg(programId, domain, notary, h), h.head_sig);
+/** settle (bytes.rs settle_msg, 186 B): APOSTILLE-SETTLE-2 ‖ program_id ‖ domain ‖ tab ‖ u64 generation ‖ u64 paid ‖ u64 exempt ‖ u64 in ‖ u64 out ‖ meter_root */
+export const settleMsg = ({ programId, domain, tab, generation, paid, exempt, tokensIn, tokensOut, meterRoot }) =>
+  concat(enc.encode(TAG.SETTLE), programId, dom(domain), tab, u64le(generation), u64le(paid), u64le(exempt), u64le(tokensIn), u64le(tokensOut), meterRoot);
 
 /** CONTRACT §7 (AP-16): the sample a witness proves it holds. seed = the SlotHashes hash of the oldest slot ≥ posted_slot +
     cosign_delay (stored in the cosign entry by the first cosign); index = u32_le(sha256("APOSTILLE-COSIGN-2" ‖ seed ‖ root ‖ witness)[0..4]) mod size */

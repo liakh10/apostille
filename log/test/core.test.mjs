@@ -13,7 +13,7 @@ import { SimNotary, fakeReceipt } from '../lib/sim.mjs';
 import { newKey } from './helpers.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'apostille-log-'));
-const PROGRAM = randomBytes(32);
+const PROGRAM = randomBytes(32), DOMAIN = randomBytes(32);
 
 function recursiveRoot(h) {
   if (h.length === 0) return sha256();
@@ -107,15 +107,15 @@ test('store paths are confined', () => {
 test('batch: a good batch checks clean, every tamper is named', async () => {
   const store = new DirStore(tmp());
   const key = newKey();
-  const sim = new SimNotary({ store, programId: PROGRAM, key, grade: 0 });
+  const sim = new SimNotary({ store, programId: PROGRAM, domain: DOMAIN, key, grade: 0 });
   const { head } = await sim.writeBatch(4n, 37, { afterSlot: 500n });
   const b = await readBatch(store, key.address, 4n);
-  let c = checkBatch({ programId: PROGRAM, notary: key.address, seq: 4n, batch: b, notaryInfo: { grade: 0 }, onchain: { seq: 4n, root: head.root, size: 37, slot: 900n } });
+  let c = checkBatch({ programId: PROGRAM, domain: DOMAIN, notary: key.address, seq: 4n, batch: b, notaryInfo: { grade: 0 }, onchain: { seq: 4n, root: head.root, size: 37, slot: 900n } });
   assert.deepEqual(c.problems, []);
   assert.ok(c.ok && equal(c.root, head.root) && c.ids.length === 37 && typeof c.ids[0] === "string");
   assert.equal(await readBatch(store, key.address, 5n), null);
 
-  const codes = mut => { const x = { ...b, ...mut(b) }; return checkBatch({ programId: PROGRAM, notary: key.address, seq: 4n, batch: x, notaryInfo: { grade: 0 } }).problems.map(p => p.code); };
+  const codes = mut => { const x = { ...b, ...mut(b) }; return checkBatch({ programId: PROGRAM, domain: DOMAIN, notary: key.address, seq: 4n, batch: x, notaryInfo: { grade: 0 } }).problems.map(p => p.code); };
   // a swapped receipt: leaf, promise and root all disagree
   const recs = Buffer.from(b.receiptsRaw); recs[2 + 60] ^= 1;
   assert.ok(codes(() => ({ receiptsRaw: new Uint8Array(recs) })).includes('ROOT'));
@@ -129,15 +129,16 @@ test('batch: a good batch checks clean, every tamper is named', async () => {
   const iss = Buffer.from(b.issueRaw); iss[8 * 3] ^= 1;
   assert.deepEqual(codes(() => ({ issueRaw: new Uint8Array(iss) })), ['PROMISE_SIG']);
   // issued after the batch landed: impossible for an honest notary
-  assert.ok(checkBatch({ programId: PROGRAM, notary: key.address, seq: 4n, batch: b, onchain: { seq: 4n, root: head.root, size: 37, slot: 501n } }).problems.some(p => p.code === 'ISSUE_RANGE'));
+  assert.ok(checkBatch({ programId: PROGRAM, domain: DOMAIN, notary: key.address, seq: 4n, batch: b, onchain: { seq: 4n, root: head.root, size: 37, slot: 501n } }).problems.some(p => p.code === 'ISSUE_RANGE'));
   assert.ok(codes(() => ({ leavesRaw: b.leavesRaw.slice(32) })).includes('LEAVES_MISMATCH'));
-  assert.ok(checkBatch({ programId: PROGRAM, notary: key.address, seq: 4n, batch: b, notaryInfo: { grade: 1 } }).problems.every(p => p.code === 'GRADE'));
-  assert.ok(checkBatch({ programId: randomBytes(32), notary: key.address, seq: 4n, batch: b }).problems.some(p => p.code === 'HEAD_SIG'));
-  assert.ok(checkBatch({ programId: PROGRAM, notary: key.address, seq: 4n, batch: b, onchain: { seq: 4n, root: randomBytes(32), size: 37 } }).problems.some(p => p.code === 'CHAIN_ROOT'));
+  assert.ok(checkBatch({ programId: PROGRAM, domain: DOMAIN, notary: key.address, seq: 4n, batch: b, notaryInfo: { grade: 1 } }).problems.every(p => p.code === 'GRADE'));
+  assert.ok(checkBatch({ programId: PROGRAM, domain: randomBytes(32), notary: key.address, seq: 4n, batch: b }).problems.some(p => p.code === 'HEAD_SIG'), 'A2-09: another cluster\'s domain');
+  assert.ok(checkBatch({ programId: randomBytes(32), domain: DOMAIN, notary: key.address, seq: 4n, batch: b }).problems.some(p => p.code === 'HEAD_SIG'));
+  assert.ok(checkBatch({ programId: PROGRAM, domain: DOMAIN, notary: key.address, seq: 4n, batch: b, onchain: { seq: 4n, root: randomBytes(32), size: 37 } }).problems.some(p => p.code === 'CHAIN_ROOT'));
   // a receipt that claims the wrong index, re-promised and re-rooted honestly otherwise
   const store2 = new DirStore(tmp());
-  const sim2 = new SimNotary({ store: store2, programId: PROGRAM, key, grade: 0 });
+  const sim2 = new SimNotary({ store: store2, programId: PROGRAM, domain: DOMAIN, key, grade: 0 });
   await sim2.writeBatch(9n, 5, { mutate: (i, r) => (i === 2 ? { ...r, leaf_index: 3 } : null) });
-  const c2 = checkBatch({ programId: PROGRAM, notary: key.address, seq: 9n, batch: await readBatch(store2, key.address, 9n) });
+  const c2 = checkBatch({ programId: PROGRAM, domain: DOMAIN, notary: key.address, seq: 9n, batch: await readBatch(store2, key.address, 9n) });
   assert.deepEqual(c2.problems.map(p => [p.code, p.index]), [['RECEIPT_INDEX', 2]]);
 });

@@ -16,12 +16,13 @@ export async function assess({ chain, store, promise, indexerState = null }) {
   const notary = b58(r.notary);
   const leaf = leafOf(promise.receipt);
   const programId = chain.program.toBytes();
-  if (!verifyPromise(programId, r.notary, r.batch_seq, r.leaf_index, leaf, BigInt(promise.issueSlot), promise.sig)) return { kind: 'invalid', detail: 'the promise signature does not verify' };
+  const domain = await chain.domain();
+  if (!verifyPromise(programId, domain, r.notary, r.batch_seq, r.leaf_index, leaf, BigInt(promise.issueSlot), promise.sig)) return { kind: 'invalid', detail: 'the promise signature does not verify' };
   const n = await chain.notary(notary);
   if (!n) return { kind: 'invalid', detail: 'unknown notary' };
   const slot = BigInt(await chain.slot());
   const deadline = BigInt(promise.issueSlot) + BigInt(n.max_merge_slots);
-  const base = { notary, seq: r.batch_seq, index: r.leaf_index, leaf, batchLog: n.batch_log, msg: promiseMsg(programId, r.notary, r.batch_seq, r.leaf_index, leaf, BigInt(promise.issueSlot)) };
+  const base = { notary, seq: r.batch_seq, index: r.leaf_index, leaf, batchLog: n.batch_log, msg: promiseMsg(programId, domain, r.notary, r.batch_seq, r.leaf_index, leaf, BigInt(promise.issueSlot)) };
   if (r.batch_seq >= BigInt(n.next_seq)) return slot > deadline ? { kind: 'late', detail: `batch ${r.batch_seq} not on chain ${slot - deadline} slots after the deadline`, ...base } : { kind: 'pending', detail: `due by slot ${deadline}`, ...base };
   const ring = await chain.batchLog(n.batch_log);
   let e = ring?.entry(r.batch_seq);

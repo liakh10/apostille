@@ -3,8 +3,8 @@
      node log/bin/batcher.mjs --rpc <url[,url]> --notary <pubkey> --payer <keypair.json> [--store log/.data] [--program <id>]
          [--gateway http://127.0.0.1:5891 --indexer indexer/.data/state.json [--settle-threshold 2000] [--settle-every <slots>]]
          [--alert-lag 300] [--interval 2000] [--once] [--no-crank]
-   It posts each closed batch in the first slot the program allows (polling the slot while it waits) and logs an ALERT when the
-   oldest unposted promise is older than --alert-lag slots (A2-01). With --gateway it settles the tabs the gateway meters (A2-14):
+   It posts each closed batch at the next step (the program has no on-chain spacing, A2-01) and logs an ALERT when the oldest
+   unposted promise is older than --alert-lag slots. With --gateway it settles the tabs the gateway meters (A2-14):
    daily by slots, at once when a tab asks to close, and when the unsettled paid calls reach the threshold. --notary-key is only
    for program builds whose post_batch is signed by the notary. Keys are read, never printed. */
 import path from 'node:path';
@@ -18,7 +18,7 @@ import { Settler } from '../lib/settler.mjs';
 const root = path.resolve(new URL('../..', import.meta.url).pathname);
 const a = args({
   rpc: { env: 'APOSTILLE_RPC', def: 'http://127.0.0.1:44899' }, program: { env: 'APOSTILLE_PROGRAM' }, store: { env: 'APOSTILLE_LOG_DIR', def: path.join(root, 'log/.data') },
-  notaryKey: { env: 'APOSTILLE_NOTARY_KEY' }, notary: { env: 'APOSTILLE_NOTARY' }, payer: { env: 'APOSTILLE_BATCHER_PAYER' }, interval: { def: '2000' }, once: { flag: true }, noCrank: { flag: true },
+  notaryKey: { env: 'APOSTILLE_NOTARY_KEY' }, notary: { env: 'APOSTILLE_NOTARY' }, payer: { env: 'APOSTILLE_BATCHER_PAYER' }, interval: { def: '1000' }, once: { flag: true }, noCrank: { flag: true },
   status: { def: path.join(root, 'log/.run/batcher.json') }, alertLag: { def: '300' },
   gateway: { env: 'APOSTILLE_GATEWAY' }, indexer: { env: 'APOSTILLE_INDEXER_STATE', def: path.join(root, 'indexer/.data/state.json') },
   settleThreshold: { def: '2000' }, settleEvery: {},

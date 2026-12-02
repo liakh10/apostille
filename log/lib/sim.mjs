@@ -21,29 +21,29 @@ export function fakeReceipt({ notary, seq, index, afterSlot, grade = 0, tab = ne
 }
 
 export class SimNotary {
-  constructor({ store, programId, key, grade = 0 }) { Object.assign(this, { store, programId, key, grade }); this.notary = key.publicKey; this.nb = b58(key.publicKey); }
+  constructor({ store, programId, domain, key, grade = 0 }) { Object.assign(this, { store, programId, domain, key, grade }); this.notary = key.publicKey; this.nb = b58(key.publicKey); }
 
   /** writes a whole batch; `mutate(i, receipt)` may alter receipts after their promise is signed (fault drills) */
   async writeBatch(seq, n, { afterSlot = 100n, mutate = null, tab, issueLag = 1n, writeHead = true } = {}) {
     const promised = [], receipts = [], promises = [], leaves = [], ids = [], issue = [];
-    const P = this.programId, N = this.notary;
+    const P = this.programId, D = this.domain, N = this.notary;
     for (let i = 0; i < n; i++) {
       const r = fakeReceipt({ notary: this.notary, seq, index: i, afterSlot: BigInt(afterSlot) + BigInt(i % 7), grade: this.grade, tab, k: i });
       const bytes = encodeReceipt(r);
       const leaf = leafOf(bytes);
       const issueSlot = BigInt(r.after_slot) + BigInt(issueLag);
-      const sig = this.key.sign(promiseMsg(P, N, seq, i, leaf, issueSlot));
-      promised.push({ index: i, receipt: r, bytes, leaf, sig, issueSlot, msg: promiseMsg(P, N, seq, i, leaf, issueSlot) });
+      const sig = this.key.sign(promiseMsg(P, D, N, seq, i, leaf, issueSlot));
+      promised.push({ index: i, receipt: r, bytes, leaf, sig, issueSlot, msg: promiseMsg(P, D, N, seq, i, leaf, issueSlot) });
       let finalBytes = bytes, finalLeaf = leaf, finalSig = sig;
       if (mutate) {
         const m = mutate(i, { ...r });
-        if (m) { finalBytes = encodeReceipt(m); finalLeaf = leafOf(finalBytes); finalSig = this.key.sign(promiseMsg(P, N, seq, i, finalLeaf, issueSlot)); }
+        if (m) { finalBytes = encodeReceipt(m); finalLeaf = leafOf(finalBytes); finalSig = this.key.sign(promiseMsg(P, D, N, seq, i, finalLeaf, issueSlot)); }
       }
       receipts.push(concat(u16le(finalBytes.length), finalBytes)); promises.push(finalSig); leaves.push(finalLeaf); ids.push(randomBytes(16)); issue.push(u64le(issueSlot));
     }
     const all = leaves.map((_, i) => decodeAfter(receipts[i]));
     const head = { notary: this.notary, seq: BigInt(seq), size: n, root: merkleRoot(leaves), first_after_slot: min(all), last_after_slot: max(all) };
-    head.head_sig = this.key.sign(headMsg(this.programId, this.notary, head));
+    head.head_sig = this.key.sign(headMsg(this.programId, this.domain, this.notary, head));
     const p = f => batchPath(this.nb, seq, f);
     await this.store.put(p('receipts.bin'), concat(...receipts));
     await this.store.put(p('promises.bin'), concat(...promises));
@@ -55,7 +55,7 @@ export class SimNotary {
   }
 
   /** a second signed head for the same seq (equivocation drill); not written to the store */
-  signHead(h) { const head = { ...h }; head.head_sig = this.key.sign(headMsg(this.programId, this.notary, head)); return head; }
+  signHead(h) { const head = { ...h }; head.head_sig = this.key.sign(headMsg(this.programId, this.domain, this.notary, head)); return head; }
 
   async writeAttestation({ platform, quote, collateral, eventLog }) {
     await this.store.put(attPath(this.nb, 'platform'), Buffer.from(platform));

@@ -113,14 +113,14 @@ export class Witness {
 
   async checkOne(notaryKey, n, seq, e, ring) {
     const batch = await readBatch(this.store, notaryKey, seq);
-    const c = checkBatch({ programId: this.chain.program.toBytes(), notary: notaryKey, seq: BigInt(seq), batch, onchain: { seq: e.seq, root: e.root, size: e.size, slot: e.posted_slot }, notaryInfo: { grade: n.grade }, maxLeaves: Number(this.indexer.state.params?.max_leaves ?? 4096) });
+    const c = checkBatch({ programId: this.chain.program.toBytes(), domain: await this.chain.domain(), notary: notaryKey, seq: BigInt(seq), batch, onchain: { seq: e.seq, root: e.root, size: e.size, slot: e.posted_slot }, notaryInfo: { grade: n.grade }, maxLeaves: Number(this.indexer.state.params?.max_leaves ?? 4096) });
     if (!c.ok) {
       const codes = c.problems.map(p => p.code);
       this.finding({ notary: notaryKey, seq: String(seq), code: 'BATCH', detail: [...new Set(codes)].join(', ') });
       // a head the notary signed that contradicts the on-chain root or size: equivocation, provable on chain
       if (this.prove && batch && (codes.includes('CHAIN_ROOT') || codes.includes('CHAIN_SIZE')) && !codes.includes('HEAD_SIG') && !this.state.proven[`${notaryKey}/${seq}`]) {
         try {
-          const msg = headMsg(this.chain.program.toBytes(), fromB58(notaryKey, 32), batch.head);
+          const msg = headMsg(this.chain.program.toBytes(), await this.chain.domain(), fromB58(notaryKey, 32), batch.head);
           const sig = await this.chain.send(this.chain.proveEquivocationIxs({ prover: this.me, recipient: this.owner, notary: notaryKey, batchLog: n.batch_log, seq: BigInt(seq), heads: [{ ...batch.head, msg, sig: batch.head.head_sig }] }), [this.key]);
           this.state.proven[`${notaryKey}/${seq}`] = sig;
           this.log(`proved equivocation of ${notaryKey} at batch ${seq}: ${sig}`);
