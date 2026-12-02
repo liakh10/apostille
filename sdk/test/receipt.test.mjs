@@ -205,3 +205,19 @@ test("the gateway's /r/:id view verifies as it is", async () => {
   assert.equal((await sdk.verifyBundle(bad, { programId: PROGRAM_ID })).ok, false);
   assert.equal((await sdk.verifyBundle({ nothing: 1 })).ok, false);
 });
+
+test("FZ-01: a leading U+FEFF in a model string survives decode, so bytes round-trip", async () => {
+  const kp = await keypair(16);
+  for (const m of ["\ufeffclaude-haiku-5-5", "\ufeff", "a\ufeffb", "\ufeff\ufeffx"]) {
+    const r = sampleReceipt(kp.address, 1, 0, { model_requested: m, model_reported: m });
+    const b = sdk.encodeReceipt(r);
+    const d = sdk.decodeReceipt(b);
+    assert.equal(d.model_requested, m);
+    assert.equal(d.model_reported, m);
+    assert.deepEqual(sdk.encodeReceipt(d), b);
+    assert.equal(sdk.toHex(await sdk.leafOf(d)), sdk.toHex(await sdk.leafOf(b)));
+  }
+  // the IDL borsh reader keeps it too
+  const s = new sdk.borsh.Reader(sdk.concat(Uint8Array.of(5, 0, 0, 0), new TextEncoder().encode("\ufeffab")));
+  assert.equal(s.read({}, "string"), "\ufeffab");
+});

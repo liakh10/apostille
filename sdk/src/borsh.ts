@@ -103,7 +103,7 @@ export class Reader {
           return x;
         }
         case "pubkey": case "publicKey": return encodeBase58(this.bytes(32));
-        case "string": return new TextDecoder().decode(this.bytes(this.read(idl, "u32")));
+        case "string": return new TextDecoder("utf-8", { ignoreBOM: true }).decode(this.bytes(this.read(idl, "u32")));
         case "bytes": return this.bytes(this.read(idl, "u32"));
       }
       throw new Error(`unsupported IDL type ${t}`);

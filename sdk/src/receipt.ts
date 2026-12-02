@@ -165,7 +165,7 @@ export function decodeReceipt(b: Uint8Array): Receipt {
         o += 1;
         if (n > MAX_MODEL_BYTES) throw new Error(`${name}: longer than ${MAX_MODEL_BYTES} bytes`);
         need(n);
-        out[name] = new TextDecoder("utf-8", { fatal: true }).decode(b.subarray(o, o + n));
+        out[name] = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(b.subarray(o, o + n)); // ignoreBOM keeps a leading U+FEFF (fuzz FZ-01)
         o += n;
         break;
       }
