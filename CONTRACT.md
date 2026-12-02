@@ -90,6 +90,7 @@ The IDL is the list (args, accounts, errors, events). Rules that are not visible
   verify. On every proof the notary's bond and unwithdrawn ops earnings move into the Fidelity Fund, then the bounty
   `min(fault_cap, fund_before·fault_bps, forfeited)` is paid from the fund: the fund never shrinks on a fault; a notary with nothing to
   forfeit yields no bounty.
+- **Fidelity Fund:** it pays every proven fault while the program runs (the bounty rule above). Nothing else is promised about it.
 - **Witness pay** (AP-26): the witness share of every settle accrues to the settling notary (`Notary.witness_accrued`); each batch it
   posts takes all of it as the batch's budget (cosign entry); each of the first cosign_k cosigners earns budget / cosign_k. A batch posted
   with nothing settled since pays witnesses 0; the unearned rest returns to the notary's accrual when the cosign entry is reused.
@@ -241,3 +242,4 @@ Changes:
 - 2026-12-02 · program · FZ-08 ring entry 96 B with bond_sum (signers_bond no longer needs Witness accounts); FZ-10 the three fault
   proofs take an `OldBatch` (root, size, posted_slot, cosigns, signers_hash, epoch path) + the Epoch account for a batch out of the ring;
   BatchLog 106,056 B. AP-34 example bounty checks the answer (staged response + expected verdict).
+- 2026-12-02 · program · §2: the Fidelity Fund line (pays every proven fault while the program runs), per the lead's decision on closing.
