@@ -1,0 +1,45 @@
+audit2 chain 2026-12-02T11:32:20.852Z: 26/26
+
+setup
+ok   test params: day 60 slots, exempt quota 2/day, fee 50,000 (launch)
+ok   six grade B notaries active, indexes 0..5
+
+A2-02: a holder moves its exemption away and every unsettled paid call of the tab is unsettleable
+ok   the gateway served 12 sealed calls on tab A: 2 holder-exempt, 10 paid (meter: paid 10, exempt 2)
+ok   refresh_exempt by a third party moved the holder to tab B
+ok   settle of tab A with the holder: NotExempt (the 10 paid calls ride in the same message)
+ok   settle of tab A without the holder: NotExempt
+ok   a later meter (paid 13) is refused the same way: the notary's meter of tab A is bricked
+ok   close_tab: settled 0, the owner gets the whole deposit back (+5127000 lamports incl. rent, fee of request_close paid) after 13 paid sealed calls
+
+A2-03: exempt calls admitted per day accumulate past one day's quota and brick the meter
+ok   day 1: 2 exempt; day 2: 2 exempt + 3 paid, all admitted (meter exempt 4, quota 2/day)
+ok   settle: ExemptQuota (4 unsettled exempt calls checked against one day's 2)
+ok   a day later: still ExemptQuota, for ever (the meter is cumulative); the 3 paid calls are never collected
+
+A2-04: two notaries each admit calls up to the whole deposit
+ok   notary 2 admitted 20 paid calls, notary 3 admitted 20, on a deposit worth 20
+ok   notary 3's settle moves 0 lamports: its 20 calls stay unsettled for good (the deposit is gone)
+ok   40 sealed paid calls, 20 paid for
+
+A2-05: the 5th notary to serve a tab can never settle it
+ok   the gateway of notary 4 admits paid calls on the tab (it does not know the tab's meters are full)
+ok   settle by notary 4: MeterFull (4 meters, none ever freed), for the life of the tab
+
+A2-07: a retired notary key keeps settling
+ok   retired notary 1 charged the tab 49950000 lamports (999 calls it never served) 20 slots after retirement
+ok   its witness share (7500000) accrues to a notary that can no longer post a batch: no witness is ever paid it
+ok   post_batch by the retired notary: NotaryState (its accrued witness share has no batch to go to)
+
+A2-09: a promise the same key signed on another cluster faults the notary here
+ok   notary 5 faulted by a promise from another cluster; its bond 1100000 forfeited
+ok   the bounty (1063000 lamports) went to an arbitrary recipient
+
+A2-11: set_params batch_slots above a notary's max_merge_slots forces its promises late
+ok   post_batch of the next (non-full) batch: TooSoon for 50 slots, while the notary promised within max_merge_slots = 8
+ok   the honest notary 4 is faulted: it could not post in time under the admin's batch_slots
+
+A2-13: wind-down pays the bond back while a fault is provable
+ok   the late promise of notary 2 is provable (simulation passes)
+ok   close_notary paid the notary's bond + ops earnings (577500) to its ops payer
+ok   the proof of the earlier fault is now impossible (the notary account is gone): the Fund paid nothing

@@ -114,8 +114,9 @@ const settleIxs = async (i, tabKey, view, holder = null) => [
 const rawSettle = async (i, tabKey, paid, exempt = 0) => {
   const t = await ap.fetch('tab', tabKey);
   const mr = H(`fabricated ${paid}`);
-  const msg = A.settleMsg(PID, tabKey, Number(t.openedSlot), paid, exempt, 0, 0, mr);
-  return [ap.ed25519(N[i], msg), await m.settle(new BN(paid), new BN(exempt), new BN(0), new BN(0), [...mr]).accountsPartial({ config: K.config, notary: K.notary(N[i].publicKey), tab: tabKey, witnessPool: K.pool(1), fidelity: K.pool(2), treasury: K.pool(3), instructions: K.instructions }).instruction()];
+  const tok = 1_000_000;
+  const msg = A.settleMsg(PID, tabKey, Number(t.openedSlot), paid, exempt, tok, tok, mr);
+  return [ap.ed25519(N[i], msg), await m.settle(new BN(paid), new BN(exempt), new BN(tok), new BN(tok), [...mr]).accountsPartial({ config: K.config, notary: K.notary(N[i].publicKey), tab: tabKey, witnessPool: K.pool(1), fidelity: K.pool(2), treasury: K.pool(3), instructions: K.instructions }).instruction()];
 };
 const holderSetup = async o => {
   const ata = await spl.getOrCreateAssociatedTokenAccount(conn, admin, mint, o.publicKey);
@@ -186,9 +187,11 @@ section('A2-04: two notaries each admit calls up to the whole deposit');
   for (let k = 0; k < 21; k++) { try { await call(M2, t); a2++; } catch {} try { await call(M3, t); a3++; } catch {} }
   ok(a2 === 20 && a3 === 20, `notary 2 admitted ${a2} paid calls, notary 3 admitted ${a3}, on a deposit worth 20`);
   await send(ops, await settleIxs(2, t.key, M2.view(t.key.toBase58())), 'settle 2');
-  await refused(send(ops, await settleIxs(3, t.key, M3.view(t.key.toBase58()))), 'NothingToSettle', 'notary 3 settles nothing: the deposit is gone');
+  const n3 = await lam(K.notary(N[3].publicKey));
+  await send(ops, await settleIxs(3, t.key, M3.view(t.key.toBase58())), 'settle 3 (only its token counts move)');
   const T = await ap.fetch('tab', t.key);
-  ok(Number(T.settled) === 1_000_000 && Number(T.meters[1]?.paid ?? 0) === 0, `40 sealed paid calls, ${Number(T.settled) / 50_000} paid for`);
+  ok((await lam(K.notary(N[3].publicKey))) === n3 && Number(T.meters[1].paid) === 0, 'notary 3\'s settle moves 0 lamports: its 20 calls stay unsettled for good (the deposit is gone)');
+  ok(Number(T.settled) === 1_000_000, `40 sealed paid calls, ${Number(T.settled) / 50_000} paid for`);
 }
 
 /* ---------------- A2-05 ---------------- */
@@ -210,10 +213,10 @@ section('A2-07: a retired notary key keeps settling');
 {
   await send(admin, [await m.retireNotary().accountsPartial({ admin: admin.publicKey, config: K.config, notary: K.notary(N[1].publicKey) }).instruction()], 'retire 1');
   await waitSlots(20);
-  const T0 = await ap.fetch('tab', tE.key), acc0 = (await ap.fetch('notary', K.notary(N[1].publicKey))).witnessAccrued;
+  const T0 = await ap.fetch('tab', tE.key), prior = Number(T0.meters.find(x => x.notary === 2).paid), acc0 = (await ap.fetch('notary', K.notary(N[1].publicKey))).witnessAccrued;
   await send(ops, await rawSettle(1, tE.key, 1000), 'fabricated settle by the retired key');
   const T1 = await ap.fetch('tab', tE.key), n1 = await ap.fetch('notary', K.notary(N[1].publicKey));
-  ok(n1.status === 2 && Number(T1.settled) - Number(T0.settled) === 1000 * 50_000, `retired notary 1 charged the tab ${Number(T1.settled) - Number(T0.settled)} lamports (1,000 calls it never served) 20 slots after retirement`);
+  ok(n1.status === 2 && Number(T1.settled) - Number(T0.settled) === (1000 - prior) * 50_000, `retired notary 1 charged the tab ${Number(T1.settled) - Number(T0.settled)} lamports (${1000 - prior} calls it never served) 20 slots after retirement`);
   ok(Number(n1.witnessAccrued) > Number(acc0), `its witness share (${n1.witnessAccrued}) accrues to a notary that can no longer post a batch: no witness is ever paid it`);
   const r = A.encodeReceipt({ version: 1, notary: N[1].publicKey.toBuffer(), batch_seq: 0, leaf_index: 0, provider_id: 1, endpoint_id: 1, model_requested: 'm', model_reported: 'm', request_commit: H('a'), response_commit: H('b'), usage_in: 1, usage_out: 1, provider_request_id_hash: H('c'), tls_spki_hash: H('d'), after_blockhash: H('e'), after_slot: 1, t_start_ms: 1, t_end_ms: 2, tab: Buffer.alloc(32), flags: 2 });
   const root = A.leafHash(r), s = (await slot()) - 1;
