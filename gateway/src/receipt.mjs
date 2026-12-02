@@ -50,6 +50,7 @@ const FIELDS = [
 export const RECEIPT_FIELDS = FIELDS.map(f => f[0]);
 
 const U = { u8: 1, u16: 2, u32: 4, u64: 8 };
+const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 function asBig(v, name) {
   const b = typeof v === 'bigint' ? v : BigInt(v ?? 0);
   if (b < 0n || b >= 1n << 64n) throw Error(`receipt: ${name} out of range`);
@@ -94,7 +95,7 @@ export function decodeReceipt(buf) {
       const n = b[o++];
       if (n > MAX_MODEL_BYTES) throw Error(`receipt: ${name} too long`);
       need(n);
-      r[name] = new TextDecoder('utf-8', { fatal: true }).decode(b.subarray(o, o + n));
+      r[name] = UTF8.decode(b.subarray(o, o + n)); // ignoreBOM: a leading U+FEFF is data, not a mark (fuzz FZ-01)
       o += n;
     } else {
       const n = U[t];
@@ -105,6 +106,8 @@ export function decodeReceipt(buf) {
   }
   if (o !== b.length) throw Error('receipt: trailing bytes');
   if (r.version !== 1) throw Error('receipt: unknown version');
+  if (r.flags & 0xff00) throw Error('receipt: reserved flag bits set'); // like the program's parse_receipt
+  if (((r.flags >> 3) & 3) === 3) throw Error('receipt: grade 3 is not defined');
   return r;
 }
 
@@ -113,18 +116,13 @@ export const leafOf = receiptBytes => sha256(Buffer.from([0]), TAG_LEAF, receipt
 const u64 = v => { const b = Buffer.alloc(8); b.writeBigUInt64LE(asBig(v, 'u64')); return b; };
 const u32 = v => { const b = Buffer.alloc(4); b.writeUInt32LE(Number(v)); return b; };
 
-/**
- * promise (63 bytes, the program's promise_msg in program/test/vectors.json, which owns these bytes)
- *   = "APOSTILLE-PROMISE-1" || u64 seq || u32 index || leaf.
- * The audit's AP-01/AP-02 form (135 bytes: + program_id, notary, u64 issue_slot) is promiseMessageAP01 below; it goes live only when
- * the program adopts it in its vectors (proposed on BOARD). issue_slot is already recorded per leaf in issue.bin.
- */
-export const promiseMessage = ({ seq, index, leaf }) => Buffer.concat([TAG_PROMISE, u64(seq), u32(index), b32(leaf)]);
-export const promiseMessageAP01 = ({ programId, notary, seq, index, leaf, issueSlot }) =>
+// The program owns these bytes (program/test/vectors.json); gateway/test/program-vectors.test.mjs pins them byte for byte.
+/** promise (135 bytes) = "APOSTILLE-PROMISE-1" || program_id || notary || u64 seq || u32 index || leaf || u64 issue_slot  (audit AP-01/AP-02) */
+export const promiseMessage = ({ programId, notary, seq, index, leaf, issueSlot }) =>
   Buffer.concat([TAG_PROMISE, b32(programId), b32(notary), u64(seq), u32(index), b32(leaf), u64(issueSlot)]);
-/** head (124 bytes, the program's head_msg) = "APOSTILLE-HEAD-1" || program_id || notary || u64 seq || u32 size || root */
-export const headMessage = ({ programId, notary, seq, size, root }) =>
-  Buffer.concat([TAG_HEAD, b32(programId), b32(notary), u64(seq), u32(size), b32(root)]);
+/** head (140 bytes) = "APOSTILLE-HEAD-1" || program_id || notary || u64 seq || u32 size || root || u64 first_after_slot || u64 last_after_slot */
+export const headMessage = ({ programId, notary, seq, size, root, firstAfterSlot, lastAfterSlot }) =>
+  Buffer.concat([TAG_HEAD, b32(programId), b32(notary), u64(seq), u32(size), b32(root), u64(firstAfterSlot), u64(lastAfterSlot)]);
 /** tab token signature (audit AP-17) = "APOSTILLE-TAB-1" || program_id || tab || session_pubkey || u64 expires_slot */
 export const tabMessage = (programId, tab, sessionPub, expiresSlot) => Buffer.concat([TAG_TAB, b32(programId), b32(tab), b32(sessionPub), u64(expiresSlot)]);
 const b32 = v => { const b = Buffer.from(v); if (b.length !== 32) throw Error('want 32 bytes'); return b; };

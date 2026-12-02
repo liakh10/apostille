@@ -60,15 +60,17 @@ test('receipt bytes round-trip; leaf, promise, head sign and verify', () => {
   const leaf = R.leafOf(b);
   const P = Buffer.alloc(32, 0xaa);
   const pm = (index, issueSlot = 123456800n, programId = P) => R.promiseMessage({ programId, notary: pub, seq: 7n, index, leaf, issueSlot });
-  assert.equal(pm(3).length, 63);
+  assert.equal(pm(3).length, 135);
   const sig = R.sign(privateKey, pm(3));
   assert.ok(R.verify(pub, pm(3), sig));
   assert.ok(!R.verify(pub, pm(4), sig));
-  const ap01 = (issueSlot, programId = P) => R.promiseMessageAP01({ programId, notary: pub, seq: 7n, index: 3, leaf, issueSlot });
-  assert.equal(ap01(1n).length, 135);
-  assert.notDeepEqual(ap01(1n), ap01(2n));
-  assert.notDeepEqual(ap01(1n), ap01(1n, Buffer.alloc(32, 0xbb)));
-  assert.equal(R.headMessage({ programId: P, notary: pub, seq: 7n, size: 4, root: leaf }).length, 124);
+  assert.ok(!R.verify(pub, pm(3, 123456801n), sig), 'issue slot is signed');
+  assert.ok(!R.verify(pub, pm(3, 123456800n, Buffer.alloc(32, 0xbb)), sig), 'program id is signed (AP-01)');
+  assert.equal(R.headMessage({ programId: P, notary: pub, seq: 7n, size: 4, root: leaf, firstAfterSlot: 1n, lastAfterSlot: 2n }).length, 140);
+  const reserved = Buffer.from(b); reserved[reserved.length - 1] = 1;
+  assert.throws(() => R.decodeReceipt(reserved), /reserved/);
+  const g3 = Buffer.from(b); g3[g3.length - 2] = 3 << 3;
+  assert.throws(() => R.decodeReceipt(g3), /grade 3/);
   assert.equal(R.gradeOf(r.flags), 'B');
   // a model string over 64 bytes is cut at a character boundary
   const long = 'é'.repeat(40); // 80 bytes
@@ -249,4 +251,24 @@ test('AP-22: hostile upstream indexes are dropped and the answer is marked incom
   const g = assemble('google.generateContent', `data: ${JSON.stringify({ candidates: [{ index: 'constructor', content: { parts: [{ text: 'x' }] } }] })}\n\n`);
   assert.equal(g.incomplete, true);
   assert.equal(g.body.candidates.length, 0);
+});
+
+test('FZ-01: a model string starting with U+FEFF survives decode/encode; one SSE BOM is stripped, not two', () => {
+  const r = { version: 1, notary: Buffer.alloc(32, 1), batch_seq: 1n, leaf_index: 0, provider_id: 1, endpoint_id: 1, model_requested: '\ufeffm', model_reported: '\ufeff',
+    request_commit: Buffer.alloc(32), response_commit: Buffer.alloc(32), usage_in: 0, usage_out: 0, provider_request_id_hash: Buffer.alloc(32), tls_spki_hash: Buffer.alloc(32),
+    after_blockhash: Buffer.alloc(32), after_slot: 1n, t_start_ms: 0, t_end_ms: 0, tab: Buffer.alloc(32), flags: 2 };
+  const b = R.encodeReceipt(r);
+  const d = R.decodeReceipt(b);
+  assert.equal(d.model_requested, '\ufeffm');
+  assert.equal(d.model_reported, '\ufeff');
+  assert.deepEqual(R.encodeReceipt(d), b);
+  const ev = [];
+  const p = new SseParser(e => ev.push(e));
+  p.push(Buffer.from('\ufeff\ufeffdata: x\n\n')); p.end();
+  assert.equal(ev.length, 0, 'the second BOM makes the first field name unknown, as in browsers');
+  const ev2 = [];
+  const p2 = new SseParser(e => ev2.push(e));
+  const bytes = Buffer.from('\ufeffdata: \ufeffy\n\n');
+  p2.push(bytes.subarray(0, 1)); p2.push(bytes.subarray(1)); p2.end();
+  assert.deepEqual(ev2.map(e => e.data), ['\ufeffy']);
 });

@@ -129,7 +129,7 @@ export class NotaryLog {
     this.open = null;
     for (const fd of Object.values(o.fds)) fs.closeSync(fd);
     const root = merkleRoot(o.leaves);
-    const sig = this.notary.sign(headMessage({ programId: this.notary.programId, notary: this.notary.pub, seq: o.seq, size: o.leaves.length, root }));
+    const sig = this.notary.sign(headMessage({ programId: this.notary.programId, notary: this.notary.pub, seq: o.seq, size: o.leaves.length, root, firstAfterSlot: o.firstAfterSlot, lastAfterSlot: o.lastAfterSlot }));
     const json = {
       v: 1, notary: this.notary.pubB58, seq: String(o.seq), size: o.leaves.length, root: root.toString('hex'),
       first_after_slot: String(o.firstAfterSlot), last_after_slot: String(o.lastAfterSlot), head_sig: sig.toString('hex'),

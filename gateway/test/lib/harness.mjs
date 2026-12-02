@@ -59,7 +59,7 @@ export function checkView(v, programId = PROGRAM_ID) {
   if (!verify(notary, promiseMessage({ programId: b58decode(programId), notary, seq: BigInt(r.batch_seq), index: r.leaf_index, leaf, issueSlot: BigInt(v.issue_slot) }), Buffer.from(v.promise_sig, 'hex'))) throw Error('promise signature invalid');
   if (v.head) {
     const h = v.head;
-    const msg = headMessage({ programId: b58decode(programId), notary, seq: BigInt(h.seq), size: h.size, root: Buffer.from(h.root, 'hex') });
+    const msg = headMessage({ programId: b58decode(programId), notary, seq: BigInt(h.seq), size: h.size, root: Buffer.from(h.root, 'hex'), firstAfterSlot: BigInt(h.first_after_slot), lastAfterSlot: BigInt(h.last_after_slot) });
     if (!verify(notary, msg, Buffer.from(h.head_sig, 'hex'))) throw Error('head signature invalid');
     if (!verifyProof(leaf, v.proof.index, v.proof.size, v.proof.path.map(x => Buffer.from(x, 'hex')), Buffer.from(h.root, 'hex'))) throw Error('inclusion proof invalid');
   }

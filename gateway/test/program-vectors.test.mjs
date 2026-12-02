@@ -46,20 +46,21 @@ test('program vectors: batch root, proofs, trees', opts, () => {
   }
 });
 
-test('program vectors: promise and head messages and signatures (head = vectors.json, 124 bytes)', opts, () => {
+test('program vectors: promise (135 B) and head (140 B) messages and signatures = vectors.json', opts, () => {
   const k = R.privateKeyFromSeed(H(V.keys.notary.seed));
   assert.equal(R.rawPublicKey(k).toString('hex'), V.keys.notary.public_hex);
   const leaves = V.batch.receipts.map(r => H(r.leaf));
   for (const p of V.batch.promises) {
-    const msg = R.promiseMessage({ seq: BigInt(V.batch.seq), index: p.leaf_index, leaf: leaves[p.leaf_index] });
+    const msg = R.promiseMessage({ programId: b58decode(V.program_id), notary: H(V.batch.notary), seq: BigInt(V.batch.seq), index: p.leaf_index, leaf: leaves[p.leaf_index], issueSlot: BigInt(p.issue_slot) });
+    assert.equal(msg.length, p.length);
     assert.equal(msg.toString('hex'), p.msg);
     assert.equal(R.sign(k, msg).toString('hex'), p.sig);
   }
   const programId = b58decode(V.program_id);
   assert.equal(programId.toString('hex'), V.program_id_hex);
   for (const h of [V.batch.head, V.batch.conflicting_head]) {
-    const msg = R.headMessage({ programId, notary: H(V.batch.notary), seq: BigInt(V.batch.seq), size: h.size, root: H(h.root) });
-    assert.equal(msg.length, 124);
+    const msg = R.headMessage({ programId, notary: H(V.batch.notary), seq: BigInt(V.batch.seq), size: h.size, root: H(h.root), firstAfterSlot: BigInt(h.first_after_slot), lastAfterSlot: BigInt(h.last_after_slot) });
+    assert.equal(msg.length, h.length ?? 140);
     assert.equal(msg.toString('hex'), h.msg);
     assert.equal(R.sign(k, msg).toString('hex'), h.sig);
   }

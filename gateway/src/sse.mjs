@@ -5,7 +5,8 @@
 export class SseParser {
   constructor(onEvent) {
     this.onEvent = onEvent;
-    this.dec = new TextDecoder('utf-8'); // stream mode keeps a multi-byte character split across chunks intact
+    // stream mode keeps a multi-byte character split across chunks intact; ignoreBOM so exactly one leading BOM is removed (below)
+    this.dec = new TextDecoder('utf-8', { ignoreBOM: true });
     this.buf = '';
     this.pendingCR = false;
     this.data = [];
