@@ -1,2 +1,30 @@
-<!-- page {"nav": "register"} -->
-<div class="page-head"><h1>register</h1></div>
+<!-- page {"nav": "register", "scripts": ["/ui/register.js"], "description": "The Register: every sealed AI call as it lands, hash-only by default, with the batches and their witnesses."} -->
+<div class="page-head">
+  <span class="k">The Register</span>
+  <h1>Every sealed call, as it lands.</h1>
+  <p>Provider, exact model, tokens and the receipt. The log keeps salted hashes only; the text shows when the caller publishes it.</p>
+</div>
+<div class="two">
+  <section aria-label="Sealed calls">
+    <div class="filters" role="group" aria-label="Provider" data-filters>
+      <button type="button" aria-pressed="true" data-p="">All</button>
+      <button type="button" aria-pressed="false" data-p="anthropic">Anthropic</button>
+      <button type="button" aria-pressed="false" data-p="openai">OpenAI</button>
+      <button type="button" aria-pressed="false" data-p="google">Google</button>
+      <button type="button" aria-pressed="false" data-p="xai">xAI</button>
+      <button type="button" aria-pressed="false" data-p="openrouter">OpenRouter</button>
+    </div>
+    <div class="scrollx">
+      <table class="feed cards">
+        <thead><tr><th>Slot</th><th>Provider</th><th>Exact model</th><th class="num">Tokens</th><th>Grade</th><th>State</th><th>Receipt</th></tr></thead>
+        <tbody data-feed><tr><td colspan="7" class="empty">Reading the log.</td></tr></tbody>
+      </table>
+    </div>
+    <p class="more"><button class="btn ghost" type="button" data-older hidden>Older calls</button></p>
+  </section>
+  <aside aria-labelledby="bh">
+    <h2 class="h2" id="bh" style="font-size:30px">Batches landing</h2>
+    <ul class="batches" data-batches><li class="empty">Reading the chain.</li></ul>
+    <p class="mute" style="font-size:16px;margin-top:12px">Each batch is one Merkle root posted by a notary. Witnesses fetch its leaves, recompute the root and co-sign on chain; a batch needs three.</p>
+  </aside>
+</div>

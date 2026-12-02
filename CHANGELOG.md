@@ -1,0 +1,8 @@
+# Changelog
+
+Every change that reaches the public site, the gateway, the program or the API is written up here, with incidents and their fixes.
+
+## Unreleased
+
+- Phase 0 on a local validator: the program, the gateway in Grade B, the log and batcher, two witnesses, the SDK, CLI and MCP server, and this site.
+- Receipt pages verify in the browser with `@apostille/sdk`: leaf, promise, inclusion, signed head, published commits.

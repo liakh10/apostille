@@ -38,7 +38,10 @@ export function normalize(v) {
   const cos = b ? (Array.isArray(b.cosigns) ? b.cosigns.length : Number(b.cosigns) || 0) : 0;
   return {
     id: String(v.id ?? ''),
-    grade: v.grade || flags.grade,
+    // audit AP-04: the grade shown is the notary's registered grade (API/indexer), never the receipt's own flag bits;
+    // with no registered grade in hand the stamp says B, the conservative reading
+    grade: v.registered_grade || 'B',
+    claimedGrade: flags.grade,
     status: v.status || (b ? (cos >= (b.quorum || 3) ? 'witnessed' : 'batched') : 'promised'),
     provider: prov.id,
     host: v.endpoint_host || prov.host,
@@ -57,7 +60,7 @@ export function normalize(v) {
     notary: pk(r.notary || v.notary || ''),
     tab: r.tab || '',
     flags,
-    batch: b ? { seq: String(b.seq), slot: b.slot != null ? String(b.slot) : '', size: Number(b.size) || 0, root: b.root || '', cosigns: cos, quorum: Number(b.quorum) || 3, tx: b.tx || '' } : null,
+    batch: b && b.slot != null && b.slot !== '' ? { seq: String(b.seq), slot: String(b.slot), size: Number(b.size) || 0, root: b.root || '', cosigns: cos, quorum: Number(b.quorum) || 3, tx: b.tx || '' } : null,
     measurement: v.measurement || null,
     fault: v.fault || null,
     leaf: v.leaf || '',
@@ -73,7 +76,7 @@ export function fields(s, { host = 'apostille.ai', width = 40 } = {}) {
   const model = asked.length <= width ? asked : s.modelReported;
   const batched = !!s.batch;
   const between = batched && s.batch.slot
-    ? `${group(s.afterSlot)} → ${group(s.batch.slot)}`
+    ? `${group(s.afterSlot)} to ${group(s.batch.slot)}`
     : `after ${group(s.afterSlot)} · batch pending`;
   const m = s.measurement;
   const meas = s.grade === 'B'

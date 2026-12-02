@@ -1,2 +1,15 @@
-<!-- page {"nav": "census"} -->
-<div class="page-head"><h1>census</h1></div>
+<!-- page {"nav": "census", "scripts": ["/ui/census.js"], "description": "The model census: which exact model versions answered sealed calls today, by provider, from neutral data."} -->
+<div class="page-head">
+  <span class="k">Model census</span>
+  <h1>What actually answered today.</h1>
+  <p>The exact model string each provider reported for sealed calls in the last day, and the names callers asked for. Counted from receipts, not from anyone's announcement.</p>
+</div>
+<section class="section" aria-label="Calls by exact model">
+  <div class="filters" role="group" aria-label="Window" data-win>
+    <button type="button" aria-pressed="true" data-w="day">Last day</button>
+    <button type="button" aria-pressed="false" data-w="week">Last week</button>
+  </div>
+  <p class="typed mute" data-total style="font-size:15px;margin:0 0 6px">&nbsp;</p>
+  <div class="census" data-census><p class="empty">Counting receipts.</p></div>
+  <p class="mute" style="font-size:16px;margin-top:18px">A receipt proves what the provider's endpoint returned under a model name; it does not prove which weights ran (trust point 2 in the <a href="/docs" style="color:var(--violet)">docs</a>).</p>
+</section>

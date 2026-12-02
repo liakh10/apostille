@@ -1,0 +1,171 @@
+// Site tests: node --test site/test/
+// The stamp and card draw every fixture receipt within bounds; the grade shown is the registered one (audit AP-04); every
+// fixture bundle verifies with the SDK; the build is current with clean copy and no dead links; the local server serves every
+// route, the per-receipt link preview, the card PNG and the lab without leaking the provider key.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import net from 'node:net';
+import { spawn, execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { normalize, stampSVG, fields, stampText, LABELS } from '../../ui/stamp.js';
+import { cardSVG } from '../../ui/card.js';
+import { verifyBundle, encodeFlags } from '../../sdk/dist/index.js';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const fx = JSON.parse(fs.readFileSync(path.join(ROOT, 'ui/fixture.json'), 'utf8'));
+const grades = Object.fromEntries(fx.notaries.map(n => [n.pubkey, n.grade]));
+const withGrade = v => ({ ...v, registered_grade: grades[v.receipt.notary] });
+
+test('stamp: every fixture receipt draws in both layouts, ten fields, values within the field width', () => {
+  for (const v of fx.receipts) {
+    const s = normalize(withGrade(v));
+    for (const layout of ['wide', 'tall']) {
+      const svg = stampSVG(s, { layout, uid: 't' });
+      assert.match(svg, /^<svg [^>]*viewBox="0 0 \d+ \d+"/);
+      assert.equal((svg.match(/class="st-v"/g) || []).length, 10);
+      assert.doesNotMatch(svg, /undefined|NaN|\[object/);
+      const width = layout === 'wide' ? 40 : 35;
+      for (const f of fields(s, { width })) assert.ok(f.value.length <= width, `${layout} field ${f.n} "${f.value}" over ${width}`);
+    }
+  }
+});
+
+test('stamp: the empty stamp is honest and labelled', () => {
+  const svg = stampSVG(null, { layout: 'wide' });
+  assert.match(svg, /waiting for the first call/);
+  for (const l of LABELS) assert.ok(svg.includes(l.replace(/\(/g, '(')), l);
+});
+
+test('stamp: grade comes from the registration, never from the receipt flags (audit AP-04)', () => {
+  const v = structuredClone(fx.receipts.find(r => grades[r.receipt.notary] === 'B'));
+  v.receipt.flags = encodeFlags({ grade: 'A', salted: true });   // a notary claiming A in its own bits
+  const unregistered = normalize(v);
+  assert.equal(unregistered.grade, 'B');
+  assert.equal(unregistered.claimedGrade, 'A');
+  assert.match(stampSVG(unregistered), /GRADE B/);
+  assert.match(stampSVG(normalize({ ...v, registered_grade: 'B' })), /NOT SEALED HARDWARE/);
+  const a = normalize(withGrade(fx.receipts.find(r => grades[r.receipt.notary] === 'A')));
+  assert.match(stampSVG(a), /GRADE A · SEALED HARDWARE/);
+});
+
+test('stamp: a batch not yet on chain reads as promised (real API shape: batch with slot null)', () => {
+  const v = structuredClone(fx.receipts.find(r => r.batch));
+  v.batch.slot = null; v.batch.cosigns = []; v.status = 'promised';
+  const s = normalize(v);
+  assert.equal(s.batch, null);
+  const F = fields(s);
+  assert.match(F[5].value, /batch pending/);
+  assert.match(F[7].value, /promised/);
+  assert.doesNotMatch(stampSVG(s), /WITNESSED/);
+});
+
+test('stamp: WITNESSED lands only at quorum; text version carries the ten fields', () => {
+  const w = normalize(withGrade(fx.receipts.find(r => r.status === 'witnessed')));
+  assert.match(stampSVG(w), /WITNESSED/);
+  const b = normalize(withGrade(fx.receipts.find(r => r.status === 'batched')));
+  assert.doesNotMatch(stampSVG(b), /WITNESSED/);
+  const t = stampText(w);
+  assert.equal(t.split('\n').filter(l => /^\s*\d+\. /.test(l)).length, 10);
+});
+
+test('card: 1200×630 SVG for a receipt and for the site', () => {
+  const v = withGrade(fx.receipts[0]);
+  for (const svg of [cardSVG(v), cardSVG(null)]) {
+    assert.match(svg, /width="1200" height="630"/);
+    assert.doesNotMatch(svg, /undefined|NaN/);
+  }
+  assert.match(cardSVG(v), new RegExp(`/r/${v.id}`));
+});
+
+test('fixture: every bundle verifies with @apostille/sdk (promised or included)', async () => {
+  const levels = {};
+  for (const v of fx.receipts) {
+    const r = await verifyBundle(v, { registeredGrade: grades[v.receipt.notary] });
+    assert.ok(r.ok, `${v.id}: ${JSON.stringify(r.checks.filter(c => !c.ok))}`);
+    levels[r.level] = (levels[r.level] || 0) + 1;
+  }
+  assert.ok(levels.included > 0 && levels.promised > 0);
+});
+
+test('build: pages are current, copy is clean, no dead links', () => {
+  const out = execFileSync(process.execPath, ['site/build.mjs', '--check'], { cwd: ROOT, encoding: 'utf8' });
+  assert.match(out, /match, links and copy clean/);
+});
+
+test('copy: no em dash or Cyrillic in shipped UI code', () => {
+  for (const f of fs.readdirSync(path.join(ROOT, 'ui')).filter(f => f.endsWith('.js') || f.endsWith('.css'))) {
+    const s = fs.readFileSync(path.join(ROOT, 'ui', f), 'utf8');
+    assert.doesNotMatch(s, /—|\\u2014/, `${f}: em dash`);
+    assert.doesNotMatch(s, /[Ѐ-ӿ]/, `${f}: Cyrillic`);
+  }
+});
+
+/* ---------------------------------------------------------------- the local server */
+const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+const SECRET = 'sk-ant-test-' + 'x'.repeat(24);
+
+async function start(args, env = {}) {
+  const port = await freePort();
+  const p = spawn(process.execPath, ['site/serve.mjs', '--port', String(port), ...args], { cwd: ROOT, env: { ...process.env, APOSTILLE_CARD_FONT_FETCH: '0', APOSTILLE_GATEWAY: 'http://127.0.0.1:9', APOSTILLE_RPC: 'http://127.0.0.1:9', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let log = '';
+  p.stdout.on('data', d => { log += d; });
+  p.stderr.on('data', d => { log += d; });
+  for (let i = 0; i < 50 && !log.includes('apostille site on'); i++) await new Promise(r => setTimeout(r, 100));
+  return { base: `http://127.0.0.1:${port}`, stop: () => p.kill(), log: () => log };
+}
+
+test('server (fixtures): routes, receipt preview, card, 404', async t => {
+  const s = await start(['--fixtures']);
+  t.after(s.stop);
+  for (const p of ['/', '/register', '/census', '/witnesses', '/docs', '/docs/receipt', '/docs/fidelity', '/docs/fees', '/docs/privacy', '/developers', '/status', '/changelog', '/reports', '/lab', '/favicon.svg', '/ui/stamp.js', '/sdk/dist/index.js', '/config.js']) {
+    const r = await fetch(s.base + p);
+    assert.equal(r.status, 200, p);
+  }
+  const id = fx.receipts.find(r => r.batch).id;
+  const page = await (await fetch(`${s.base}/r/${id}`)).text();
+  assert.match(page, new RegExp(`og:image" content="[^"]*/api/card\\?id=${id}"`));
+  assert.match(page, /data-checks/);
+  const card = await fetch(`${s.base}/api/card?id=${id}`);
+  assert.equal(card.status, 200);
+  assert.equal(card.headers.get('content-type'), 'image/png');
+  const png = Buffer.from(await card.arrayBuffer());
+  assert.equal(png.readUInt32BE(16), 1200);
+  assert.equal(png.readUInt32BE(20), 630);
+  assert.equal((await fetch(`${s.base}/api/card?id=nope-0-0`)).status, 404);
+  assert.equal((await fetch(`${s.base}/nowhere`)).status, 404);
+  assert.equal((await fetch(`${s.base}/.git/config`)).status, 404);
+  assert.equal((await fetch(`${s.base}/node_modules/@resvg/resvg-wasm/package.json`)).status, 404);
+  const st = await (await fetch(`${s.base}/v1/stats`)).json();
+  assert.ok(st.calls_paid > 0);
+});
+
+test('server (real /v1 in-process): answers from the log store, never 5xx on an empty log', async t => {
+  const s = await start([], { APOSTILLE_LOG_DIR: path.join(ROOT, 'site/test/.empty-log'), APOSTILLE_INDEXER_STATE: path.join(ROOT, 'site/test/.empty-log/state.json') });
+  t.after(s.stop);
+  const r = await fetch(`${s.base}/v1/stats`);
+  assert.ok(r.status < 500, `status ${r.status}`);
+  const rec = await fetch(`${s.base}/v1/receipts`);
+  assert.ok(rec.status < 500);
+});
+
+test('lab: refuses without a key or with another model; never echoes the provider key', async t => {
+  const s = await start(['--fixtures']);
+  t.after(s.stop);
+  const call = await fetch(`${s.base}/lab/call`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt: 'hi' }) });
+  assert.equal(call.status, 412);
+  const bad = await fetch(`${s.base}/lab/call`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt: 'hi', model: 'claude-opus-5-5' }) });
+  assert.equal(bad.status, 400);
+  const k = await start(['--fixtures'], { ANTHROPIC_API_KEY: SECRET });
+  t.after(k.stop);
+  const h = await (await fetch(`${k.base}/lab/health`)).text();
+  assert.ok(!h.includes(SECRET));
+  assert.match(h, /"anthropic":true/);
+  const down = await fetch(`${k.base}/lab/call`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt: 'hi' }) });
+  assert.equal(down.status, 502);   // gateway pointed at a closed port
+  assert.ok(!(await down.text()).includes(SECRET));
+  assert.ok(!k.log().includes(SECRET));
+  const cpi = await fetch(`${k.base}/lab/cpi`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: '../../etc' }) });
+  assert.equal(cpi.status, 400);
+});

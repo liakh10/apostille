@@ -1,2 +1,43 @@
-<!-- page {"nav": "r"} -->
-<div class="page-head"><h1>r</h1></div>
+<!-- page {"nav": "", "bodyClass": "receipt", "scripts": ["/ui/receipt.js"], "canonical": "/r", "description": "One sealed AI call: the provider, the exact model, salted hashes of the request and the response, the slot window and the batch on Solana. Verify it in your browser."} -->
+<div class="page-head">
+  <span class="k">Receipt</span>
+  <h1 class="rid typed" data-rid>&nbsp;</h1>
+  <p data-rstate>Reading the receipt.</p>
+</div>
+<div class="receipt-grid" data-rbody>
+  <div class="stampcol">
+    <div class="stampbox" data-stamp>
+      <div class="wide">{{STAMP_WIDE}}</div>
+      <div class="tall">{{STAMP_TALL}}</div>
+    </div>
+    <div class="share" data-share hidden>
+      <button class="btn" type="button" data-share-copy>Copy link</button>
+      <a class="btn ghost" data-share-x target="_blank" rel="noopener" href="#">Post on X</a>
+      <a class="btn ghost" data-share-card href="#" download>Card image</a>
+      <button class="btn ghost" type="button" data-share-json>Copy bundle</button>
+    </div>
+  </div>
+  <section aria-labelledby="vh">
+    <div class="verify-head"><h2 id="vh">Verify in your browser</h2><button class="btn ghost" type="button" data-rerun disabled>Run again</button></div>
+    <ol class="checks" data-checks><li data-ok="null"><span class="mk"></span><span class="lbl">Waiting for the receipt</span></li></ol>
+    <p class="mute" style="font-size:17px;margin-top:14px">Every check runs here, with <a href="/developers#sdk" style="color:var(--violet)">@apostille/sdk</a>: nothing is taken on our word. The same checks run offline with <code>npx apostille verify</code> and on chain by CPI.</p>
+  </section>
+</div>
+<section class="section" data-record hidden>
+  <h2>The record</h2>
+  <div data-published></div>
+  <table class="ftable" data-ftable></table>
+</section>
+<section class="section" data-reveal hidden>
+  <h2>Check the content</h2>
+  <p class="mute" style="max-width:760px">The log keeps only salted hashes. If you made this call, you hold the salt and the canonical request and response: paste them and both commits are recomputed here.</p>
+  <form class="reveal" data-reveal-form>
+    <label class="k" for="rv-salt">Salt (64 hex)</label>
+    <input id="rv-salt" name="salt" autocomplete="off" spellcheck="false" placeholder="from the Apostille-Salt response header">
+    <label class="k" for="rv-req">Canonical request (JSON)</label>
+    <textarea id="rv-req" name="request" spellcheck="false"></textarea>
+    <label class="k" for="rv-res">Canonical response (JSON)</label>
+    <textarea id="rv-res" name="response" spellcheck="false"></textarea>
+    <p style="margin:14px 0 0"><button class="btn" type="submit">Recompute the commits</button> <span class="typed mute" data-reveal-out></span></p>
+  </form>
+</section>

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Apostille</title>
-<meta name="description" content="Change one base URL, keep your own provider key, and every AI response comes back with a receipt anchored on Solana.">
+<meta name="description" content="Notaries and witnesses: who signs receipts, under which measured build, and who re-checks every batch on chain.">
 <link rel="canonical" href="https://apostille.ai/witnesses">
 <meta name="theme-color" content="#e3e9e4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#16131f" media="(prefers-color-scheme: dark)">
@@ -18,7 +18,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Apostille">
 <meta property="og:title" content="Apostille">
-<meta property="og:description" content="Change one base URL, keep your own provider key, and every AI response comes back with a receipt anchored on Solana.">
+<meta property="og:description" content="Notaries and witnesses: who signs receipts, under which measured build, and who re-checks every batch on chain.">
 <meta property="og:url" content="https://apostille.ai/witnesses">
 <meta property="og:image" content="https://apostille.ai/api/card?id=home">
 <meta property="og:image:width" content="1200">
@@ -28,7 +28,7 @@
 
 <script src="/config.js"></script>
 <script type="module" src="/ui/app.js"></script>
-
+<script type="module" src="/ui/witnesses.js"></script>
 </head>
 <body class="" data-page="witnesses">
 <a class="skip" href="#main">Skip to content</a>
@@ -38,7 +38,35 @@
   <div class="links" data-links></div>
 </header>
 <main id="main" class="">
-<div class="page-head"><h1>witnesses</h1></div>
+<div class="page-head">
+  <span class="k">Witnesses and notaries</span>
+  <h1>Who signs, and who checks.</h1>
+  <p>A notary is the sealed gateway that signs receipts. A witness is anyone who downloads every batch, recomputes its root and co-signs it on chain. Both lists come from the program's events.</p>
+</div>
+<section class="section" aria-labelledby="nh">
+  <h2 id="nh">Notaries</h2>
+  <div class="scrollx"><table class="feed cards">
+    <thead><tr><th>Key</th><th>Grade</th><th>Status</th><th>Measurement</th><th class="num">Next batch</th><th class="num">Active after slot</th></tr></thead>
+    <tbody data-notaries><tr><td colspan="6" class="empty">Reading the registry.</td></tr></tbody>
+  </table></div>
+</section>
+<section class="section" aria-labelledby="wh">
+  <h2 id="wh">Witnesses</h2>
+  <div class="scrollx"><table class="feed cards">
+    <thead><tr><th>Key</th><th class="num">Cosigns</th><th class="num">Last batch</th><th class="num">Earned</th><th>Owner</th></tr></thead>
+    <tbody data-witnesses><tr><td colspan="5" class="empty">Reading the registry.</td></tr></tbody>
+  </table></div>
+</section>
+<section class="section" aria-labelledby="rh">
+  <h2 id="rh">Run a witness</h2>
+  <p style="max-width:760px">One container, one Solana key with a little SOL for fees. It fetches each batch from the public log, recomputes the root, checks every promise and the notary's attestation, then co-signs with a sample proof derived from the root. The first seven valid cosigners of a batch share its part of the witness pool.</p>
+  <div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>docker run -d --name apostille-witness \
+  -v ~/.config/apostille/witness.json:/key.json:ro \
+  -e APOSTILLE_LOG=https://api.apostille.ai/log \
+  -e SOLANA_RPC=https://api.mainnet-beta.solana.com \
+  apostille/witness</code></pre></div>
+  <p class="mute" style="font-size:17px">A cosign proves the witness held the batch data; it does not prove it ran every check. Vouches are public so you can judge each witness yourself. Details in <a href="/docs/fidelity" style="color:var(--violet)">Fidelity Fund and faults</a>.</p>
+</section>
 
 </main>
 <footer class="foot">

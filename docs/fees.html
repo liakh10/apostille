@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Apostille</title>
-<meta name="description" content="Change one base URL, keep your own provider key, and every AI response comes back with a receipt anchored on Solana.">
+<meta name="description" content="What a sealed call costs, how tabs work and where the fees go.">
 <link rel="canonical" href="https://apostille.ai/docs/fees">
 <meta name="theme-color" content="#e3e9e4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#16131f" media="(prefers-color-scheme: dark)">
@@ -18,7 +18,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Apostille">
 <meta property="og:title" content="Apostille">
-<meta property="og:description" content="Change one base URL, keep your own provider key, and every AI response comes back with a receipt anchored on Solana.">
+<meta property="og:description" content="What a sealed call costs, how tabs work and where the fees go.">
 <meta property="og:url" content="https://apostille.ai/docs/fees">
 <meta property="og:image" content="https://apostille.ai/api/card?id=home">
 <meta property="og:image:width" content="1200">
@@ -38,8 +38,11 @@
   <div class="links" data-links></div>
 </header>
 <main id="main" class="">
-<div class="doc"><aside><span class="k">Docs</span><a href="/docs">Trust points</a><a href="/docs/fees" aria-current="page">fees</a><a href="/docs/fidelity">fidelity</a><a href="/docs/privacy">privacy</a><a href="/docs/receipt">receipt</a></aside><article class="prose"><h1 id="fees">fees</h1>
-<p>Stub.</p></article></div>
+<div class="doc"><aside><span class="k">Docs</span><a href="/docs">Trust points</a><a href="/docs/receipt">The receipt, byte by byte</a><a href="/docs/fidelity">Fidelity Fund and faults</a><a href="/docs/fees" aria-current="page">Fees and tabs</a><a href="/docs/privacy">Privacy</a></aside><article class="prose"><h1 id="fees-and-tabs">Fees and tabs</h1>
+<p>You pay your provider as you always do, with your own key. Apostille adds a small fee per sealed call, settled from a <strong>tab</strong>: a deposit the program holds for you.</p>
+<div class="table"><table><thead><tr><th></th><th>Launch setting</th></tr></thead><tbody><tr><td>Fee per sealed call</td><td>0.00005 SOL</td></tr><tr><td>Free for holders</td><td>2,000 calls per tab per day with 1,000,000 $APOSTILLE in the tab owner's account</td></tr><tr><td>Split of each fee</td><td>55% operations, 15% witnesses, 20% Fidelity Fund, 10% treasury</td></tr><tr><td>Close</td><td>any time; the tab closes after a notice window in slots, during which a final settle may land</td></tr></tbody></table></div>
+<p>Every parameter has a hard cap in the program. Settles are capped per tab per day and per settle, and every leaf in the log names its tab, so a tab owner can recount every fee. Agents that speak x402 can pay per call with an <code>upto</code> payment instead of a tab.</p>
+<p>Holder exemption is checked against the token account you pass, never by scanning accounts.</p></article></div>
 </main>
 <footer class="foot">
   <div class="foot-grid">

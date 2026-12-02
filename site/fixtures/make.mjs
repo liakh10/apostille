@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // Development fixture for the site (never served on a deployed site: data.js uses it only with ?fixture, serve.mjs only
 // with --fixtures). Every receipt is internally consistent: real leaf hashes (ui/verify.js encoder), real Ed25519 promises
-// from deterministic throwaway keys made here (not service keys, never stored elsewhere), real RFC 6962 roots and proofs,
-// so the receipt page's "verify in your browser" runs for real against it.
+// from deterministic throwaway keys made here (not service keys, never stored elsewhere), real RFC 9162 roots and proofs,
+// signed heads and salted commits for the published rows, all through @apostille/sdk (sdk/dist), so the receipt page's
+// "verify in your browser" (the same SDK) runs for real against it.
 //   node site/fixtures/make.mjs        → ui/fixture.json
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { leafHash, promiseMessage, mth, auditPath, sha256 } from '../../ui/verify.js';
+import { encodeReceipt, leafOf, promiseMessage, headMessage, merkleRoot, inclusionPath, requestCommit, responseCommit, encodeFlags, toBase64 } from '../../sdk/dist/index.js';
 import { toHex, b58 } from '../../ui/fmt.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -56,6 +57,8 @@ const notaryB = keyFrom('notary-b');
 const witnesses = Array.from({ length: 6 }, (_, i) => keyFrom(`witness-${i}`));
 const MEAS = { platform: 'TDX', digest: hex32('mrtd'), build: '0.1.0', source_commit: hex32('commit').slice(0, 40) };
 
+const PROGRAM_ID = b58(crypto.createHash('sha256').update('apostille-fixture-program').digest());
+const sign = (key, msg) => toHex(crypto.sign(null, Buffer.from(msg), key.priv));
 const SLOT0 = 476_470_000;
 const receipts = [];
 const batches = [];
@@ -68,44 +71,60 @@ async function makeBatch(notary, grade, seq, size, cosigns, landed) {
     const [pid, eid, req, rep] = weighted();
     const after = startSlot + Math.floor((i / size) * 140);
     const usageIn = int(40, 9000), usageOut = int(1, 1800);
-    const flags = (rnd() < .6 ? 1 : 0) | 2 | (rnd() < .08 ? 4 : 0) | ((grade === 'A' ? 1 : 0) << 3);
+    const pubIdx = rnd() < .08 ? (seq + i) % PUBLISHED.length : -1;
+    const flags = encodeFlags({ streamed: rnd() < .6, salted: true, published: pubIdx >= 0, grade, exempt: rnd() < .15 });
     const t0 = 1_780_000_000_000 + after * 400;
+    let reveal = null;
+    if (pubIdx >= 0) {
+      const [q, a] = PUBLISHED[pubIdx];
+      const salt = hex32(`salt:${seq}:${i}`);
+      const prov = ['', 'anthropic', 'openai', 'google', 'xai', 'openrouter'][pid];
+      reveal = {
+        salt,
+        request: { v: 1, provider: prov, endpoint: eid, model: req, headers: {}, body: { model: req, max_tokens: 256, messages: [{ role: 'user', content: q }] } },
+        response: { v: 1, status: 200, body: { model: rep, content: [{ type: 'text', text: a }], usage: { input_tokens: usageIn, output_tokens: usageOut } } },
+      };
+    }
     const r = {
-      version: 1, notary: toHex(notary.pub), batch_seq: String(seq), leaf_index: i,
-      provider_id: pid, endpoint_id: eid, model_requested: req, model_reported: rep,
-      request_commit: hex32(`req:${seq}:${i}`), response_commit: hex32(`res:${seq}:${i}`),
+      version: 1, notary: b58(notary.pub), batch_seq: String(seq), leaf_index: i,
+      provider_id: pid, endpoint_id: Math.min(eid, 4), model_requested: req, model_reported: rep,
+      request_commit: reveal ? await requestCommit(reveal.salt, reveal.request) : hex32(`req:${seq}:${i}`),
+      response_commit: reveal ? await responseCommit(reveal.salt, reveal.response) : hex32(`res:${seq}:${i}`),
       usage_in: usageIn, usage_out: usageOut,
       provider_request_id_hash: hex32(`rid:${seq}:${i}`), tls_spki_hash: hex32(`spki:${pid}`),
       after_blockhash: hex32(`bh:${after}`), after_slot: String(after),
       t_start_ms: String(t0), t_end_ms: String(t0 + int(300, 9000)),
-      tab: rnd() < .9 ? hex32(`tab:${int(1, 40)}`) : '0'.repeat(64),
+      tab: b58(crypto.createHash('sha256').update(`tab:${int(1, 40)}`).digest()),
       flags,
     };
-    const leaf = await leafHash(r);
-    const sig = crypto.sign(null, Buffer.from(promiseMessage(r.batch_seq, i, leaf)), notary.priv);
-    items.push({ r, leaf, sig: toHex(sig) });
+    const leaf = await leafOf(r);
+    const issue = String(after + int(1, 12));   // the notary's slot when the leaf became final (AP-02), signed in the promise (AP-01)
+    items.push({ r, leaf, issue, sig: sign(notary, promiseMessage(PROGRAM_ID, b58(notary.pub), r.batch_seq, i, leaf, issue)), reveal, bytes: toBase64(encodeReceipt(r)) });
   }
   const leaves = items.map(x => x.leaf);
-  const root = toHex(await mth(leaves));
+  const root = toHex(await merkleRoot(leaves));
+  const firstAfter = items[0].r.after_slot, lastAfter = items.at(-1).r.after_slot;
+  const headSig = sign(notary, headMessage(PROGRAM_ID, b58(notary.pub), seq, size, root, firstAfter, lastAfter));
   const postSlot = startSlot + 150 + int(2, 30);
   slot = postSlot + int(0, 4);
   const cos = landed ? witnesses.slice(0, cosigns).map((w, k) => ({ witness: b58(w.pub), slot: String(postSlot + 20 + k * int(8, 60)) })) : [];
-  const batch = landed ? { notary: b58(notary.pub), seq: String(seq), root, size, slot: String(postSlot), first_after_slot: items[0].r.after_slot, last_after_slot: items.at(-1).r.after_slot, cosigns: cos, quorum: 3, tx: b58(await sha256(new TextEncoder().encode(`tx:${seq}`))).slice(0, 44) + b58(await sha256(new TextEncoder().encode(`tx2:${seq}`))).slice(0, 43) } : null;
+  const tx = b58(crypto.createHash('sha512').update(`tx:${seq}`).digest());
+  const batch = landed ? { notary: b58(notary.pub), seq: String(seq), root, size, slot: String(postSlot), first_after_slot: firstAfter, last_after_slot: lastAfter, head_sig: headSig, cosigns: cos, quorum: 3, tx } : null;
   if (batch) batches.push(batch);
   for (let i = 0; i < items.length; i++) {
-    const { r, leaf, sig } = items[i];
-    const f = r.flags;
-    const pub = (f & 4) ? PUBLISHED[(seq + i) % PUBLISHED.length] : null;
+    const { r, leaf, sig, reveal, bytes, issue } = items[i];
     receipts.push({
+      format: 'apostille-bundle-1', program_id: PROGRAM_ID,
       id: `${b58(notary.pub).slice(0, 4)}-${seq}-${i}`,
       grade, status: !batch ? 'promised' : cos.length >= 3 ? 'witnessed' : 'batched',
       provider: ['', 'anthropic', 'openai', 'google', 'xai', 'openrouter'][r.provider_id],
       endpoint: ENDPOINTS[r.endpoint_id],
-      receipt: r, leaf: toHex(leaf), promise_sig: sig,
-      batch: batch ? { seq: batch.seq, root, slot: batch.slot, size, cosigns: cos, quorum: 3, tx: batch.tx } : null,
-      proof: batch ? { index: i, size, path: (await auditPath(i, leaves)).map(toHex) } : null,
+      receipt: r, receipt_bytes: bytes, leaf: toHex(leaf), promise_sig: sig, issue_slot: issue,
+      batch: batch ? { seq: batch.seq, root, slot: batch.slot, size, first_after_slot: firstAfter, last_after_slot: lastAfter, head_sig: headSig, cosigns: cos, quorum: 3, tx } : null,
+      proof: batch ? { index: i, size, path: (await inclusionPath(i, leaves)).map(toHex) } : null,
+      epoch: null,
       measurement: grade === 'A' ? MEAS : null,
-      published: pub ? { request: pub[0], response: pub[1] } : null,
+      published: reveal,
     });
   }
 }
@@ -133,30 +152,29 @@ const rows = Object.values(census).map(c => ({ ...c, model_requested: [...c.mode
 
 const fixture = {
   _note: 'development fixture: used only with ?fixture or serve.mjs --fixtures; never on a deployed site',
+  program_id: PROGRAM_ID,
   slot: String(slot + 40),
   stats: {
     calls_paid: 1_204_577 - 188_412, calls_exempt: 188_412, tokens_in: 912_446_310, tokens_out: 203_118_957,
-    batches: 18_204 + 312, witnesses_active: 6, fidelity_lamports: '41270000000', verify_programs: 48, tabs_open: 312, faults: 0,
+    batches: 18_204 + 312, witnesses_active: 6, fidelity_lamports: 41_270_000_000, verify_programs: 48, tabs_open: 312, faults: 0,
     slot: String(slot + 40), last_batch: batches[0] && { notary: batches[0].notary, seq: batches[0].seq, slot: batches[0].slot, size: batches[0].size, cosigns: batches[0].cosigns.length },
   },
   receipts,
   batches,
-  witnesses: witnesses.map((w, i) => ({ key: b58(w.pub), earned_lamports: String(int(20, 400) * 10_000_000), cosigns: int(900, 18000), last_seq: String(18204 - (i > 3 ? 1 : 0)), vouches: i < 4 ? [b58(notaryA.pub)] : [], since_slot: String(SLOT0 - int(1, 9) * 216000) })),
+  // shapes as api/v1 INDEXER_SHAPE: witnesses [{ pubkey, owner, earned, last_cosigned_seq, cosigns }]
+  witnesses: witnesses.map((w, i) => ({ pubkey: b58(w.pub), owner: b58(keyFrom(`owner-${i}`).pub), earned: int(20, 400) * 10_000_000, last_cosigned_seq: String(18204 - (i > 3 ? 1 : 0)), cosigns: int(900, 18000) })),
   notaries: [
-    { pubkey: b58(notaryA.pub), grade: 'A', status: 'active', measurement: MEAS, next_seq: '18206', vouches: 4, activated_slot: String(SLOT0 - 2_000_000) },
-    { pubkey: b58(notaryB.pub), grade: 'B', status: 'active', measurement: null, next_seq: '313', vouches: 0, activated_slot: String(SLOT0 - 2_400_000) },
+    { pubkey: b58(notaryA.pub), grade: 'A', status: 'active', measurement: MEAS, next_seq: '18206', activate_after_slot: String(SLOT0 - 2_000_000) },
+    { pubkey: b58(notaryB.pub), grade: 'B', status: 'active', measurement: null, next_seq: '313', activate_after_slot: String(SLOT0 - 2_400_000) },
   ],
   census: { window: 'day', rows },
   status: {
     slot: String(slot + 40),
     components: [
-      { id: 'gateway', label: 'Gateway (notary A)', ok: true, detail: 'Grade A, TDX, build 0.1.0' },
-      { id: 'gateway-b', label: 'Gateway (notary B)', ok: true, detail: 'Grade B, server key' },
-      { id: 'batcher', label: 'Batch posting', ok: true, detail: 'last batch 18 204, 4 slots behind the window' },
-      { id: 'witnesses', label: 'Witness quorum', ok: true, detail: '6 active, quorum met on the last 5 batches' },
-      { id: 'log', label: 'Log store', ok: true, detail: 'every landed batch fetchable' },
-      { id: 'rpc', label: 'Blockhash sources', ok: true, detail: '2 sources agree within 1 slot' },
-      { id: 'indexer', label: 'Indexer', ok: true, detail: '2 slots behind the tip' },
+      { id: 'log', ok: true, detail: '8 closed batches in the log store' },
+      { id: 'indexer', ok: true, detail: `at slot ${slot + 40}` },
+      { id: 'notaries', ok: true, detail: '2 active' },
+      { id: 'witnesses', ok: true, detail: '6 registered' },
     ],
   },
 };

@@ -2,8 +2,9 @@
 // Local preview of the Apostille site the way Vercel serves it: static files with cleanUrls, the vercel.json rewrites and
 // the Node functions under api/ called with the same (req, res). Localhost only.
 //   node site/serve.mjs [--port 5893] [--api http://127.0.0.1:5892] [--fixtures]
-// /v1/* is proxied to the local log/API server (verifier + devx, port 5892). With --fixtures (or when that server is down
-// and --fixtures is given) /v1/* answers from ui/fixture.json instead: development only, never deployed.
+// /v1/* runs devx's router in-process (api/v1/_http.js over log/.data + indexer/.data, the same code Vercel runs), or is
+// proxied with --api <url> (e.g. the API server on 5892). With --fixtures /v1/* answers from ui/fixture.json instead:
+// development only, never deployed.
 // /lab/* are the lab harness endpoints (site/lab.mjs): they talk to the local gateway on 5891 and run local scripts.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -15,7 +16,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(here, '..');
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const port = Number(arg('--port', 5893));
-const API = arg('--api', process.env.APOSTILLE_API || 'http://127.0.0.1:5892').replace(/\/$/, '');
+const API = (arg('--api', process.env.APOSTILLE_API || '') || '').replace(/\/$/, '');
 const FIXTURES = process.argv.includes('--fixtures');
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.json': 'application/json', '.wasm': 'application/wasm', '.md': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8' };
@@ -62,8 +63,15 @@ function decorate(req, res, url) {
   res.send = b => { res.end(b); return res; };
 }
 
+let v1 = null;
 async function proxyV1(req, res, url) {
   if (FIXTURES) return fixtureApi(url, res);
+  if (!API) {
+    v1 ||= Promise.all([import(pathToFileURL(path.join(ROOT, 'api/v1/_http.js')).href), import(pathToFileURL(path.join(ROOT, 'api/v1/_source.js')).href)])
+      .then(([h, s]) => ({ serve: h.serveV1, source: s.sourceFromEnv(process.env) }));
+    const { serve, source } = await v1;
+    return serve(req, res, source);
+  }
   try {
     const r = await fetch(API + url.pathname + url.search, { method: req.method, headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
     res.writeHead(r.status, { 'content-type': r.headers.get('content-type') || 'application/json', 'cache-control': 'no-store' });

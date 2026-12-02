@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Apostille</title>
-<meta name="description" content="Change one base URL, keep your own provider key, and every AI response comes back with a receipt anchored on Solana.">
+<meta name="description" content="How a false apostille is proven on chain and who gets paid.">
 <link rel="canonical" href="https://apostille.ai/docs/fidelity">
 <meta name="theme-color" content="#e3e9e4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#16131f" media="(prefers-color-scheme: dark)">
@@ -18,7 +18,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Apostille">
 <meta property="og:title" content="Apostille">
-<meta property="og:description" content="Change one base URL, keep your own provider key, and every AI response comes back with a receipt anchored on Solana.">
+<meta property="og:description" content="How a false apostille is proven on chain and who gets paid.">
 <meta property="og:url" content="https://apostille.ai/docs/fidelity">
 <meta property="og:image" content="https://apostille.ai/api/card?id=home">
 <meta property="og:image:width" content="1200">
@@ -38,8 +38,14 @@
   <div class="links" data-links></div>
 </header>
 <main id="main" class="">
-<div class="doc"><aside><span class="k">Docs</span><a href="/docs">Trust points</a><a href="/docs/fees">fees</a><a href="/docs/fidelity" aria-current="page">fidelity</a><a href="/docs/privacy">privacy</a><a href="/docs/receipt">receipt</a></aside><article class="prose"><h1 id="fidelity">fidelity</h1>
-<p>Stub.</p></article></div>
+<div class="doc"><aside><span class="k">Docs</span><a href="/docs">Trust points</a><a href="/docs/receipt">The receipt, byte by byte</a><a href="/docs/fidelity" aria-current="page">Fidelity Fund and faults</a><a href="/docs/fees">Fees and tabs</a><a href="/docs/privacy">Privacy</a><span class="k">On this page</span><a href="#the-three-faults">The three faults</a><a href="#witnesses">Witnesses</a></aside><article class="prose"><h1 id="fidelity-fund-and-faults">Fidelity Fund and faults</h1>
+<p>Twenty percent of every fee goes into the Fidelity Fund. It pays only one thing: a bounty to whoever proves, to the program itself, that a notary signed something the log contradicts. Its balance is on the home page: SOL nobody has been able to claim.</p>
+<h2 id="the-three-faults">The three faults<a class="anchor" href="#the-three-faults" aria-label="Link to this section">#</a></h2>
+<ul><li><strong>Omission.</strong> The notary promised leaf L at a batch and index, but the root on chain holds a different leaf there, or the batch is smaller than the index.</li><li><strong>Lateness.</strong> The promised batch is not on chain within the merge window after the promise.</li><li><strong>Equivocation.</strong> Two signed heads for one batch with different roots, or a signed head that contradicts the root on chain.</li></ul>
+<p>Each proof is checked entirely in the program, with the Ed25519 precompile and SHA-256. A proven fault marks the notary faulted (no more batches), voids the batches it affects for every CPI consumer, and pays the prover.</p>
+<h2 id="witnesses">Witnesses<a class="anchor" href="#witnesses" aria-label="Link to this section">#</a></h2>
+<p>A witness downloads every batch, recomputes the root, checks each promise and the notary's attestation once, then co-signs on chain with a sample leaf whose index is derived from the root, which proves it held the data. A batch with fewer than three cosigns inside the window is shown as unwitnessed. The first seven valid cosigners share the witness pool's part of that batch's fees.</p>
+<p>A cosign proves the witness had the data, not that it ran every check. Until independent witnesses run, batches are witnessed by our own witnesses, and the <a href="/witnesses">Witnesses</a> page lists every key and its owner.</p></article></div>
 </main>
 <footer class="foot">
   <div class="foot-grid">

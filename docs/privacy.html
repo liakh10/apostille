@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Apostille</title>
-<meta name="description" content="Change one base URL, keep your own provider key, and every AI response comes back with a receipt anchored on Solana.">
+<meta name="description" content="What passes through the gateway, what is kept, and what you can publish.">
 <link rel="canonical" href="https://apostille.ai/docs/privacy">
 <meta name="theme-color" content="#e3e9e4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#16131f" media="(prefers-color-scheme: dark)">
@@ -18,7 +18,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Apostille">
 <meta property="og:title" content="Apostille">
-<meta property="og:description" content="Change one base URL, keep your own provider key, and every AI response comes back with a receipt anchored on Solana.">
+<meta property="og:description" content="What passes through the gateway, what is kept, and what you can publish.">
 <meta property="og:url" content="https://apostille.ai/docs/privacy">
 <meta property="og:image" content="https://apostille.ai/api/card?id=home">
 <meta property="og:image:width" content="1200">
@@ -38,8 +38,8 @@
   <div class="links" data-links></div>
 </header>
 <main id="main" class="">
-<div class="doc"><aside><span class="k">Docs</span><a href="/docs">Trust points</a><a href="/docs/fees">fees</a><a href="/docs/fidelity">fidelity</a><a href="/docs/privacy" aria-current="page">privacy</a><a href="/docs/receipt">receipt</a></aside><article class="prose"><h1 id="privacy">privacy</h1>
-<p>Stub.</p></article></div>
+<div class="doc"><aside><span class="k">Docs</span><a href="/docs">Trust points</a><a href="/docs/receipt">The receipt, byte by byte</a><a href="/docs/fidelity">Fidelity Fund and faults</a><a href="/docs/fees">Fees and tabs</a><a href="/docs/privacy" aria-current="page">Privacy</a></aside><article class="prose"><h1 id="privacy">Privacy</h1>
+<ul><li><strong>In transit.</strong> Your request and the provider's response pass through the gateway in plaintext, because it has to call the provider for you.</li><li><strong>Kept.</strong> Only the receipt: salted hashes, the model names, token counts, ids and slots. The salt goes back to you in the <code>Apostille-Salt</code> header and nowhere else.</li><li><strong>Your provider key.</strong> Used for one upstream request and dropped. It is never written to disk or logs; a test in the gateway's suite checks the process for it.</li><li><strong>Publishing.</strong> Off by default. When you publish a call, its canonical request and response, with the salt, appear on its receipt page and in the Register so anyone can recompute both commits. Ask for a takedown and only the hash stays.</li><li><strong>Grade B.</strong> While a notary runs on our server key rather than sealed hardware, these promises rest on our word; the page of every such receipt says Grade B.</li></ul></article></div>
 </main>
 <footer class="foot">
   <div class="foot-grid">

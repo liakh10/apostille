@@ -1,2 +1,112 @@
-<!-- page {"nav": "developers"} -->
-<div class="page-head"><h1>developers</h1></div>
+<!-- page {"nav": "developers", "description": "Apostille for developers: one base URL per provider, tabs, the SDK, the CLI, the MCP server, verify by CPI and the public API."} -->
+<div class="doc">
+<aside>
+  <span class="k">Developers</span>
+  <a href="#base-url">Base URL</a>
+  <a href="#claude-code">Claude Code and Cursor</a>
+  <a href="#tabs">Tabs and tokens</a>
+  <a href="#sdk">Verify with the SDK</a>
+  <a href="#cli">CLI</a>
+  <a href="#mcp">MCP server</a>
+  <a href="#verify-by-cpi">Verify by CPI</a>
+  <a href="#api">Public API</a>
+  <a href="#witness">Run a witness</a>
+</aside>
+<article class="prose">
+<h1>One setting, then every call is sealed.</h1>
+<p>Point an OpenAI- or Anthropic-compatible client at the gateway and keep your own provider key. The response comes back byte for byte, with an <code>Apostille-Id</code> header; the receipt is at <code>/r/&lt;id&gt;</code> after the last byte, and its batch lands on Solana within a few hundred slots.</p>
+
+<h2 id="base-url">Base URL<a class="anchor" href="#base-url" aria-label="Link to this section">#</a></h2>
+<div class="table"><table>
+<thead><tr><th>Provider</th><th>Set</th><th>Endpoints</th></tr></thead>
+<tbody>
+<tr><td>Anthropic</td><td><code>ANTHROPIC_BASE_URL={{API}}</code></td><td>Messages (also at <code>/anthropic/v1/messages</code>)</td></tr>
+<tr><td>OpenAI</td><td><code>OPENAI_BASE_URL={{API}}/openai/v1</code></td><td>Chat Completions, Responses</td></tr>
+<tr><td>Google</td><td><code>{{API}}/google</code></td><td><code>generateContent</code> and its OpenAI-compatible path</td></tr>
+<tr><td>xAI</td><td><code>{{API}}/xai/v1</code></td><td>Chat Completions</td></tr>
+<tr><td>OpenRouter</td><td><code>OPENAI_BASE_URL={{API}}/openrouter/v1</code></td><td>Chat Completions; the receipt records the routed provider it reports</td></tr>
+</tbody></table></div>
+<p>Streaming passes through chunk by chunk. The receipt id is assigned before the first byte; the response's own salt arrives in <code>Apostille-Salt</code> and stays with you: the log holds only salted hashes.</p>
+<div class="code" data-lang="ts"><span class="code-lang">ts</span><button class="code-copy" type="button">Copy</button><pre><code>import Anthropic from "@anthropic-ai/sdk";
+
+const client = new Anthropic({
+  baseURL: "{{API}}",
+  defaultHeaders: { "Apostille-Tab": process.env.APOSTILLE_TAB },
+});
+const msg = await client.messages.create({ model: "claude-haiku-5-5", max_tokens: 256, messages: [{ role: "user", content: "Is 7919 prime?" }] });
+// response headers: Apostille-Id, Apostille-Salt, Apostille-Promise</code></pre></div>
+
+<h2 id="claude-code">Claude Code and Cursor<a class="anchor" href="#claude-code" aria-label="Link to this section">#</a></h2>
+<p>Claude Code reads the base URL and custom headers from the environment. For clients that cannot send a header, put the tab token in the path.</p>
+<div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>export ANTHROPIC_BASE_URL={{API}}
+export ANTHROPIC_CUSTOM_HEADERS="Apostille-Tab: $APOSTILLE_TAB"
+# or, header-free:
+export ANTHROPIC_BASE_URL={{API}}/t/$APOSTILLE_TAB
+
+# one command for a child process
+npx apostille wrap -- claude</code></pre></div>
+
+<h2 id="tabs">Tabs and tokens<a class="anchor" href="#tabs" aria-label="Link to this section">#</a></h2>
+<p>A tab is a small SOL deposit held by the program. Each sealed call costs a fixed fee settled from it, capped per day; holders of 1,000,000 $APOSTILLE seal a daily quota free. You can close a tab at any time; it closes after a notice window in slots. x402 agents can pay per call with an <code>upto</code> payment instead.</p>
+<div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>npx apostille tab session --out ~/.config/apostille/session.json   # prints only the public key and its hash
+npx apostille tab token --tab &lt;tab address&gt; --expires &lt;slot&gt;
+npx apostille tab show &lt;tab address&gt;</code></pre></div>
+<p>Fees, caps and the split are on <a href="/docs/fees">Fees and tabs</a>.</p>
+
+<h2 id="sdk">Verify with the SDK<a class="anchor" href="#sdk" aria-label="Link to this section">#</a></h2>
+<p><code>@apostille/sdk</code> verifies a receipt with no network: the leaf, the notary's promise, the inclusion proof, the signed batch head, the epoch fold and, if you pass the salt and texts, both commits. The receipt page runs the same code in your browser.</p>
+<div class="code" data-lang="ts"><span class="code-lang">ts</span><button class="code-copy" type="button">Copy</button><pre><code>import { ApostilleClient, verifyBundle } from "@apostille/sdk";
+
+const api = new ApostilleClient({ api: "{{ORIGIN}}/v1" });
+const bundle = await api.get(`/receipts/${id}`);
+const notary = (await api.get("/notaries")).items.find(n =&gt; n.pubkey === bundle.receipt.notary);
+const res = await verifyBundle(bundle, { registeredGrade: notary?.grade });
+// res.ok, res.level: "promised" | "included" | "epoch", res.grade (registered), res.checks</code></pre></div>
+<p>The grade that counts is the notary's registered grade on chain, never the bits the receipt claims about itself.</p>
+
+<h2 id="cli">CLI<a class="anchor" href="#cli" aria-label="Link to this section">#</a></h2>
+<div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>npx apostille verify &lt;id | bundle.json&gt; [--salt &lt;hex&gt; --request req.json --response res.json]
+npx apostille receipt &lt;id&gt;
+npx apostille stats
+npx apostille census --window day</code></pre></div>
+
+<h2 id="mcp">MCP server<a class="anchor" href="#mcp" aria-label="Link to this section">#</a></h2>
+<p>Tools: <code>verify_receipt</code>, <code>get_receipt</code>, <code>seal_call</code> (run a call through the gateway), <code>my_tab</code>, <code>register_feed</code>. Over stdio with the CLI, or over Streamable HTTP. The Claude skill tells an agent to attach the receipt link to every public claim it makes from a model answer.</p>
+<div class="code" data-lang="json"><span class="code-lang">json</span><button class="code-copy" type="button">Copy</button><pre><code>{
+  "mcpServers": {
+    "apostille": { "command": "npx", "args": ["-y", "apostille", "mcp"] }
+  }
+}</code></pre></div>
+
+<h2 id="verify-by-cpi">Verify by CPI<a class="anchor" href="#verify-by-cpi" aria-label="Link to this section">#</a></h2>
+<p>Any Solana program can require a sealed answer before it pays or acts. <code>verify</code> is read-only and free; it returns the leaf, the notary's registered grade, the batch, the slot window and the witnesses as return data, and fails on unknown batches, bad proofs, a grade above the notary's, or a faulted notary's batches from its fault on.</p>
+<div class="code" data-lang="rust"><span class="code-lang">rust</span><button class="code-copy" type="button">Copy</button><pre><code>let accounts = apostille::cpi::accounts::Verify { config, notary, batch_log, epoch };
+let ctx = CpiContext::new(apostille_program.key(), accounts);
+apostille::cpi::verify(ctx, receipt_bytes, proof, epoch_proof)?;
+
+// read the return data and check it came from Apostille itself
+let (program, data) = get_return_data().ok_or(MyError::NoReturn)?;
+require_keys_eq!(program, apostille::ID, MyError::NoReturn);
+let r = VerifyResult::try_from_slice(&amp;data)?;
+require!(r.grade &gt;= 1 &amp;&amp; r.witnesses &gt;= 3, MyError::Policy);</code></pre></div>
+<p>A full example, a bounty that pays only on a sealed judge answer, is <code>program/programs/consumer</code> in the repository.</p>
+
+<h2 id="api">Public API<a class="anchor" href="#api" aria-label="Link to this section">#</a></h2>
+<div class="table"><table>
+<thead><tr><th>Route</th><th>Returns</th></tr></thead>
+<tbody>
+<tr><td><code>GET /v1/receipts/:id</code></td><td>the receipt bundle: fields, leaf, promise, batch, proof, epoch, published content</td></tr>
+<tr><td><code>GET /v1/receipts</code></td><td>newest first; <code>limit</code>, <code>before</code>, <code>provider</code>, <code>model</code>, <code>tab</code>, <code>notary</code></td></tr>
+<tr><td><code>GET /v1/proof/:id</code></td><td>just the proof parts</td></tr>
+<tr><td><code>GET /v1/batches</code>, <code>/v1/batches/:notary/:seq</code></td><td>batches, their roots, slots and cosigns</td></tr>
+<tr><td><code>GET /v1/stats</code>, <code>/v1/census</code></td><td>the counters and the model census</td></tr>
+<tr><td><code>GET /v1/notaries</code>, <code>/v1/witnesses</code>, <code>/v1/programs</code></td><td>the registries from program events</td></tr>
+<tr><td><code>GET /v1/tabs/:address</code></td><td>a tab's balance and usage</td></tr>
+<tr><td><code>GET|POST /v1/feeds</code></td><td>the sealed-agents wall</td></tr>
+</tbody></table></div>
+<p>The OpenAPI 3.1 document is at <a href="/v1/openapi.json">/v1/openapi.json</a>; a plain summary for agents is at <a href="/llms.txt">/llms.txt</a>.</p>
+
+<h2 id="witness">Run a witness<a class="anchor" href="#witness" aria-label="Link to this section">#</a></h2>
+<p>The command and what it checks are on <a href="/witnesses">Witnesses</a>.</p>
+</article>
+</div>

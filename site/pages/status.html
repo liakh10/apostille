@@ -1,2 +1,13 @@
-<!-- page {"nav": "status"} -->
-<div class="page-head"><h1>status</h1></div>
+<!-- page {"nav": "", "scripts": ["/ui/status.js"], "canonical": "/status", "description": "Apostille status: notaries, batch posting, witness quorum, log store, blockhash sources and the indexer."} -->
+<div class="page-head">
+  <span class="k">Status</span>
+  <h1 data-headline>Checking every part.</h1>
+  <p data-slot>&nbsp;</p>
+</div>
+<section class="section" aria-label="Components">
+  <ul class="status-list" data-status><li data-ok="unknown"><i class="lamp"></i><b>Reading</b><span></span></li></ul>
+</section>
+<section class="section" aria-labelledby="ih">
+  <h2 id="ih">If something is down</h2>
+  <p style="max-width:760px">Calls fail closed: a client gets the provider's error or ours, never an unsealed answer labelled sealed. A caller can opt into unsealed answers with the <code>Apostille-Passthrough</code> header; those calls carry no receipt. Incidents and their fixes are written up in the <a href="/changelog" style="color:var(--violet)">changelog</a>.</p>
+</section>

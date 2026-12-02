@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Apostille</title>
-<meta name="description" content="Change one base URL, keep your own provider key, and every AI response comes back with a receipt anchored on Solana.">
+<meta name="description" content="The APOSTILLE-1 receipt, its leaf, the promise, the signed batch head and the proofs.">
 <link rel="canonical" href="https://apostille.ai/docs/receipt">
 <meta name="theme-color" content="#e3e9e4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#16131f" media="(prefers-color-scheme: dark)">
@@ -18,7 +18,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Apostille">
 <meta property="og:title" content="Apostille">
-<meta property="og:description" content="Change one base URL, keep your own provider key, and every AI response comes back with a receipt anchored on Solana.">
+<meta property="og:description" content="The APOSTILLE-1 receipt, its leaf, the promise, the signed batch head and the proofs.">
 <meta property="og:url" content="https://apostille.ai/docs/receipt">
 <meta property="og:image" content="https://apostille.ai/api/card?id=home">
 <meta property="og:image:width" content="1200">
@@ -38,8 +38,12 @@
   <div class="links" data-links></div>
 </header>
 <main id="main" class="">
-<div class="doc"><aside><span class="k">Docs</span><a href="/docs">Trust points</a><a href="/docs/fees">fees</a><a href="/docs/fidelity">fidelity</a><a href="/docs/privacy">privacy</a><a href="/docs/receipt" aria-current="page">receipt</a></aside><article class="prose"><h1 id="receipt">receipt</h1>
-<p>Stub.</p></article></div>
+<div class="doc"><aside><span class="k">Docs</span><a href="/docs">Trust points</a><a href="/docs/receipt" aria-current="page">The receipt, byte by byte</a><a href="/docs/fidelity">Fidelity Fund and faults</a><a href="/docs/fees">Fees and tabs</a><a href="/docs/privacy">Privacy</a><span class="k">On this page</span><a href="#leaf-promise-head">Leaf, promise, head</a></aside><article class="prose"><h1 id="the-receipt-byte-by-byte">The receipt, byte by byte</h1>
+<p>A receipt is a fixed list of fields encoded with Borsh, little-endian. Strings carry a one-byte length and are at most 64 bytes; hashes are SHA-256.</p>
+<div class="table"><table><thead><tr><th>#</th><th>Field</th><th>Type</th><th>Meaning</th></tr></thead><tbody><tr><td>1</td><td><code>version</code></td><td>u8</td><td>1</td></tr><tr><td>2</td><td><code>notary</code></td><td>pubkey</td><td>the enclave's signing key</td></tr><tr><td>3</td><td><code>batch_seq</code></td><td>u64</td><td>the batch the receipt is promised to</td></tr><tr><td>4</td><td><code>leaf_index</code></td><td>u32</td><td>its place in that batch</td></tr><tr><td>5</td><td><code>provider_id</code>, <code>endpoint_id</code></td><td>u16, u16</td><td>1 Anthropic, 2 OpenAI, 3 Google, 4 xAI, 5 OpenRouter</td></tr><tr><td>6</td><td><code>model_requested</code>, <code>model_reported</code></td><td>string, string</td><td>the name you asked for, the name the provider returned</td></tr><tr><td>7</td><td><code>request_commit</code>, <code>response_commit</code></td><td>hash, hash</td><td>salted commits of the canonical request and response</td></tr><tr><td>8</td><td><code>usage_in</code>, <code>usage_out</code></td><td>u32, u32</td><td>tokens</td></tr><tr><td>9</td><td><code>provider_request_id_hash</code>, <code>tls_spki_hash</code></td><td>hash, hash</td><td>the provider's request id and its certificate key</td></tr><tr><td>10</td><td><code>after_blockhash</code>, <code>after_slot</code></td><td>hash, u64</td><td>a recent blockhash: the call happened after it</td></tr><tr><td>11</td><td><code>t_start_ms</code>, <code>t_end_ms</code></td><td>u64, u64</td><td>the enclave clock, informational only</td></tr><tr><td>12</td><td><code>tab</code></td><td>pubkey</td><td>the tab billed, or zero</td></tr><tr><td>13</td><td><code>flags</code></td><td>u16</td><td>streamed, salted, published, claimed grade, upstream error, exempt, x402</td></tr></tbody></table></div>
+<h2 id="leaf-promise-head">Leaf, promise, head<a class="anchor" href="#leaf-promise-head" aria-label="Link to this section">#</a></h2>
+<ul><li><strong>Leaf</strong> = <code>sha256(0x00 ‖ &quot;APOSTILLE-1&quot; ‖ borsh(receipt))</code>.</li><li><strong>Promise</strong> = the notary's Ed25519 signature over <code>&quot;APOSTILLE-PROMISE-1&quot; ‖ batch_seq ‖ leaf_index ‖ leaf</code>, returned with the response.</li><li><strong>Commits</strong> = <code>sha256(&quot;APOSTILLE-REQ-1&quot; ‖ salt ‖ canonical request)</code> and the same with <code>&quot;APOSTILLE-RESP-1&quot;</code> for the response. The canonical forms are JSON Canonicalization (RFC 8785) of the request without auth and transport fields, and of the response assembled from the stream into the provider's non-streaming shape.</li><li><strong>Batch</strong> = an RFC 9162 Merkle tree over the leaves (node prefix <code>0x01</code>). The notary signs a head, <code>&quot;APOSTILLE-HEAD-1&quot; ‖ program ‖ notary ‖ seq ‖ size ‖ root ‖ first and last after slot</code>, and posts the root on chain.</li><li><strong>Epoch</strong> = batch roots folded into one tree per notary every 576 batches, so a receipt of any age verifies with two short proofs.</li></ul>
+<p>The exact bytes, with test vectors every part of the system runs, are in <code>CONTRACT.md</code> in the repository. The receipt page shows each check as it runs; the SDK, the CLI and the program run the same ones.</p></article></div>
 </main>
 <footer class="foot">
   <div class="foot-grid">

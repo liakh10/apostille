@@ -1,2 +1,26 @@
-<!-- page {"nav": "lab"} -->
-<div class="page-head"><h1>lab</h1></div>
+<!-- page {"nav": "", "noindex": true, "scripts": ["/ui/lab.js"], "canonical": "/lab", "description": "The lab: one call through the local gateway, its stamp, the batch landing, the cosigns, a verify by CPI and a fault drill."} -->
+<div class="page-head">
+  <span class="k">Lab</span>
+  <h1>One call, end to end.</h1>
+  <p>Runs against the local stack started with <code>node site/serve.mjs</code>: the gateway on 5891, the log and API, a local validator. Nothing here touches mainnet.</p>
+</div>
+<div class="lab">
+  <section aria-label="Run">
+    <span class="k">Stack</span>
+    <ul class="status-list" data-health><li data-ok="unknown"><i class="lamp"></i><b>Checking</b><span></span></li></ul>
+    <form data-call style="margin-top:22px">
+      <label class="k" for="lab-prompt">Prompt</label>
+      <textarea id="lab-prompt" name="prompt" rows="3">Is 7919 prime? Answer yes or no.</textarea>
+      <label class="k" for="lab-model">Model</label>
+      <select id="lab-model" name="model"><option>claude-haiku-5-5</option></select>
+      <label style="display:flex;gap:8px;align-items:center;font-size:17px"><input type="checkbox" name="publish" style="width:auto"> Publish the text with the receipt</label>
+      <div class="steps"><button class="btn" type="submit">Seal a call</button><button class="btn ghost" type="button" data-cpi disabled>Verify by CPI</button><button class="btn ghost" type="button" data-fault>Fault drill</button></div>
+    </form>
+    <span class="k" style="display:block;margin-top:22px">Log</span>
+    <div class="log" data-log>Ready.</div>
+  </section>
+  <section aria-label="Stamp">
+    <div class="stampbox" data-stamp><div class="wide">{{STAMP_WIDE}}</div><div class="tall">{{STAMP_TALL}}</div></div>
+    <p class="stamp-meta" data-meta><span class="k">Receipt</span><span class="typed">none yet</span></p>
+  </section>
+</div>

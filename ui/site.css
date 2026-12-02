@@ -273,7 +273,7 @@ hr.rule { border: 0; border-top: 1.5px solid var(--type); margin: 0; }
   .envline code i { display: block; overflow-wrap: anywhere; }
   .mini:not([hidden]) { display: block; order: 2; font-size: 15px; color: var(--mute); margin: -10px 0 0; }
   .setting { order: 3; margin-top: 0; }
-  .stampcol { order: 4; }
+  .hero .stampcol { order: 4; }
   .c-calls { order: 5; }
   .c-fund { order: 6; }
   .tiles { order: 7; }
@@ -304,4 +304,24 @@ hr.rule { border: 0; border-top: 1.5px solid var(--type); margin: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+}
+@media (min-width: 1101px) { .receipt-grid > .stampcol { position: sticky; top: 24px; } }
+.rid { font-family: var(--typed); font-weight: 700; font-size: clamp(30px, 5vw, 64px); letter-spacing: -.01em; overflow-wrap: anywhere; }
+/* census rows: model | bar (one hue, magnitude) | count */
+.cg { border-top: 1.5px solid var(--type); padding: 10px 0 18px; }
+.cg-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 4px; }
+.cg-head .typed { font-size: 14px; }
+.crow { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr) 120px; gap: 18px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--rule); outline-offset: 2px; }
+.crow:hover, .crow:focus-visible { background: var(--violet-soft); }
+.cm b { display: block; font: 700 16px/1.25 var(--typed); overflow-wrap: anywhere; }
+.cm span { display: block; font: 400 13px/1.3 var(--typed); color: var(--mute); }
+.cbar { height: 14px; }
+.cbar i { display: block; height: 100%; background: var(--violet); border-radius: 0 4px 4px 0; }
+.cn { text-align: right; }
+.cn b { display: block; font: 900 24px/1 var(--display); font-variant-numeric: tabular-nums; }
+.cn span { font: 400 13px/1.2 var(--typed); color: var(--mute); }
+@media (max-width: 760px) {
+  .crow { grid-template-columns: minmax(0, 1fr) 92px; gap: 6px 12px; }
+  .cbar { grid-column: 1 / -1; grid-row: 2; height: 10px; }
+  .cn b { font-size: 20px; }
 }

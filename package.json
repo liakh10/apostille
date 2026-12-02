@@ -1,0 +1,9 @@
+{
+  "name": "apostille",
+  "private": true,
+  "description": "Apostille: receipts for AI calls, anchored on Solana. Root package for the Vercel functions under api/ (card rendering).",
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@resvg/resvg-wasm": "2.6.2"
+  }
+}

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Apostille</title>
-<meta name="description" content="Change one base URL, keep your own provider key, and every AI response comes back with a receipt anchored on Solana.">
+<meta name="description" content="The Register: every sealed AI call as it lands, hash-only by default, with the batches and their witnesses.">
 <link rel="canonical" href="https://apostille.ai/register">
 <meta name="theme-color" content="#e3e9e4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#16131f" media="(prefers-color-scheme: dark)">
@@ -18,7 +18,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Apostille">
 <meta property="og:title" content="Apostille">
-<meta property="og:description" content="Change one base URL, keep your own provider key, and every AI response comes back with a receipt anchored on Solana.">
+<meta property="og:description" content="The Register: every sealed AI call as it lands, hash-only by default, with the batches and their witnesses.">
 <meta property="og:url" content="https://apostille.ai/register">
 <meta property="og:image" content="https://apostille.ai/api/card?id=home">
 <meta property="og:image:width" content="1200">
@@ -28,7 +28,7 @@
 
 <script src="/config.js"></script>
 <script type="module" src="/ui/app.js"></script>
-
+<script type="module" src="/ui/register.js"></script>
 </head>
 <body class="" data-page="register">
 <a class="skip" href="#main">Skip to content</a>
@@ -38,7 +38,35 @@
   <div class="links" data-links></div>
 </header>
 <main id="main" class="">
-<div class="page-head"><h1>register</h1></div>
+<div class="page-head">
+  <span class="k">The Register</span>
+  <h1>Every sealed call, as it lands.</h1>
+  <p>Provider, exact model, tokens and the receipt. The log keeps salted hashes only; the text shows when the caller publishes it.</p>
+</div>
+<div class="two">
+  <section aria-label="Sealed calls">
+    <div class="filters" role="group" aria-label="Provider" data-filters>
+      <button type="button" aria-pressed="true" data-p="">All</button>
+      <button type="button" aria-pressed="false" data-p="anthropic">Anthropic</button>
+      <button type="button" aria-pressed="false" data-p="openai">OpenAI</button>
+      <button type="button" aria-pressed="false" data-p="google">Google</button>
+      <button type="button" aria-pressed="false" data-p="xai">xAI</button>
+      <button type="button" aria-pressed="false" data-p="openrouter">OpenRouter</button>
+    </div>
+    <div class="scrollx">
+      <table class="feed cards">
+        <thead><tr><th>Slot</th><th>Provider</th><th>Exact model</th><th class="num">Tokens</th><th>Grade</th><th>State</th><th>Receipt</th></tr></thead>
+        <tbody data-feed><tr><td colspan="7" class="empty">Reading the log.</td></tr></tbody>
+      </table>
+    </div>
+    <p class="more"><button class="btn ghost" type="button" data-older hidden>Older calls</button></p>
+  </section>
+  <aside aria-labelledby="bh">
+    <h2 class="h2" id="bh" style="font-size:30px">Batches landing</h2>
+    <ul class="batches" data-batches><li class="empty">Reading the chain.</li></ul>
+    <p class="mute" style="font-size:16px;margin-top:12px">Each batch is one Merkle root posted by a notary. Witnesses fetch its leaves, recompute the root and co-sign on chain; a batch needs three.</p>
+  </aside>
+</div>
 
 </main>
 <footer class="foot">
