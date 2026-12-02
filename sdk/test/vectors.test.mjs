@@ -1,12 +1,15 @@
 // The program owns the bytes: program/test/vectors.json. Every encoder in the SDK reproduces every vector byte for byte.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import * as sdk from "../dist/index.js";
 
-const file = new URL("../../program/test/vectors.json", import.meta.url);
-const V = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
-const skip = V ? false : "program/test/vectors.json not there yet";
+import { execFileSync } from "node:child_process";
+// the committed vectors (HEAD), not the program agent's working tree
+let V = null;
+try {
+  V = JSON.parse(execFileSync("git", ["show", "HEAD:program/test/vectors.json"], { cwd: new URL("..", import.meta.url).pathname }).toString());
+} catch {}
+const skip = V ? false : "program/test/vectors.json not committed yet";
 const b58 = (hex) => sdk.encodeBase58(sdk.fromHex(hex));
 const toFields = (f) => ({ ...f, notary: b58(f.notary), tab: b58(f.tab), batch_seq: String(f.batch_seq), after_slot: String(f.after_slot), t_start_ms: String(f.t_start_ms), t_end_ms: String(f.t_end_ms) });
 

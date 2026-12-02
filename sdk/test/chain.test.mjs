@@ -1,11 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
+import { execFileSync } from "node:child_process";
 import * as sdk from "../dist/index.js";
 import { keypair, makeBatch } from "./helpers.mjs";
 
-const V = JSON.parse(fs.readFileSync(new URL("../../program/test/vectors.json", import.meta.url), "utf8"));
-import { execFileSync } from "node:child_process";
+const V = JSON.parse(execFileSync("git", ["show", "HEAD:program/test/vectors.json"], { cwd: new URL("..", import.meta.url).pathname }).toString());
 const programIdl = JSON.parse(execFileSync("git", ["show", "HEAD:program/idl/apostille.json"], { cwd: new URL("..", import.meta.url).pathname }).toString());
 
 test("the SDK's IDL copy is the program's committed IDL (npm run sync-idl)", () => {

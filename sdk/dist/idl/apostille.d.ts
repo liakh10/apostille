@@ -370,7 +370,7 @@ export declare const APOSTILLE_IDL: {
         readonly args: readonly [];
     }, {
         readonly name: "cosign";
-        readonly docs: readonly ["A witness cosigns batch `seq` within `cosign_window`, showing the receipt at the sample index derived from the root and its key", "(proof it fetched the batch data). The first `cosign_k` cosigners each earn `cosign_bps` of the witness pool's free lamports,", "scaled by the batch's size over `max_leaves` (AP-26: tiny batches earn in proportion, so posting many cannot drain the pool)."];
+        readonly docs: readonly ["A witness cosigns batch `seq` within `cosign_window`, showing the receipt at the sample index derived from the root and its key", "(proof it fetched the batch data). The first `cosign_k` cosigners each earn budget / cosign_k of the batch's witness budget", "(AP-26: fees this notary actually settled since its previous batch)."];
         readonly discriminator: readonly [115, 68, 98, 240, 148, 209, 83, 54];
         readonly accounts: readonly [{
             readonly name: "key";
@@ -2450,6 +2450,10 @@ export declare const APOSTILLE_IDL: {
                 readonly name: "retired_slot";
                 readonly type: "u64";
             }, {
+                readonly name: "witness_accrued";
+                readonly docs: readonly ["AP-26: witness-pool lamports from this notary's settles not yet assigned to a batch's witness budget."];
+                readonly type: "u64";
+            }, {
                 readonly name: "bond";
                 readonly docs: readonly ["AP-14: lamports held in this account above rent = bond + ops_earned. The ops share of every settle fills the bond up to", "`bond_target`, then ops_earned (drawn by the ops payer). A fault moves both into the Fidelity Fund."];
                 readonly type: "u64";
@@ -2598,14 +2602,11 @@ export declare const APOSTILLE_IDL: {
                 readonly type: "u64";
             }, {
                 readonly name: "cosign_k";
+                readonly docs: readonly ["AP-26: the witness share of the fees a notary settles accrues to that notary; each batch it posts takes everything accrued since", "its previous batch as the batch's witness budget, split equally among its first `cosign_k` cosigners. A batch posted when", "nothing was settled pays witnesses nothing; what a batch's cosigners leave unearned returns to the notary's accrual when its", "cosign entry is reused."];
                 readonly type: "u8";
             }, {
                 readonly name: "witness_quorum";
                 readonly type: "u8";
-            }, {
-                readonly name: "cosign_bps";
-                readonly docs: readonly ["An earning cosign is credited this share of the witness pool's free lamports."];
-                readonly type: "u16";
             }, {
                 readonly name: "epoch_batches";
                 readonly docs: readonly ["Batches per epoch, snapshotted into a notary at `propose_notary`."];
