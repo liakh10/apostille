@@ -60,12 +60,14 @@ test('receipt bytes round-trip; leaf, promise, head sign and verify', () => {
   const leaf = R.leafOf(b);
   const P = Buffer.alloc(32, 0xaa);
   const pm = (index, issueSlot = 123456800n, programId = P) => R.promiseMessage({ programId, notary: pub, seq: 7n, index, leaf, issueSlot });
-  assert.equal(pm(3).length, 135);
+  assert.equal(pm(3).length, 63);
   const sig = R.sign(privateKey, pm(3));
   assert.ok(R.verify(pub, pm(3), sig));
   assert.ok(!R.verify(pub, pm(4), sig));
-  assert.ok(!R.verify(pub, pm(3, 123456801n), sig), 'issue slot is signed');
-  assert.ok(!R.verify(pub, pm(3, 123456800n, Buffer.alloc(32, 0xbb)), sig), 'program id is signed (AP-01)');
+  const ap01 = (issueSlot, programId = P) => R.promiseMessageAP01({ programId, notary: pub, seq: 7n, index: 3, leaf, issueSlot });
+  assert.equal(ap01(1n).length, 135);
+  assert.notDeepEqual(ap01(1n), ap01(2n));
+  assert.notDeepEqual(ap01(1n), ap01(1n, Buffer.alloc(32, 0xbb)));
   assert.equal(R.headMessage({ programId: P, notary: pub, seq: 7n, size: 4, root: leaf }).length, 124);
   assert.equal(R.gradeOf(r.flags), 'B');
   // a model string over 64 bytes is cut at a character boundary

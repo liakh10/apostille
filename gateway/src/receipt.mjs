@@ -113,8 +113,14 @@ export const leafOf = receiptBytes => sha256(Buffer.from([0]), TAG_LEAF, receipt
 const u64 = v => { const b = Buffer.alloc(8); b.writeBigUInt64LE(asBig(v, 'u64')); return b; };
 const u32 = v => { const b = Buffer.alloc(4); b.writeUInt32LE(Number(v)); return b; };
 
-/** promise (135 bytes, audit AP-01/AP-02) = "APOSTILLE-PROMISE-1" || program_id || notary || u64 seq || u32 index || leaf || u64 issue_slot */
-export const promiseMessage = ({ programId, notary, seq, index, leaf, issueSlot }) =>
+/**
+ * promise (63 bytes, the program's promise_msg in program/test/vectors.json, which owns these bytes)
+ *   = "APOSTILLE-PROMISE-1" || u64 seq || u32 index || leaf.
+ * The audit's AP-01/AP-02 form (135 bytes: + program_id, notary, u64 issue_slot) is promiseMessageAP01 below; it goes live only when
+ * the program adopts it in its vectors (proposed on BOARD). issue_slot is already recorded per leaf in issue.bin.
+ */
+export const promiseMessage = ({ seq, index, leaf }) => Buffer.concat([TAG_PROMISE, u64(seq), u32(index), b32(leaf)]);
+export const promiseMessageAP01 = ({ programId, notary, seq, index, leaf, issueSlot }) =>
   Buffer.concat([TAG_PROMISE, b32(programId), b32(notary), u64(seq), u32(index), b32(leaf), u64(issueSlot)]);
 /** head (124 bytes, the program's head_msg) = "APOSTILLE-HEAD-1" || program_id || notary || u64 seq || u32 size || root */
 export const headMessage = ({ programId, notary, seq, size, root }) =>
