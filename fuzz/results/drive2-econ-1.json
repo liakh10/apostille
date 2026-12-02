@@ -1,0 +1,203 @@
+{
+ "mode": "econ",
+ "seed": "1",
+ "started": "2026-12-02T11:50:30.047Z",
+ "snapshot": {
+  "built": "2026-12-02T11:01:29.018Z",
+  "ref": "67c97ae",
+  "feature": "quick",
+  "sources": {
+   "programs/apostille/src/bytes.rs": "2b968a2e9e4541d07b0197e261efe587c8a36490ef869404a917c44dcc31189d",
+   "programs/apostille/src/errors.rs": "7171ca8c2fac01a1e88ed7026141d99a39e082674c5c8d46060879ccfc86e426",
+   "programs/apostille/src/ext.rs": "71ab9c18ee5260f6b8362af898507049e3fa288443fc915b4d06b879d172438a",
+   "programs/apostille/src/lib.rs": "5f0eda22418e8194c0b02170b557a15fcd81c9c8ce0bdf5db3ea04be0b813d50",
+   "programs/apostille/src/log.rs": "142df9fc53b842d63c1fd3b7fd12b7ed926c7454ba1c39a01d52f97edc97e4d0",
+   "programs/apostille/src/state.rs": "2c5386f85fb4a7dc7a24ce464735681d223dbe823122b375c84d7f1adce23388",
+   "Cargo.lock": "236ffbfb3945484b2b3d5a5b9a6a8052fa40a0e51ba2e4d8f3ce6708ffd2ed21"
+  },
+  "binary": {
+   "sha256": "b727e6d852d017707eabb46617408219a774838948784c10752d97e248613f4b",
+   "bytes": 536360
+  }
+ },
+ "programs": {
+  "consumer": true,
+  "treasury": true,
+  "resolver": true
+ },
+ "worlds": [
+  {
+   "tag": "econ-1",
+   "steps": 30,
+   "state": {
+    "notaries": {
+     "proposed": 1,
+     "active": 3,
+     "retired": 3,
+     "faulted": 0,
+     "gradeA": 3
+    },
+    "witnesses": {
+     "serving": 4,
+     "leaving": 1,
+     "closed": 0
+    },
+    "tabs": {
+     "open": 4,
+     "closing": 1
+    },
+    "holders": 2,
+    "measurements": 1,
+    "epochs": 0,
+    "pools": {
+     "witness": "46200000",
+     "fidelity": "61600000",
+     "treasury": "30800000"
+    },
+    "owed": "0",
+    "bonds": "18150000",
+    "ops": "11924915",
+    "stats": {
+     "resolver answer recorded": 2,
+     "grade A activated": 2,
+     "grade A scenario: active": 2,
+     "bond accrued from settle": 7,
+     "ops drawn": 1,
+     "bond withdrawn": 1,
+     "bag moved between wallets": 1,
+     "AP-13: two owners exempt with one bag": 1,
+     "settle by a never-active notary": 2
+    }
+   },
+   "windDown": {
+    "script": "apostille-fuzz/script/program/wind-down.mjs",
+    "world": "econ-1",
+    "rc": 0,
+    "seconds": 11,
+    "accountsLeft": 0,
+    "tail": "  1:53:01 PM  close_config: the pools (Fidelity Fund 0.0627 SOL) and the config to the dev  nhhrojsBFtfYdLhwD4wz45p2nyJmgpAEURD47cVwn9LQuyteCS5cU9hKhmDL5utiwJqeSeKEz1RbPJTizrTuym9 |   the program owns no account |  |   done: 0.1618 SOL back to the dev in this run",
+    "returned": "1845165155",
+    "recipients": 18,
+    "fees": "100000",
+    "state": {
+     "tabs": 0,
+     "resolver answer recorded": 2,
+     "grade A activated": 2,
+     "grade A scenario: active": 2,
+     "bond accrued from settle": 7,
+     "ops drawn": 1,
+     "bond withdrawn": 1,
+     "bag moved between wallets": 1,
+     "AP-13: two owners exempt with one bag": 1,
+     "settle by a never-active notary": 2
+    }
+   }
+  }
+ ],
+ "checks": 501,
+ "accepted": {
+  "init_config": 1,
+  "set_params": 1,
+  "set_dev": 1,
+  "set_root_mint": 1,
+  "register_witness": 5,
+  "set_genesis_witness": 1,
+  "propose_notary grade 0": 4,
+  "activate_notary grade 0": 2,
+  "propose_measurement": 1,
+  "treasury init+deposit": 2,
+  "resolver create+reveal": 1,
+  "resolver open_reveal": 1,
+  "post_batch (active)": 6,
+  "resolver stage": 4,
+  "resolver submit": 2,
+  "retire_notary": 3,
+  "open_tab": 4,
+  "propose_notary grade 1": 2,
+  "activate_measurement": 1,
+  "vouch_notary": 10,
+  "activate_notary grade 1": 1,
+  "request_leave": 1,
+  "refresh_exempt": 3,
+  "consumer open_bounty": 1,
+  "consumer stage_open": 1,
+  "settle (active)": 9,
+  "draw_ops": 3,
+  "settle (retired)": 3,
+  "withdraw_bond": 1,
+  "settle (active, exempt)": 2,
+  "propose_notary grade 2": 1,
+  "activate_notary grade 2": 1,
+  "request_close": 1,
+  "treasury propose": 1,
+  "treasury stage": 1,
+  "close_begin": 1
+ },
+ "refused": {
+  "treasury propose: Cap": 1,
+  "close_witness (key): NotWitness": 2,
+  "resolver submit: NotEarlier": 2,
+  "settle (retired, exempt): NotExempt": 5,
+  "top_up: BadDeposit": 1,
+  "activate_notary grade 1: NoQuorum": 1,
+  "withdraw_bond: NotaryState": 2,
+  "cosign: CosignClosed": 1,
+  "open_tab: BadDeposit": 1,
+  "consumer claim: GradeAboveNotary": 1,
+  "withdraw_bond: TooEarly": 1,
+  "refresh_exempt: NotHolder": 3,
+  "settle (active, exempt): ExemptQuota": 1,
+  "settle (active, exempt): NotExempt": 3,
+  "prove_equivocation (proposed): NotaryState": 1,
+  "activate_notary grade 2: NoQuorum": 1,
+  "treasury execute: Policy": 1,
+  "treasury execute: Request": 1
+ },
+ "probes": {
+  "draw_ops above the earnings: NothingToMove": 2,
+  "draw_ops by another key: NotOpsPayer": 1,
+  "F1 equivocation with one head twice (proposed): NotaryState": 1,
+  "open_tab while closing: Closing": 1,
+  "register_witness while closing: Closing": 1,
+  "post_batch while closing: Closing": 1,
+  "close_config before everything is closed: StillLive": 1
+ },
+ "mismatch": {
+  "close_witness by key (leave_at + witness_unbond): chain NotWitness / model NotWitness": 2,
+  "resolver submit records ⇔ earliest valid sealed answer: chain NotEarlier / model not earlier": 2,
+  "settle (retired, exempt): chain NotExempt / model NotaryState": 5,
+  "top_up (max_tab_deposit, closing): chain BadDeposit / model BadDeposit": 1,
+  "activate_notary grade 1 (notice, measurement, quorum): chain NoQuorum / model NoQuorum": 1,
+  "withdraw_bond (active, unbond_slots): chain NotaryState / model NotaryState": 2,
+  "cosign (serving witness only): chain CosignClosed / model CosignWindowClosed": 1,
+  "open_tab (deposit and cap limits): chain BadDeposit / model BadDeposit": 1,
+  "consumer claim pays ⇔ sealed answer meets the policy (no payout without proof): chain GradeAboveNotary / model verify GradeAboveNotary": 1,
+  "withdraw_bond (before unbond_slots): chain TooEarly / model TooEarly": 1,
+  "refresh_exempt (AP-13 scenario): chain NotHolder / model NotHolder": 1,
+  "settle (over the per-owner quota): chain ExemptQuota / model ExemptQuota": 1,
+  "settle (after until_slot + day_slots): chain NotExempt / model NotExempt": 1,
+  "settle (active, exempt): chain NotExempt / model NotExempt": 2,
+  "prove_equivocation (proposed): chain NotaryState / model NotaryState": 1,
+  "refresh_exempt (owner, root mint, ≥ holder_min whole tokens): chain NotHolder / model NotHolder": 2,
+  "activate_notary grade 2 (notice, measurement, quorum): chain NoQuorum / model NoQuorum": 1,
+  "treasury execute pays ⇔ sealed approval of exactly this spend: chain Policy / model policy": 1,
+  "treasury execute pays ⇔ sealed approval of exactly this spend: chain Request / model request": 1
+ },
+ "unexpected": [],
+ "notes": [],
+ "findings": {
+  "FZ-12": {
+   "count": 2,
+   "first": {
+    "world": "econ-1",
+    "step": 5,
+    "what": "settle accepted for a notary retired straight from proposed (grade 0, never activated): true"
+   }
+  }
+ },
+ "verifies": {
+  "active: ok": 2,
+  "retired: ok": 2
+ },
+ "finished": "2026-12-02T11:53:01.095Z"
+}

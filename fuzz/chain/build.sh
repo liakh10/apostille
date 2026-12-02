@@ -24,6 +24,11 @@ cd $ws
 # the same toolchain path the program agent uses (anchor build picks the platform tools); its own target dir inside the scratch copy
 anchor build -- --features quick > $S/sbf.log 2>&1 || anchor build -- --features quick > $S/sbf.log 2>&1 || { tail -30 $S/sbf.log; exit 1; }
 cp target/deploy/apostille.so $out/; [[ -f target/deploy/consumer.so ]] && cp target/deploy/consumer.so $out/
+# the product's wind-down script and its IDL at the same ref (drive2 runs it against this build; the program part's working tree moves)
+rm -rf $S/script && mkdir -p $S/script
+if [[ -n $SNAP_REF ]]; then ( cd $prog/.. && git archive $SNAP_REF program/wind-down.mjs program/ops.mjs program/idl program/package.json ) | tar -x -C $S/script
+else mkdir -p $S/script/program && cp -R $prog/wind-down.mjs $prog/ops.mjs $prog/idl $prog/package.json $S/script/program/; fi
+ln -s $prog/node_modules $S/script/program/node_modules
 mkdir -p $S/idl && cp target/idl/apostille.json $S/idl/; [[ -f target/idl/consumer.json ]] && cp target/idl/consumer.json $S/idl/
 node -e '
 const fs=require("fs"),c=require("crypto"),p=require("path");

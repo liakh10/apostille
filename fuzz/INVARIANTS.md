@@ -104,6 +104,35 @@ Findings are `FZ-NN` in `reports/fuzz.md`. Known open ones are listed in `props.
 - **P** probes (simulated, must be refused): corrupted or mismatched Ed25519 heads, a non-sample cosign, a settle for another
   generation, below-bond witness registration, draws above earnings, every F1 proof against an honest notary, the same fault twice.
 
+## Round 2: lives, exemption, CPI, wind-down (`fuzz/model/life.mjs`, `fuzz/chain/drive2.mjs`)
+- **G1** a measurement activates only after measurement_delay (permissionless), never twice; a retired one names no new grade A notary.
+- **G2** a vouch counts only from a serving witness (not leaving) with bond ≥ vouch_min_bond and age ≥ vouch_age, or a genesis witness;
+  once per witness; weight min(bond, vouch_weight_cap). **G3** grade A activates only after notary_delay, with an active measurement,
+  ≥ vouch_quorum vouches weighing ≥ vouch_quorum_bond and a genesis vouch while genesis_required; grade B needs only the notice.
+- **G4** a notary that was never activated neither posts nor settles (SPEC §5 "signer = an active notary"; OPEN(20) lets a retired one
+  settle what it served while active). **G5** retire_notary → withdraw_bond only after unbond_slots, exactly the bond to the ops payer,
+  never once faulted; draw_ops only from the notary's own earnings while active or retired.
+- **B1** bond accrual: the ops share fills the bond up to bond_target, then ops earnings (exact per settle, account by account).
+- **W3** request_leave → no more cosigns or vouches; close_witness by its key only after leave_at = request + witness_unbond: bond +
+  earnings + rent exactly to the owner; nobody else closes it while the program runs.
+- **X1** exempt calls need the owner's Holder pointing at this tab with until_slot + day_slots ≥ slot; per owner per day ≤ exempt_quota
+  (across the owner's tabs and notaries); refresh_exempt needs the owner's token account of the root mint with ≥ holder_min whole
+  tokens (a look-alike mint, another owner's account or a smaller bag refused). **X2** (AP-13, disclosed) one bag moved between wallets
+  makes several owners exempt within exempt_slots + day_slots, each still under its own daily quota (counted, not a failure).
+- **F10** faults on retired notaries pay from what they still hold (none after withdraw_bond); proposed notaries are not faultable; the
+  Fidelity Fund never shrinks on any of them (F6 on every state).
+- **CPI1** (consumer bounty) the escrow moves only when `verify` succeeds (return data from the Apostille program) and the policy holds:
+  model hash, grade ≥ min, cosigns ≥ min, notary not faulted, the bounty's request_commit, the claimer's own tab, the staged response
+  opens response_commit with the salt and holds the verdict; then exactly escrow + stage rent to the claimer. **CPI2** (examples)
+  treasury pays exactly the proposal's amount once, only for a sealed `APPROVE <id> <recipient> <lamports>` phrase written after the
+  proposal to its request; resolver records only an earlier valid sealed answer with exactly one marker, inside the challenge window.
+- **Z1** wind-down (`program/wind-down.mjs`, one run from any state): after close_begin no new tab, witness, batch; close_config refused
+  while anything is open; after the run the program owns no account, and every recipient got exactly its due: tab owners balance + rent,
+  witness owners bond + earnings + rent, ops payers bond + ops earnings, epoch/holder payers their rents, the admin the notary, BatchLog
+  and measurement rents (minus the run's fees), the dev the pools above what witnesses earned + pool and config rents (SPEC §14.11).
+
 ## Open points the model had to choose (OPEN(n) in `fuzz/model/*`)
 6 empty batches (refused) · 13/19 a batch posted after issue_slot + max_merge_slots counts as late (model; untested on chain) ·
-15/16 transport fields and assembled shapes (now CONTRACT §4) · 18 `draw_ops` per-day cap not modelled.
+15/16 transport fields and assembled shapes (now CONTRACT §4) · 18 `draw_ops` per-day cap not modelled · 20 a retired notary
+settles only if it was activated · 21 a leaving witness neither vouches nor cosigns; vouches weigh at vouch time (a vouch of a witness
+that later leaves still counts: noted).

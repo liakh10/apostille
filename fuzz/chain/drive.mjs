@@ -120,7 +120,7 @@ for (let i = 0; i < 4; i++) {
 await probe('register_witness below witness_bond', [await program.methods.registerWitness(admin.publicKey, new BN(1)).accountsPartial({ key: admin.publicKey, config: K.config, witness: K.witness(admin.publicKey), systemProgram: SystemProgram.programId }).instruction()], [admin]);
 
 // notaries (Grade B: no measurement, no vouches) with client-made BatchLog accounts
-const CONTRACT_LOG = 8 + 64 + 16 * 88 + 8 * 120; // CONTRACT §1 quick build (cosign entry 120 B since f80f968)
+const CONTRACT_LOG = 8 + 64 + 16 * 96 + 8 * 120; // CONTRACT §1 quick build (ring entry 96 B since 67c97ae, cosign entry 120 B)
 const notaries = [];
 async function proposeNotary(size) {
   const key = C.keypair(R.bytes(32)), opsPayer = Keypair.fromSeed(R.bytes(32)), log = Keypair.fromSeed(R.bytes(32));
@@ -225,7 +225,7 @@ const SLOT_HASHES = new PublicKey('SysvarS1otHashes111111111111111111111111111')
 async function seedFor(n, b) {
   const posted = BigInt(W.notary(n.key.pub).batches.get(b.seq).slot);
   const d = (await conn.getAccountInfo(n.log, 'confirmed')).data;
-  const at = 72 + 16 * 88 + Number(b.seq % 8n) * 120;
+  const at = 72 + 16 * 96 + Number(b.seq % 8n) * 120;
   if (d.readBigUInt64LE(at) === b.seq && d.subarray(at + 88, at + 120).some(x => x)) return Buffer.from(d.subarray(at + 88, at + 120));
   const sh = (await conn.getAccountInfo(SLOT_HASHES, 'confirmed')).data, cnt = Number(sh.readBigUInt64LE(0));
   let best = null;
@@ -359,38 +359,38 @@ for (let step = 0; step < STEPS; step++) {
     } else if (k === 12 && n.batches.length) {
       // hostile fault proofs against an honest notary: all refused (F1)
       const b = R.pick(n.batches), i = R.int(b.size), p = b.promises[i];
-      const acc = { prover: admin.publicKey, recipient: admin.publicKey, config: K.config, notary: K.notary(n.key.pub), batchLog: n.log, fidelity: K.pool(2), instructions: IXS };
+      const acc = { prover: admin.publicKey, recipient: admin.publicKey, config: K.config, notary: K.notary(n.key.pub), batchLog: n.log, fidelity: K.pool(2), instructions: IXS, epoch: null };
       const pm = C.promiseMsg(PID, n.key.pub, p.seq, p.index, p.leaf, p.issueSlot);
-      await probe('F1 omission with the true leaf', [ed(n.key.pub, pm, p.sig), await program.methods.proveOmission(new BN(b.seq.toString()), i, [...p.leaf], new BN(p.issueSlot.toString()), [...p.leaf], M.inclusionPath(i, b.tree).map(x => [...x])).accountsPartial(acc).instruction()], [admin]);
-      if (b.size > 1) { const j = (i + 1) % b.size; await probe('F1 omission with a neighbour leaf and its proof', [ed(n.key.pub, pm, p.sig), await program.methods.proveOmission(new BN(b.seq.toString()), i, [...p.leaf], new BN(p.issueSlot.toString()), [...b.tree[j]], M.inclusionPath(j, b.tree).map(x => [...x])).accountsPartial(acc).instruction()], [admin]); }
-      await probe('F1 late on a batch posted in time', [ed(n.key.pub, pm, p.sig), await program.methods.proveLate(new BN(b.seq.toString()), i, [...p.leaf], new BN(p.issueSlot.toString())).accountsPartial(acc).instruction()], [admin]);
+      await probe('F1 omission with the true leaf', [ed(n.key.pub, pm, p.sig), await program.methods.proveOmission(new BN(b.seq.toString()), i, [...p.leaf], new BN(p.issueSlot.toString()), [...p.leaf], M.inclusionPath(i, b.tree).map(x => [...x]), null).accountsPartial(acc).instruction()], [admin]);
+      if (b.size > 1) { const j = (i + 1) % b.size; await probe('F1 omission with a neighbour leaf and its proof', [ed(n.key.pub, pm, p.sig), await program.methods.proveOmission(new BN(b.seq.toString()), i, [...p.leaf], new BN(p.issueSlot.toString()), [...b.tree[j]], M.inclusionPath(j, b.tree).map(x => [...x]), null).accountsPartial(acc).instruction()], [admin]); }
+      await probe('F1 late on a batch posted in time', [ed(n.key.pub, pm, p.sig), await program.methods.proveLate(new BN(b.seq.toString()), i, [...p.leaf], new BN(p.issueSlot.toString()), null).accountsPartial(acc).instruction()], [admin]);
       const hm = C.headMsg(PID, n.key.pub, b.seq, b.size, b.root, 0n, 0n);
       const head = { size: b.size, root: [...b.root], firstAfterSlot: new BN(0), lastAfterSlot: new BN(0) };
-      await probe('F1 equivocation: a head matching the chain', [ed(n.key.pub, hm, C.sign(n.key, hm)), await program.methods.proveEquivocation(new BN(b.seq.toString()), head, null).accountsPartial(acc).instruction()], [admin]);
+      await probe('F1 equivocation: a head matching the chain', [ed(n.key.pub, hm, C.sign(n.key, hm)), await program.methods.proveEquivocation(new BN(b.seq.toString()), head, null, null).accountsPartial(acc).instruction()], [admin]);
       const hm2 = C.headMsg(PID, n.key.pub, b.seq, b.size, b.root, 1n, 2n);
-      await probe('F1 equivocation: heads differing only in the after range', [ed(n.key.pub, hm, C.sign(n.key, hm)), ed(n.key.pub, hm2, C.sign(n.key, hm2)), await program.methods.proveEquivocation(new BN(b.seq.toString()), head, { ...head, firstAfterSlot: new BN(1), lastAfterSlot: new BN(2) }).accountsPartial(acc).instruction()], [admin]);
+      await probe('F1 equivocation: heads differing only in the after range', [ed(n.key.pub, hm, C.sign(n.key, hm)), ed(n.key.pub, hm2, C.sign(n.key, hm2)), await program.methods.proveEquivocation(new BN(b.seq.toString()), head, { ...head, firstAfterSlot: new BN(1), lastAfterSlot: new BN(2) }, null).accountsPartial(acc).instruction()], [admin]);
       const other = R.bytes(32), hmo = C.headMsg(other, n.key.pub, b.seq, b.size, G.leafLike(R), 0n, 0n);
-      await probe('F1 equivocation: a head signed for another program', [ed(n.key.pub, hmo, C.sign(n.key, hmo)), await program.methods.proveEquivocation(new BN(b.seq.toString()), { ...head, root: [...hmo.subarray(92, 124)] }, null).accountsPartial(acc).instruction()], [admin]);
+      await probe('F1 equivocation: a head signed for another program', [ed(n.key.pub, hmo, C.sign(n.key, hmo)), await program.methods.proveEquivocation(new BN(b.seq.toString()), { ...head, root: [...hmo.subarray(92, 124)] }, null, null).accountsPartial(acc).instruction()], [admin]);
     } else if (k === 13 && live.length > 1 && faults < 2 && step > STEPS / 3) {
       // a real fault on one notary (alternating kinds); the bounty and the forfeit must match the model exactly
       faults++;
       const kind = faults === 1 ? R.pick(['equivocation', 'omission']) : 'late';
-      const acc = { prover: admin.publicKey, recipient: owners[0].publicKey, config: K.config, notary: K.notary(n.key.pub), batchLog: n.log, fidelity: K.pool(2), instructions: IXS };
+      const acc = { prover: admin.publicKey, recipient: owners[0].publicKey, config: K.config, notary: K.notary(n.key.pub), batchLog: n.log, fidelity: K.pool(2), instructions: IXS, epoch: null };
       const mn = W.notary(n.key.pub), fundBefore = W.pool.fidelity, recBefore = await lamports(owners[0].publicKey);
       let ixs, model;
       if (kind === 'equivocation') {
         const seq = mn.nextSeq + 2n, h1 = C.headMsg(PID, n.key.pub, seq, 3, G.leafLike(R), 0n, 0n), h2 = C.headMsg(PID, n.key.pub, seq, 3, G.leafLike(R), 0n, 0n);
         const H = m => ({ size: 3, root: [...m.subarray(92, 124)], firstAfterSlot: new BN(0), lastAfterSlot: new BN(0) });
-        ixs = [ed(n.key.pub, h1, C.sign(n.key, h1)), ed(n.key.pub, h2, C.sign(n.key, h2)), await program.methods.proveEquivocation(new BN(seq.toString()), H(h1), H(h2)).accountsPartial(acc).instruction()];
+        ixs = [ed(n.key.pub, h1, C.sign(n.key, h1)), ed(n.key.pub, h2, C.sign(n.key, h2)), await program.methods.proveEquivocation(new BN(seq.toString()), H(h1), H(h2), null).accountsPartial(acc).instruction()];
         model = () => W.proveEquivocation(n.key.pub, { programId: PID, notary: n.key.pub, seq, size: 3, root: h1.subarray(92, 124) }, C.sign(n.key, h1), { programId: PID, notary: n.key.pub, seq, size: 3, root: h2.subarray(92, 124) }, C.sign(n.key, h2));
       } else if (kind === 'omission') {
         const pr = await postBatch(n, { omit: 0 }); if (pr !== true) continue;
         const b = n.batches[n.batches.length - 1], p = b.promises[0], pm = C.promiseMsg(PID, n.key.pub, p.seq, 0, p.leaf, p.issueSlot);
-        ixs = [ed(n.key.pub, pm, p.sig), await program.methods.proveOmission(new BN(b.seq.toString()), 0, [...p.leaf], new BN(p.issueSlot.toString()), [...b.tree[0]], M.inclusionPath(0, b.tree).map(x => [...x])).accountsPartial(acc).instruction()];
+        ixs = [ed(n.key.pub, pm, p.sig), await program.methods.proveOmission(new BN(b.seq.toString()), 0, [...p.leaf], new BN(p.issueSlot.toString()), [...b.tree[0]], M.inclusionPath(0, b.tree).map(x => [...x]), null).accountsPartial(acc).instruction()];
         model = () => W.proveOmission(n.key.pub, p, p.sig, { leaf: b.tree[0], proof: M.inclusionPath(0, b.tree) });
       } else {
         const seq = mn.nextSeq + 1n, issue = BigInt(await conn.getSlot('confirmed')), leaf = G.leafLike(R), pm = C.promiseMsg(PID, n.key.pub, seq, 0, leaf, issue), sig = C.sign(n.key, pm);
-        const mk = async () => [ed(n.key.pub, pm, sig), await program.methods.proveLate(new BN(seq.toString()), 0, [...leaf], new BN(issue.toString())).accountsPartial(acc).instruction()];
+        const mk = async () => [ed(n.key.pub, pm, sig), await program.methods.proveLate(new BN(seq.toString()), 0, [...leaf], new BN(issue.toString()), null).accountsPartial(acc).instruction()];
         await probe('F1 late before max_merge_slots', await mk(), [admin]);
         await waitSlot(Number(issue) + 32);
         ixs = await mk(); model = () => W.proveLate(n.key.pub, { seq, index: 0, leaf, issueSlot: issue }, sig);

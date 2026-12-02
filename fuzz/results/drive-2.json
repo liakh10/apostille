@@ -1,23 +1,23 @@
 {
  "seed": "2",
  "steps": 249,
- "started": "2026-12-02T09:05:32.657Z",
+ "started": "2026-12-02T11:58:03.002Z",
  "snapshot": {
-  "built": "2026-12-02T08:56:01.129Z",
-  "ref": "f80f968",
+  "built": "2026-12-02T11:01:29.018Z",
+  "ref": "67c97ae",
   "feature": "quick",
   "sources": {
    "programs/apostille/src/bytes.rs": "2b968a2e9e4541d07b0197e261efe587c8a36490ef869404a917c44dcc31189d",
    "programs/apostille/src/errors.rs": "7171ca8c2fac01a1e88ed7026141d99a39e082674c5c8d46060879ccfc86e426",
    "programs/apostille/src/ext.rs": "71ab9c18ee5260f6b8362af898507049e3fa288443fc915b4d06b879d172438a",
-   "programs/apostille/src/lib.rs": "1b469f29cdea8132ca95768e47bccfde4eafd283d68c3f6cc9955d5d9df290d5",
-   "programs/apostille/src/log.rs": "fc7406bd80267be15d0b17c1c58c5358364dd8d8a63393f32042178f971c2c20",
-   "programs/apostille/src/state.rs": "c6123c87ebc4ba255bbdccfcbb4ec55b99fc13680d623d8ea7c84e3827281d43",
+   "programs/apostille/src/lib.rs": "5f0eda22418e8194c0b02170b557a15fcd81c9c8ce0bdf5db3ea04be0b813d50",
+   "programs/apostille/src/log.rs": "142df9fc53b842d63c1fd3b7fd12b7ed926c7454ba1c39a01d52f97edc97e4d0",
+   "programs/apostille/src/state.rs": "2c5386f85fb4a7dc7a24ce464735681d223dbe823122b375c84d7f1adce23388",
    "Cargo.lock": "236ffbfb3945484b2b3d5a5b9a6a8052fa40a0e51ba2e4d8f3ce6708ffd2ed21"
   },
   "binary": {
-   "sha256": "ef2d793324fdd930941240a37d35a8753e3ec39e2327ea2d2660ff006cd4d6b0",
-   "bytes": 531880
+   "sha256": "b727e6d852d017707eabb46617408219a774838948784c10752d97e248613f4b",
+   "bytes": 536360
   }
  },
  "checks": 2342,
@@ -61,10 +61,10 @@
   "post_batch with a corrupted head signature: failed": 7,
   "F2 the same proof again: AlreadyFaulted": 2,
   "F1 late before max_merge_slots: NoFault": 1,
-  "F1 omission with the true leaf: NotInRing": 1,
-  "F1 omission with a neighbour leaf and its proof: NotInRing": 1,
-  "F1 late on a batch posted in time: NotInRing": 1,
-  "F1 equivocation: a head matching the chain: NotInRing": 1
+  "F1 omission with the true leaf: NeedEpoch": 1,
+  "F1 omission with a neighbour leaf and its proof: NeedEpoch": 1,
+  "F1 late on a batch posted in time: NeedEpoch": 1,
+  "F1 equivocation: a head matching the chain: NeedEpoch": 1
  },
  "unexpected": [],
  "notes": [],
@@ -72,5 +72,5 @@
   "ring: ok": 27,
   "epoch: ok": 7
  },
- "finished": "2026-12-02T09:07:35.619Z"
+ "finished": "2026-12-02T12:00:06.795Z"
 }

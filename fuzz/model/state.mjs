@@ -109,6 +109,7 @@ export class World {
     if (!M.verifyInclusion(sampleLeaf, idx, b.size, proof, b.root)) return { ok: false, err: 'BadSample' };
     b.seed = sd;
     b.cosigns.push(w);
+    b.bondSum = (b.bondSum ?? 0n) + wit.bond;   // FZ-08 (CONTRACT §1 ring entry bond_sum @88): the cosigners' bonds at cosign time
     if (b.cosigns.length <= this.p.cosignK) {  // AP-26: each of the first cosign_k earns budget / cosign_k
       const pay = b.budget / BigInt(this.p.cosignK);
       wit.earned += pay; this.witnessAllocated += pay; b.paid += pay;
@@ -153,7 +154,7 @@ export class World {
       batch_seq: String(b.seq), leaf_index: r.leaf_index, batch_size: b.size, after_slot: String(r.after_slot), before_slot: String(b.slot),
       witnesses: b.cosigns.length, witnessed: b.cosigns.length >= this.p.witnessQuorum, signers_hash: sh.toString('hex'),
       signers: known ? b.cosigns.map(w => this.witnesses.get(w)?.index ?? -1) : null,
-      signers_bond: String(known ? b.cosigns.reduce((a, w) => a + (this.witnesses.get(w)?.bond ?? 0n), 0n) : 0n),
+      signers_bond: String(!viaEpoch ? (b.bondSum ?? 0n) : 0n),   // CONTRACT §2 (67c97ae): from the ring entry, 0 through an epoch
       model_requested_hash: sha256(Buffer.from(String(r.model_requested))).toString('hex'), model_reported_hash: sha256(Buffer.from(String(r.model_reported))).toString('hex'),
       request_commit: Buffer.from(r.request_commit).toString('hex'), response_commit: Buffer.from(r.response_commit).toString('hex'),
       usage_in: r.usage_in, usage_out: r.usage_out, tab: Buffer.from(r.tab).toString('hex'), flags: r.flags,

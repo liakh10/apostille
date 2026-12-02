@@ -1,0 +1,136 @@
+{
+ "mode": "hostile",
+ "seed": "1",
+ "started": "2026-12-02T11:54:51.820Z",
+ "snapshot": {
+  "built": "2026-12-02T11:01:29.018Z",
+  "ref": "67c97ae",
+  "feature": "quick",
+  "sources": {
+   "programs/apostille/src/bytes.rs": "2b968a2e9e4541d07b0197e261efe587c8a36490ef869404a917c44dcc31189d",
+   "programs/apostille/src/errors.rs": "7171ca8c2fac01a1e88ed7026141d99a39e082674c5c8d46060879ccfc86e426",
+   "programs/apostille/src/ext.rs": "71ab9c18ee5260f6b8362af898507049e3fa288443fc915b4d06b879d172438a",
+   "programs/apostille/src/lib.rs": "5f0eda22418e8194c0b02170b557a15fcd81c9c8ce0bdf5db3ea04be0b813d50",
+   "programs/apostille/src/log.rs": "142df9fc53b842d63c1fd3b7fd12b7ed926c7454ba1c39a01d52f97edc97e4d0",
+   "programs/apostille/src/state.rs": "2c5386f85fb4a7dc7a24ce464735681d223dbe823122b375c84d7f1adce23388",
+   "Cargo.lock": "236ffbfb3945484b2b3d5a5b9a6a8052fa40a0e51ba2e4d8f3ce6708ffd2ed21"
+  },
+  "binary": {
+   "sha256": "b727e6d852d017707eabb46617408219a774838948784c10752d97e248613f4b",
+   "bytes": 536360
+  }
+ },
+ "programs": {
+  "consumer": true,
+  "treasury": true,
+  "resolver": true
+ },
+ "worlds": [
+  {
+   "tag": "hostile",
+   "hostile": [
+    {
+     "owner": "its own witness PDA",
+     "registered": true,
+     "closedByRun": false,
+     "closeWitness": "WrongRecipient"
+    },
+    {
+     "owner": "the witness pool",
+     "registered": true,
+     "closedByRun": false,
+     "closeWitness": "would pass"
+    },
+    {
+     "owner": "the Clock sysvar",
+     "registered": true,
+     "closedByRun": false,
+     "closeWitness": "ConstraintMut"
+    },
+    {
+     "owner": "the Apostille program id",
+     "registered": true,
+     "closedByRun": false,
+     "closeWitness": "ConstraintMut"
+    },
+    {
+     "owner": "a fresh wallet (control)",
+     "registered": true,
+     "closedByRun": true,
+     "closeWitness": "closed"
+    }
+   ],
+   "windDown": {
+    "rc": 1,
+    "accountsLeft": 22,
+    "tail": "  1:55:48 PM  witness H87Q3WLP… closed: bond 0.0250 + earned 0.0000 SOL to its owner  4R9bWNXUfGWpuEvUe6ysYhkrbVoENQPv2hBy72ZKFpYJymn8FfQZVJYbrFbye3Pi4tV24CMHKqPLgQPZbGcD3emd |   1:55:49 PM  witness 5TS7RPUv… closed: bond 0.0250 + earned 0.0000 SOL to its owner  42wGM8NhgtrWY7GcUkQySgSTSjXnP7wW55UdTB8x9yu5u6ewDVL85fkWF1FsQe7SkMpPYRuzCDHwPPiZ1h7m1rWE |   1:55:49 PM  witness 7ed6gXSN… closed: bond 0"
+   },
+   "closeConfigAfter": "StillLive"
+  }
+ ],
+ "checks": 171,
+ "accepted": {
+  "init_config": 1,
+  "set_params": 1,
+  "set_dev": 1,
+  "set_root_mint": 1,
+  "register_witness": 10,
+  "set_genesis_witness": 1,
+  "propose_notary grade 0": 4,
+  "activate_notary grade 0": 2,
+  "propose_measurement": 1,
+  "open_tab": 2,
+  "retire_notary": 2,
+  "settle (retired)": 2,
+  "activate_measurement": 1,
+  "propose_notary grade 2": 1,
+  "vouch_notary": 5,
+  "activate_notary grade 2": 1,
+  "post_batch (active)": 4,
+  "refresh_exempt": 1,
+  "consumer open_bounty": 1,
+  "consumer stage_open": 1,
+  "close_begin": 1
+ },
+ "refused": {
+  "settle (retired, exempt): NotExempt": 1,
+  "activate_notary grade 2: NoQuorum": 1,
+  "refresh_exempt: NotHolder": 1,
+  "consumer claim: Policy": 1,
+  "settle (active, exempt): NotExempt": 1
+ },
+ "probes": {
+  "open_tab while closing: Closing": 1,
+  "register_witness while closing: Closing": 1,
+  "post_batch while closing: Closing": 1,
+  "close_config before everything is closed: StillLive": 1
+ },
+ "mismatch": {
+  "settle (retired, exempt): chain NotExempt / model NotaryState": 1,
+  "activate_notary grade 2 (notice, measurement, quorum): chain NoQuorum / model NoQuorum": 1,
+  "refresh_exempt (owner, root mint, ≥ holder_min whole tokens): chain NotHolder / model NotHolder": 1,
+  "consumer claim pays ⇔ sealed answer meets the policy (no payout without proof): chain Policy / model request": 1,
+  "settle (active, exempt): chain NotExempt / model NotExempt": 1
+ },
+ "unexpected": [],
+ "notes": [],
+ "findings": {
+  "FZ-12": {
+   "count": 2,
+   "first": {
+    "world": "hostile",
+    "step": 5,
+    "what": "settle accepted for a notary retired straight from proposed (grade 0, never activated): true"
+   }
+  },
+  "FZ-11": {
+   "count": 3,
+   "first": {
+    "world": "hostile",
+    "step": "wind-down",
+    "what": "register_witness(owner = its own witness PDA) by any key with witness_bond: close_witness refuses it even while closing (WrongRecipient), so close_config stays StillLive and the one-run wind-down cannot finish (run rc 1, 22 program accounts left)"
+   }
+  }
+ },
+ "finished": "2026-12-02T11:55:49.612Z"
+}
