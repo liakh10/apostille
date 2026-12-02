@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // apostille: the command line for Apostille receipts.
-//   apostille verify <id | bundle.json> [--salt <hex> --request <file> --response <file>] [--json]
+//   apostille verify <id | bundle.json> [--salt <hex> --request <file> --response <file>] [--rpc <url>] [--json]
 //   apostille wrap [--gateway <url>] [--tab <token>] [--path] [--publish] -- <command> [args…]
 //   apostille env  [--gateway <url>] [--tab <token>] [--path] [--publish]        print `export` lines for a shell
 //   apostille tab session [--out <file>]                                         a new session key (file chmod 600; prints only the pubkey + hash)
 //   apostille tab token --tab <address> --expires <slot> [--session <file>]       a tab token for the gateway
 //   apostille tab show [<address>]                                               the tab's balance and usage
+//   apostille tab open --owner <address> --id <n> --deposit <lamports> --cap <lamports> [--session <file>] [--min-grade A|B]
+//                                                                                  prints the open_tab instruction (JSON) for your wallet to sign
 //   apostille receipt <id> · apostille stats · apostille census [--window day|week|all]
 //   apostille mcp                                                                run the MCP server over stdio
 // Env: APOSTILLE_API (default http://127.0.0.1:5892/v1), APOSTILLE_GATEWAY, APOSTILLE_TAB, APOSTILLE_PROGRAM_ID.
@@ -45,7 +47,7 @@ function parse(argv) {
 
 const env = process.env;
 const apiBase = (f) => f.api ?? env.APOSTILLE_API ?? "http://127.0.0.1:5892/v1";
-const client = (f) => new sdk.ApostilleClient({ api: apiBase(f), programId: f["program-id"] ?? env.APOSTILLE_PROGRAM_ID });
+const client = (f) => new sdk.ApostilleClient({ api: apiBase(f), programId: f["program-id"] ?? env.APOSTILLE_PROGRAM_ID, gateway: f.gateway ?? env.APOSTILLE_GATEWAY });
 const readJsonArg = (v) => (v === undefined ? undefined : fs.existsSync(v) ? JSON.parse(fs.readFileSync(v, "utf8")) : JSON.parse(v));
 
 function wrapOpts(f) {
@@ -83,12 +85,16 @@ async function main() {
         }
       }
       const reveal = f.salt ? { salt: f.salt, request: readJsonArg(f.request), response: readJsonArg(f.response) } : undefined;
-      const v = await sdk.verifyBundle(bundle, { programId: f["program-id"] ?? env.APOSTILLE_PROGRAM_ID, reveal });
+      const rpcUrl = f.rpc ?? env.APOSTILLE_RPC;
+      const v = rpcUrl
+        ? await sdk.verifyOnChain(bundle, { rpc: sdk.httpRpc(rpcUrl), programId: f["program-id"] ?? env.APOSTILLE_PROGRAM_ID, reveal })
+        : await sdk.verifyBundle(bundle, { programId: f["program-id"] ?? env.APOSTILLE_PROGRAM_ID, reveal });
       if (f.json) out(JSON.stringify({ ...v, status: bundle.status ?? null, id: bundle.id ?? null }, null, 2));
       else {
         for (const c of v.checks) out(`${c.ok ? "ok  " : "FAIL"} ${c.name}${c.detail ? `  (${c.detail})` : ""}`);
         const s = v.summary;
         if (s) out(`\n${s.provider} ${s.model_requested} → ${s.model_reported} · ${s.tokens.in} in / ${s.tokens.out} out · after slot ${s.after_slot} · claimed grade ${v.claimed_grade}`);
+        if (v.chain) out(`chain: notary ${v.chain.notary_status}, registered grade ${v.chain.registered_grade}, batch ${v.chain.batch_on_chain ? `on chain at slot ${v.chain.posted_slot}, ${v.chain.cosigns} cosigns${v.chain.witnessed ? " (witnessed)" : ""}` : "not in the ring"}`);
         out(`${v.ok ? "VALID" : "INVALID"} · level ${v.level} · chain status ${bundle.status ?? "unknown"}`);
       }
       process.exit(v.ok ? 0 : 1);
@@ -124,6 +130,14 @@ async function main() {
         out(await sdk.makeTabToken({ programId, tab: f.tab, expiresSlot: BigInt(f.expires), sessionSecretKey: seed }));
         return;
       }
+      if (sub === "open") {
+        for (const k of ["owner", "id", "deposit", "cap"]) if (!f[k]) die("usage: apostille tab open --owner <address> --id <n> --deposit <lamports> --cap <lamports> [--session <file>] [--min-grade A|B]");
+        const raw = await readSession(f.session ?? defaultSessionFile());
+        const pub = sdk.encodeBase58(await sdk.ed25519PublicKey(raw));
+        const { tab, ix } = await sdk.openTabIx({ owner: f.owner, id: BigInt(f.id), depositLamports: BigInt(f.deposit), dailyCapLamports: BigInt(f.cap), sessionKeyHash: await sdk.sessionKeyHash(pub), minGrade: f["min-grade"] ?? "B", programId: f["program-id"] ?? env.APOSTILLE_PROGRAM_ID ?? sdk.PROGRAM_ID });
+        out(JSON.stringify({ tab, session_pubkey: pub, instruction: { programId: ix.programId, keys: ix.keys, data_base64: sdk.toBase64(ix.data) }, note: "sign and send with your wallet; this CLI never holds a wallet key" }, null, 2));
+        return;
+      }
       if (sub === "show") {
         let addr = pos[1];
         if (!addr && env.APOSTILLE_TAB) addr = sdk.parseTabToken(env.APOSTILLE_TAB).tab;
@@ -149,7 +163,7 @@ async function main() {
     case undefined:
     case "help":
     case "--help":
-      out(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => l.startsWith("//")).slice(0, 13).map((l) => l.slice(3)).join("\n"));
+      out(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => l.startsWith("//")).slice(0, 15).map((l) => l.slice(3)).join("\n"));
       return;
     default:
       die(`unknown command ${cmd} (apostille help)`);

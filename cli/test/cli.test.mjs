@@ -87,6 +87,20 @@ test("tab session (chmod 600, secret never printed), token, show", async () => {
   assert.equal(JSON.parse(r.stdout).address, w.tab);
 });
 
+test("tab open prints the open_tab instruction for the wallet (no wallet key involved)", async () => {
+  const file = path.join(tmp, "s2", "session.json");
+  await run(["tab", "session", "--out", file]);
+  const owner = sdk.encodeBase58(new Uint8Array(32).fill(9));
+  const r = await run(["tab", "open", "--owner", owner, "--id", "0", "--deposit", "100000000", "--cap", "5000000", "--session", file]);
+  assert.equal(r.code, 0, r.stderr);
+  const j = JSON.parse(r.stdout);
+  assert.equal(j.tab, (await sdk.tabAddress(owner, 0))[0]);
+  assert.equal(j.instruction.programId, sdk.PROGRAM_ID);
+  assert.equal(j.instruction.keys[0].pubkey, owner);
+  assert.equal(sdk.toHex(sdk.fromBase64(j.instruction.data_base64).subarray(24, 56)), await sdk.sessionKeyHash(j.session_pubkey));
+  assert.equal((await run(["tab", "open", "--owner", owner])).code, 2);
+});
+
 test("stats, census, help, unknown command", async () => {
   assert.equal(JSON.parse((await run(["stats"])).stdout).calls_logged, 8);
   assert.ok(JSON.parse((await run(["census", "--window", "all"])).stdout).rows.length > 0);

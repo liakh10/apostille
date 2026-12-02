@@ -120,13 +120,16 @@ export async function callTool(name, args = {}, backend) {
       const bundle = args.bundle ?? (await getBundle(backend, args.id));
       const reveal = args.salt ? { salt: args.salt, request: args.request, response: args.response } : undefined;
       // pin the batch root to the indexer's on-chain copy when the API reports the batch on chain
-      const v = await sdk.verifyBundle(bundle, { programId: cfg.programId ?? bundle.program_id ?? undefined, reveal });
+      // with an RPC configured, the chain pins the root and supplies the registered grade; otherwise offline checks only
+      const v = cfg.rpc
+        ? await sdk.verifyOnChain(bundle, { rpc: sdk.httpRpc(cfg.rpc), programId: cfg.programId ?? bundle.program_id ?? undefined, reveal })
+        : await sdk.verifyBundle(bundle, { programId: cfg.programId ?? bundle.program_id ?? undefined, reveal });
       const failed = v.checks.filter((c) => !c.ok).map((c) => c.name);
       const levelText = { promised: "signed by the notary (promise), not yet in a verified batch", included: "inside a batch root the notary signed", epoch: "inside an epoch root", invalid: "INVALID" }[v.level];
       const text = v.ok
-        ? `VALID: ${levelText}. Chain status: ${bundle.status ?? "unknown"}. Grade claimed ${v.claimed_grade} (registered grade is read from chain on the receipt page). ${v.checks.length} checks passed${reveal ? ", content matches the commits" : ""}.`
+        ? `VALID: ${levelText}. Chain status: ${bundle.status ?? "unknown"}. ${v.chain ? `Registered grade ${v.chain.registered_grade}, notary ${v.chain.notary_status}, ${v.chain.cosigns ?? 0} witness cosigns on chain.` : `Grade claimed ${v.claimed_grade} (registered grade is read from chain on the receipt page).`} ${v.checks.length} checks passed${reveal ? ", content matches the commits" : ""}.`
         : `INVALID: failed ${failed.join(", ")}.`;
-      return { text, data: { ok: v.ok, level: v.level, status: bundle.status ?? null, claimed_grade: v.claimed_grade, checks: v.checks, summary: v.summary, id: bundle.id ?? args.id ?? null } };
+      return { text, data: { ok: v.ok, level: v.level, status: bundle.status ?? null, grade: v.grade, claimed_grade: v.claimed_grade, chain: v.chain ?? null, checks: v.checks, summary: v.summary, id: bundle.id ?? args.id ?? null } };
     }
     case "get_receipt": {
       const v = await getBundle(backend, args.id);
