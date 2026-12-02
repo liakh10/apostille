@@ -28,6 +28,7 @@ export class X402 {
     this.payTo = payTo; this.payToAccount = payToAccount; this.mint = mint; this.decimals = decimals; this.price = BigInt(price);
     this.network = network; this.rpc = rpc; this.settler = settler; this.origin = origin; this.fetch = fetchImpl; this.simulate = simulate;
     this.seen = new Map(); // payment signature -> slot (replay guard)
+    this.inflight = new Map(); // source token account -> calls reserved and not yet transferred
   }
 
   challenge(resource) {
@@ -69,29 +70,44 @@ export class X402 {
     if (!tx.isSigner(ownerIdx) || ownerIdx !== 0) throw new X402Error(402, 'x402_owner', 'x402: the token owner must sign and pay the fee');
     const key = b58encode(tx.sigs[0]);
     if (this.seen.has(key)) throw new X402Error(402, 'x402_replay', 'x402: payment already used');
-    if (this.simulate && this.rpc) {
-      const sim = await this.call('simulateTransaction', [raw.toString('base64'), { encoding: 'base64', sigVerify: true, commitment: 'confirmed' }]);
-      if (sim?.value?.err) throw new X402Error(402, 'x402_sim', 'x402: payment simulation failed');
-      // the approval alone moves nothing, so check the source can pay the price now: an SPL token account (165 B base layout) of
-      // this mint, owned by the signer, holding at least the price
-      const acc = await this.call('getAccountInfo', [b58encode(src), { encoding: 'base64', commitment: 'confirmed' }]);
-      const d = acc?.value ? Buffer.from(acc.value.data[0], 'base64') : null;
-      if (!d || d.length < 165 || acc.value.owner !== approve.prog || !d.subarray(0, 32).equals(mint) || !d.subarray(32, 64).equals(owner))
-        throw new X402Error(402, 'x402_source', 'x402: the source is not the payer\'s token account of this mint');
-      if (d.readBigUInt64LE(64) < this.price) throw new X402Error(402, 'x402_funds', 'x402: the source holds less than the price');
+    const srcB58 = b58encode(src);
+    // audit A2-06: reserve the payment and the source's balance before the first await, so two concurrent sends of one payment (or
+    // many approvals from one source) cannot all pass the checks below
+    if (!dryRun) {
+      this.seen.set(key, slot ?? 0n);
+      if (this.seen.size > 100_000) this.seen.delete(this.seen.keys().next().value);
     }
+    const reserved = (this.inflight.get(srcB58) || 0) + (dryRun ? 0 : 1);
+    if (!dryRun) this.inflight.set(srcB58, reserved);
+    const undo = () => { if (!dryRun) { this.seen.delete(key); this.unreserve(srcB58); } };
+    try {
+      if (this.simulate && this.rpc) {
+        const sim = await this.call('simulateTransaction', [raw.toString('base64'), { encoding: 'base64', sigVerify: true, commitment: 'confirmed' }]);
+        if (sim?.value?.err) throw new X402Error(402, 'x402_sim', 'x402: payment simulation failed');
+        // the approval alone moves nothing, so check the source can pay now: an SPL token account (165 B base layout) of this mint,
+        // owned by the signer, holding the price for every call it has in flight here
+        const acc = await this.call('getAccountInfo', [srcB58, { encoding: 'base64', commitment: 'confirmed' }]);
+        const d = acc?.value ? Buffer.from(acc.value.data[0], 'base64') : null;
+        if (!d || d.length < 165 || acc.value.owner !== approve.prog || !d.subarray(0, 32).equals(mint) || !d.subarray(32, 64).equals(owner))
+          throw new X402Error(402, 'x402_source', 'x402: the source is not the payer\'s token account of this mint');
+        if (d.readBigUInt64LE(64) < this.price * BigInt(Math.max(reserved, 1))) throw new X402Error(402, 'x402_funds', 'x402: the source holds less than the price of its calls in flight');
+      }
+    } catch (e) { undo(); throw e; }
     if (dryRun) return { raw, sig: key, settled: true }; // checked only (unsealed passthrough): nothing reserved, nothing settled
-    this.seen.set(key, slot ?? 0n);
-    if (this.seen.size > 100_000) this.seen.delete(this.seen.keys().next().value);
-    return { raw, src: Buffer.from(src), owner: Buffer.from(owner), tokenProgram: approve.prog, amount, sig: key, settled: false };
+    return { raw, src: Buffer.from(src), srcB58, owner: Buffer.from(owner), tokenProgram: approve.prog, amount, sig: key, settled: false };
   }
 
-  release(ticket) { if (ticket) ticket.settled = true; } // nothing was submitted: no funds move
+  unreserve(srcB58) { const n = (this.inflight.get(srcB58) || 1) - 1; if (n > 0) this.inflight.set(srcB58, n); else this.inflight.delete(srcB58); }
+  /** The call was refused or could not be sealed: nothing was submitted, no funds move; the payment stays spent (no replay). */
+  release(ticket) { if (ticket && !ticket.settled) { ticket.settled = true; if (ticket.srcB58) this.unreserve(ticket.srcB58); } }
 
   /** After the seal: submit the approval, then transfer the actual fee (<= approved). Returns the transfer signature. */
   async charge(ticket) {
     if (!ticket || ticket.settled) return null;
     ticket.settled = true;
+    try { return await this.settle(ticket); } finally { this.unreserve(ticket.srcB58); }
+  }
+  async settle(ticket) {
     await this.send(ticket.raw);
     const bh = await this.call('getLatestBlockhash', [{ commitment: 'confirmed' }]);
     const data = Buffer.alloc(10); data[0] = 12; data.writeBigUInt64LE(this.price, 1); data[9] = this.decimals;

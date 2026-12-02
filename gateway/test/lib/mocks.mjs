@@ -59,6 +59,9 @@ export async function mockUpstream() {
   return { server, url, seen, close: () => new Promise(r => { server.closeAllConnections(); server.close(r); }) };
 }
 
+/** The test cluster's genesis hash (the notary's domain in every test). */
+export const TEST_GENESIS = b58encode(crypto.createHash('sha256').update('apostille test cluster').digest());
+
 /** Mock JSON-RPC: getLatestBlockhash at a slot that advances by `step` per call (or a fixed slot via setSlot). */
 export async function mockRpc({ startSlot = 1000, step = 0 } = {}) {
   let slot = startSlot;
@@ -70,6 +73,7 @@ export async function mockRpc({ startSlot = 1000, step = 0 } = {}) {
       state.calls++;
       if (state.down) { res.writeHead(503); return res.end(); }
       const j = JSON.parse(Buffer.concat(chunks).toString());
+      if (j.method === 'getGenesisHash') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ jsonrpc: '2.0', id: j.id, result: TEST_GENESIS })); }
       const hash = b58encode(crypto.createHash('sha256').update('slot' + slot).digest());
       const result = { context: { slot }, value: { blockhash: hash, lastValidBlockHeight: slot + 150 } };
       slot += step;

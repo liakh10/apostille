@@ -20,13 +20,22 @@ import { root as merkleRoot, proof as merkleProof } from './merkle.mjs';
 import { b58encode, b58decode } from './b58.mjs';
 
 export class NotaryLog {
-  constructor({ dir, notary, batchSlots = 150, maxLeaves = 4096, firstSeq = 0n, onClose } = {}) {
+  /**
+   * @param onAlert  (event) => void: write failures, a batch closed short, a halted log (the operator must look)
+   * @param writeRetries  attempts per group commit before the batch is closed short (audit A2-08)
+   */
+  constructor({ dir, notary, batchSlots = 150, maxLeaves = 4096, firstSeq = 0n, onClose, onAlert, writeRetries = 6, retryMs = 50 } = {}) {
     this.base = path.join(dir, notary.pubB58);
     this.notary = notary;
     this.batchSlots = BigInt(batchSlots);
     this.maxLeaves = maxLeaves;
     this.onClose = onClose;
+    this.onAlert = onAlert || (e => process.stderr.write(JSON.stringify({ alert: 'apostille-log', ...e }) + '\n'));
+    this.writeRetries = writeRetries;
+    this.retryMs = retryMs;
     this.open = null;
+    this.halted = null; // set when a batch cannot be given a head: no new leaf is sealed until an operator fixes the disk
+    this.alerts = [];
     this.ids = new Map(); // id -> { seq, index }
     this.closing = new Set();
     this.closedCache = new Map(); // seq -> loaded batch (small LRU)
@@ -37,6 +46,7 @@ export class NotaryLog {
   }
 
   batchDir(seq) { return path.join(this.base, String(seq)); }
+  alert(e) { const a = { at: Date.now(), ...e }; this.alerts.push(a); if (this.alerts.length > 50) this.alerts.shift(); try { this.onAlert(a); } catch { /* never let an alert sink break sealing */ } }
 
   recover() {
     const seqs = fs.readdirSync(this.base).filter(n => /^\d+$/.test(n)).map(BigInt).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -48,57 +58,67 @@ export class NotaryLog {
       }
       if (seq >= this.nextSeq) this.nextSeq = seq + 1n;
     }
-    const last = seqs[seqs.length - 1];
-    if (last !== undefined && !fs.existsSync(path.join(this.batchDir(last), 'head.json'))) {
-      // An open batch left by a restart. Grade B keeps its key, so it reloads and closes it at once (promises stay valid).
-      // Grade A cannot: the key died with the boot; those promises become provable faults by design (SPEC §4).
-      const b = loadBatch(this.batchDir(last));
-      const d = this.batchDir(last);
-      fs.truncateSync(path.join(d, 'leaves.bin'), 32 * b.leaves.length);
-      fs.truncateSync(path.join(d, 'promises.bin'), 64 * b.leaves.length);
-      fs.truncateSync(path.join(d, 'receipts.bin'), b.receipts.reduce((s, r) => s + 2 + r.length, 0));
-      fs.truncateSync(path.join(d, 'issue.bin'), 8 * b.leaves.length);
-      fs.truncateSync(path.join(d, 'ids.bin'), 16 * b.leaves.length);
-      if (this.notary.grade === 'B' && b.leaves.length) {
-        this.open = { seq: last, ...b, fds: openFds(this.batchDir(last)) };
-        this.close();
-      } else if (!b.leaves.length) fs.rmSync(this.batchDir(last), { recursive: true, force: true });
+    // Every headless seq, not only the last (audit A2-08): cut torn tails to the complete prefix and sign its head. Grade B keeps its
+    // key, so promises stay valid; Grade A cannot (the key died with the boot): those promises are provable faults by design (SPEC §4).
+    for (const seq of seqs) {
+      const d = this.batchDir(seq);
+      if (fs.existsSync(path.join(d, 'head.json'))) continue;
+      const b = loadBatch(d);
+      truncateBatch(d, b);
+      if (!b.leaves.length) {
+        if (seq === seqs[seqs.length - 1]) { fs.rmSync(d, { recursive: true, force: true }); this.nextSeq = seq; continue; }
+        this.halt(`seq ${seq} is empty and headless between sealed batches`);
+        continue;
+      }
+      if (this.notary.grade !== 'B') { this.alert({ event: 'headless_after_reboot', seq: String(seq), leaves: b.leaves.length }); continue; }
+      const o = { seq, ...b, fds: openFds(d), durableCount: b.leaves.length, sizes: sizesOf(b) };
+      this.closeBatch(o);
     }
   }
 
+  halt(why) {
+    if (!this.halted) { this.halted = why; this.alert({ event: 'halted', why }); }
+  }
+
   startBatch(issueSlot) {
+    if (this.halted) throw Error('log halted: ' + this.halted);
     const seq = this.nextSeq++;
     const d = this.batchDir(seq);
     fs.mkdirSync(d, { recursive: true });
-    this.open = { seq, leaves: [], receipts: [], promises: [], issues: [], ids: [], firstIssueSlot: issueSlot, firstAfterSlot: null, lastAfterSlot: null, fds: openFds(d) };
+    this.open = {
+      seq, leaves: [], receipts: [], promises: [], issues: [], ids: [], firstIssueSlot: issueSlot, firstAfterSlot: null, lastAfterSlot: null,
+      fds: openFds(d), durableCount: 0, sizes: { leaves: 0, receipts: 0, promises: 0, issue: 0, ids: 0, published: 0 },
+    };
   }
 
   /**
    * Assign (seq, index) and append. `fields` is a Receipt without notary/batch_seq/leaf_index; `issueSlot` is the clock's slot now
-   * (never below after_slot). Returns the sealed leaf with its promise.
+   * (never below after_slot). Returns the sealed leaf with its promise and `durable` (resolves once on disk; only then is the promise
+   * handed to anyone).
    */
   append(fields, { id, published, issueSlot } = {}) {
+    if (this.halted) throw Error('log halted: ' + this.halted);
     const after = BigInt(fields.after_slot);
     let issue = BigInt(issueSlot ?? after);
     if (issue < after) issue = after;
-    if (this.open && (this.open.leaves.length >= this.maxLeaves || issue >= this.open.firstIssueSlot + this.batchSlots)) this.close();
+    if (this.open && (this.open.broken || this.open.leaves.length >= this.maxLeaves || issue >= this.open.firstIssueSlot + this.batchSlots)) this.close();
     if (!this.open) this.startBatch(issue);
     const o = this.open;
     const index = o.leaves.length;
     const receipt = { ...fields, version: 1, notary: this.notary.pub, batch_seq: o.seq, leaf_index: index };
     const bytes = encodeReceipt(receipt);
     const leaf = leafOf(bytes);
-    const promise = this.notary.sign(promiseMessage({ programId: this.notary.programId, notary: this.notary.pub, seq: o.seq, index, leaf, issueSlot: issue }));
+    const promise = this.notary.sign(promiseMessage({ programId: this.notary.programId, domain: this.notary.domain, notary: this.notary.pub, seq: o.seq, index, leaf, issueSlot: issue }));
     const idBytes = id ? b58decode(id) : Buffer.alloc(16);
     if (idBytes.length !== 16) throw Error('log: id must be 16 bytes');
     const len = Buffer.alloc(2); len.writeUInt16LE(bytes.length);
     const ib = Buffer.alloc(8); ib.writeBigUInt64LE(issue);
-    // group commit: appends of one event-loop turn are written and fdatasynced together; the caller hands out the promise only
-    // after `durable` resolves (a crash before that loses only promises nobody received)
+    // group commit: appends of one event-loop turn are written and fdatasynced together
     const q = o.pending ??= { leaves: [], receipts: [], promises: [], issue: [], ids: [], published: [], waiters: [] };
     q.leaves.push(leaf); q.receipts.push(len, bytes); q.promises.push(promise); q.issue.push(ib); q.ids.push(idBytes);
     if (published) q.published.push(JSON.stringify({ index, ...published }) + '\n');
     const durable = new Promise((resolve, reject) => q.waiters.push({ resolve, reject }));
+    durable.catch(() => {}); // the caller awaits it; an unobserved rejection must not end the process
     if (!this.flushScheduled) { this.flushScheduled = true; setImmediate(() => { this.flushScheduled = false; this.flush(); }); }
     o.leaves.push(leaf); o.receipts.push(bytes); o.promises.push(promise); o.issues.push(issue); o.ids.push(idBytes);
     if (o.firstAfterSlot === null || after < o.firstAfterSlot) o.firstAfterSlot = after;
@@ -108,8 +128,9 @@ export class NotaryLog {
   }
 
   /**
-   * Write and fdatasync everything queued for a batch (one write and one sync per file, off the event loop on libuv's pool), then
-   * release the waiters. Flushes of one batch run strictly in order (a chain), so the files stay in index order.
+   * Write and fdatasync what is queued for a batch (one write and one sync per file, on libuv's pool), then release the waiters.
+   * Flushes of a batch run in order. A failed attempt rolls the files back to the last durable sizes and retries with backoff; when
+   * the retries run out, the batch is broken: the failed leaves were never handed out, and the batch closes with its durable prefix.
    */
   flush(o = this.open) {
     if (!o) return Promise.resolve();
@@ -118,47 +139,47 @@ export class NotaryLog {
       o.pending = null;
       o.chain = (o.chain || Promise.resolve()).then(async () => {
         if (o.broken) throw o.broken;
-        await writeAll(o.fds.leaves, Buffer.concat(q.leaves));
-        await writeAll(o.fds.receipts, Buffer.concat(q.receipts));
-        await writeAll(o.fds.promises, Buffer.concat(q.promises));
-        await writeAll(o.fds.issue, Buffer.concat(q.issue));
-        await writeAll(o.fds.ids, Buffer.concat(q.ids));
-        if (q.published.length) await fs.promises.appendFile(path.join(this.batchDir(o.seq), 'published.jsonl'), q.published.join(''));
-        await Promise.all(Object.values(o.fds).map(fd => new Promise((res, rej) => fs.fdatasync(fd, e => (e ? rej(e) : res())))));
-      }).then(() => { for (const w of q.waiters) w.resolve(); }, e => { o.broken = e; for (const w of q.waiters) w.reject(e); });
+        const parts = {
+          leaves: Buffer.concat(q.leaves), receipts: Buffer.concat(q.receipts), promises: Buffer.concat(q.promises), issue: Buffer.concat(q.issue),
+          ids: Buffer.concat(q.ids), published: Buffer.from(q.published.join('')),
+        };
+        for (let attempt = 0; ; attempt++) {
+          try {
+            await this.rollback(o);
+            for (const k of ['leaves', 'receipts', 'promises', 'issue', 'ids']) await writeAll(o.fds[k], parts[k]);
+            if (parts.published.length) await fs.promises.appendFile(path.join(this.batchDir(o.seq), 'published.jsonl'), parts.published);
+            await Promise.all(Object.values(o.fds).map(fd => new Promise((res, rej) => fs.fdatasync(fd, e => (e ? rej(e) : res())))));
+            break;
+          } catch (e) {
+            this.alert({ event: 'write_failed', seq: String(o.seq), attempt: attempt + 1, code: e.code || String(e.message).slice(0, 80) });
+            if (attempt + 1 >= this.writeRetries) throw e;
+            await new Promise(r => setTimeout(r, this.retryMs * 2 ** attempt));
+          }
+        }
+        for (const k of Object.keys(parts)) o.sizes[k] += parts[k].length;
+        o.durableCount += q.leaves.length;
+      }).then(() => { for (const w of q.waiters) w.resolve(); }, e => {
+        if (!o.broken) {
+          o.broken = e;
+          this.alert({ event: 'batch_broken', seq: String(o.seq), durable: o.durableCount, lost: o.leaves.length - o.durableCount });
+          if (this.open === o) this.close(); // close short now: no later leaf joins a broken batch
+        }
+        for (const w of q.waiters) w.reject(e);
+      });
     }
     return o.chain || Promise.resolve();
   }
 
-  /** Close the open batch: after its last flush, sign the head and write head.json (atomically). Returns the head (a promise). */
-  close() {
-    const o = this.open;
-    if (!o) return Promise.resolve(null);
-    this.open = null;
-    this.flush(o);
-    o.closing = (o.chain || Promise.resolve()).then(() => {
-      for (const fd of Object.values(o.fds)) fs.closeSync(fd);
-      if (o.broken) throw Error('log: batch ' + o.seq + ' has a failed write; no head is signed for it');
-      const root = merkleRoot(o.leaves);
-      const sig = this.notary.sign(headMessage({ programId: this.notary.programId, notary: this.notary.pub, seq: o.seq, size: o.leaves.length, root, firstAfterSlot: o.firstAfterSlot, lastAfterSlot: o.lastAfterSlot }));
-      const json = {
-        v: 1, notary: this.notary.pubB58, seq: String(o.seq), size: o.leaves.length, root: root.toString('hex'),
-        first_after_slot: String(o.firstAfterSlot), last_after_slot: String(o.lastAfterSlot), head_sig: sig.toString('hex'),
-      };
-      const d = this.batchDir(o.seq);
-      const tmp = path.join(d, 'head.json.tmp');
-      fs.writeFileSync(tmp, JSON.stringify(json, null, 1) + '\n');
-      const fd = fs.openSync(tmp, 'r'); fs.fsyncSync(fd); fs.closeSync(fd);
-      fs.renameSync(tmp, path.join(d, 'head.json'));
-      this.closedCache.set(o.seq, { leaves: o.leaves, receipts: o.receipts, promises: o.promises, issues: o.issues, head: json });
-      if (this.closedCache.size > 8) this.closedCache.delete(this.closedCache.keys().next().value);
-      this.onClose?.(json);
-      return json;
-    });
-    o.closing.catch(() => {});
-    this.closing.add(o);
-    o.closing.finally(() => this.closing.delete(o));
-    return o.closing;
+  /** Cut every file back to its last durable size (a no-op unless an attempt failed half way). */
+  async rollback(o) {
+    const d = this.batchDir(o.seq);
+    const names = { leaves: 'leaves.bin', receipts: 'receipts.bin', promises: 'promises.bin', issue: 'issue.bin', ids: 'ids.bin' };
+    for (const [k, f] of Object.entries(names)) {
+      const st = await fs.promises.stat(path.join(d, f));
+      if (st.size !== o.sizes[k]) await new Promise((res, rej) => fs.ftruncate(o.fds[k], o.sizes[k], e => (e ? rej(e) : res())));
+    }
+    const pub = path.join(d, 'published.jsonl');
+    if (fs.existsSync(pub) && (await fs.promises.stat(pub)).size !== o.sizes.published) await fs.promises.truncate(pub, o.sizes.published);
   }
 
   /** Close the batch when its slot window has passed (called by the clock). */
@@ -178,8 +199,67 @@ export class NotaryLog {
     }
   }
 
+  /** Close the open batch: after its last flush, sign the head over its durable leaves and write head.json. Returns a promise. */
+  close() {
+    const o = this.open;
+    if (!o) return Promise.resolve(null);
+    this.open = null;
+    this.flush(o);
+    return this.closeBatch(o);
+  }
+
+  closeBatch(o) {
+    const cleanup = () => this.closing.delete(o);
+    o.closing = (o.chain || Promise.resolve()).catch(() => {}).then(async () => {
+      for (const fd of Object.values(o.fds)) { try { fs.closeSync(fd); } catch { /* closed */ } }
+      if (o.broken) {
+        // keep exactly the durable prefix (the only leaves whose promises left the gateway)
+        for (const k of ['leaves', 'receipts', 'promises', 'issues', 'ids']) o[k].length = o.durableCount;
+        const d = this.batchDir(o.seq);
+        const b = loadBatch(d);
+        truncateBatch(d, { ...b, leaves: b.leaves.slice(0, o.durableCount), receipts: b.receipts.slice(0, o.durableCount) });
+        if (!o.durableCount) {
+          if (this.nextSeq === o.seq + 1n && !this.open) { fs.rmSync(d, { recursive: true, force: true }); this.nextSeq = o.seq; return null; }
+          this.halt(`seq ${o.seq} lost every leaf and a later seq exists`);
+          return null;
+        }
+        const after = o.receipts.map(r => BigInt(decodeReceipt(r).after_slot));
+        o.firstAfterSlot = after.reduce((a, b) => (b < a ? b : a));
+        o.lastAfterSlot = after.reduce((a, b) => (b > a ? b : a));
+      }
+      const root = merkleRoot(o.leaves);
+      const sig = this.notary.sign(headMessage({ programId: this.notary.programId, domain: this.notary.domain, notary: this.notary.pub, seq: o.seq, size: o.leaves.length, root, firstAfterSlot: o.firstAfterSlot, lastAfterSlot: o.lastAfterSlot }));
+      const json = {
+        v: 1, notary: this.notary.pubB58, seq: String(o.seq), size: o.leaves.length, root: root.toString('hex'),
+        first_after_slot: String(o.firstAfterSlot), last_after_slot: String(o.lastAfterSlot), head_sig: sig.toString('hex'),
+      };
+      const d = this.batchDir(o.seq);
+      const tmp = path.join(d, 'head.json.tmp');
+      for (let attempt = 0; ; attempt++) {
+        try {
+          fs.writeFileSync(tmp, JSON.stringify(json, null, 1) + '\n');
+          const fd = fs.openSync(tmp, 'r'); fs.fsyncSync(fd); fs.closeSync(fd);
+          fs.renameSync(tmp, path.join(d, 'head.json'));
+          break;
+        } catch (e) {
+          this.alert({ event: 'head_write_failed', seq: String(o.seq), attempt: attempt + 1, code: e.code || String(e.message).slice(0, 80) });
+          if (attempt + 1 >= this.writeRetries) { this.halt(`head of seq ${o.seq} cannot be written`); throw e; }
+          await new Promise(r => setTimeout(r, this.retryMs * 2 ** attempt));
+        }
+      }
+      if (o.broken) this.alert({ event: 'batch_closed_short', seq: String(o.seq), size: o.leaves.length });
+      this.closedCache.set(o.seq, { leaves: o.leaves, receipts: o.receipts, promises: o.promises, issues: o.issues, head: json });
+      if (this.closedCache.size > 8) this.closedCache.delete(this.closedCache.keys().next().value);
+      this.onClose?.(json);
+      return json;
+    });
+    this.closing.add(o);
+    o.closing.then(cleanup, cleanup); // audit A2-08: observed on both paths, never an unhandled rejection
+    return o.closing.catch(e => { this.alert({ event: 'close_failed', seq: String(o.seq), message: String(e.message).slice(0, 120) }); return null; });
+  }
+
   /** Wait for every batch being closed (shutdown, tests). */
-  async settled() { if (this.open) await this.flush(this.open); await Promise.allSettled([...this.closing].map(o => o.closing)); }
+  async settled() { if (this.open) await this.flush(this.open).catch(() => {}); await Promise.allSettled([...this.closing].map(o => o.closing)); }
 
   batch(seq) {
     seq = BigInt(seq);
@@ -203,7 +283,7 @@ export class NotaryLog {
     const view = {
       id, notary: this.notary.pubB58, grade: this.notary.grade, seq: String(loc.seq), index: loc.index,
       leaf: b.leaves[loc.index].toString('hex'), promise_sig: b.promises[loc.index].toString('hex'), issue_slot: String(b.issues[loc.index]),
-      program_id: b58encode(this.notary.programId), receipt_hex: bytes.toString('hex'),
+      program_id: b58encode(this.notary.programId), domain: b58encode(this.notary.domain), receipt_hex: bytes.toString('hex'),
       receipt: jsonReceipt(decodeReceipt(bytes)), status: b.head ? 'closed' : 'promised', head: b.head || null, proof: null,
       // audit AP-10: say what the response commit covers
       response_commit_covers: (decodeReceipt(bytes).flags & 1)
@@ -234,6 +314,23 @@ function openFds(d) {
 async function writeAll(fd, buf) {
   let o = 0;
   while (o < buf.length) o += await new Promise((res, rej) => fs.write(fd, buf, o, buf.length - o, null, (e, n) => (e ? rej(e) : res(n))));
+}
+
+function sizesOf(b) {
+  return { leaves: 32 * b.leaves.length, receipts: b.receipts.reduce((s, r) => s + 2 + r.length, 0), promises: 64 * b.leaves.length, issue: 8 * b.leaves.length, ids: 16 * b.leaves.length, published: 0 };
+}
+/** Cut a batch directory's files to the complete prefix `b` describes (torn tails from a crash or a failed write). */
+function truncateBatch(d, b) {
+  const s = sizesOf(b);
+  for (const [k, f] of [['leaves', 'leaves.bin'], ['receipts', 'receipts.bin'], ['promises', 'promises.bin'], ['issue', 'issue.bin'], ['ids', 'ids.bin']]) {
+    const p = path.join(d, f);
+    if (fs.existsSync(p) && fs.statSync(p).size !== s[k]) fs.truncateSync(p, s[k]);
+  }
+  const pub = path.join(d, 'published.jsonl');
+  if (fs.existsSync(pub)) {
+    const keep = fs.readFileSync(pub, 'utf8').split('\n').filter(Boolean).filter(l => { try { return JSON.parse(l).index < b.leaves.length; } catch { return false; } });
+    fs.writeFileSync(pub, keep.map(l => l + '\n').join(''));
+  }
 }
 
 function readFile(f) { try { return fs.readFileSync(f); } catch { return Buffer.alloc(0); } }

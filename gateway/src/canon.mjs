@@ -1,7 +1,7 @@
 // Canonicalisation (CONTRACT §4). What the receipt commits to (domain-separated, audit AP-09):
 //   request_commit  = sha256("APOSTILLE-REQ-1"  || salt[32] || JCS(RequestEnvelope))
 //   response_commit = sha256("APOSTILLE-RESP-1" || salt[32] || JCS(ResponseEnvelope))
-// RequestEnvelope  = { v: 1, provider, endpoint, model, headers: {semantic headers}, query: {non-credential, non-transport}, body }
+// RequestEnvelope  = { v: 1, provider, endpoint, model, headers: {semantic headers}, query: {every query parameter but `key`}, body }
 //                    where body is the strictly parsed request JSON minus the transport fields of the endpoint.
 // ResponseEnvelope = { v: 1, status, body | body_b64, error?, incomplete? }
 //                    body: the strictly parsed response JSON; for a stream, the events assembled into the endpoint's non-streaming
@@ -13,14 +13,35 @@ import { sha256, TAG_REQ, TAG_RESP } from './receipt.mjs';
 
 export const CANON_VERSION = 1;
 
-export function requestEnvelope({ provider, endpoint, model, headers = {}, query = {}, body }) {
+export class QueryError extends Error { constructor(m) { super(m); this.code = 'query'; } }
+/**
+ * The query as committed (audit A2-15): the raw query string the upstream receives, decoded once (URLSearchParams), every parameter
+ * except the credential `key`; a repeated parameter is refused (it would collapse to one value). A parsed object is refused: the
+ * caller must pass what goes on the wire.
+ */
+export function canonicalQuery(query = '') {
+  if (query !== null && typeof query === 'object' && !(query instanceof URLSearchParams)) {
+    if (Object.keys(query).length) throw new TypeError('requestEnvelope: query must be the raw query string (url.search)');
+    query = ''; // an empty object carries no parameter to collapse
+  }
+  const sp = query instanceof URLSearchParams ? query : new URLSearchParams(query || '');
+  const q = {};
+  for (const [k, v] of sp) {
+    if (QUERY_DROP.has(k)) continue;
+    if (Object.prototype.hasOwnProperty.call(q, k)) throw new QueryError(`repeated query parameter ${JSON.stringify(k.slice(0, 40))}`);
+    if (k === '__proto__') throw new QueryError('query parameter __proto__');
+    q[k] = v;
+  }
+  return q;
+}
+
+export function requestEnvelope({ provider, endpoint, model, headers = {}, query = '', body }) {
   const sem = {};
   for (const h of PROVIDERS[provider].semanticHeaders) {
     const v = headers[h];
     if (v !== undefined) sem[h] = Array.isArray(v) ? v.join(', ') : String(v);
   }
-  const q = {};
-  for (const [k, v] of Object.entries(query)) if (!QUERY_DROP.has(k)) q[k] = v;
+  const q = canonicalQuery(query);
   const b = { ...body };
   for (const f of TRANSPORT_FIELDS[endpoint]) delete b[f];
   return { v: CANON_VERSION, provider, endpoint, model, headers: sem, query: q, body: b };

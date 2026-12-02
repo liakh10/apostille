@@ -21,8 +21,8 @@ export const TRANSPORT_FIELDS = {
   responses: ['stream', 'stream_options'],
   'google.generateContent': [],
 };
-/** Query parameters never committed: credentials and transport. */
-export const QUERY_DROP = new Set(['key', 'alt', '$alt', 'beta']);
+/** Query parameters never committed: the credential only (audit A2-15: everything else the upstream sees is committed). */
+export const QUERY_DROP = new Set(['key']);
 
 /** Headers that carry credentials. Forwarded upstream once, never stored, logged, hashed or echoed. */
 export const AUTH_HEADERS = new Set(['authorization', 'x-api-key', 'x-goog-api-key', 'api-key', 'cookie', 'proxy-authorization']);

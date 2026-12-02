@@ -16,11 +16,20 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const REPO = path.resolve(here, '../..');
 export const ZERO_PROGRAM = '11111111111111111111111111111111';
 
+/** The cluster domain (A2-09): getGenesisHash, and every RPC of the pool must agree on it. */
+export async function genesisHash(rpcs) {
+  const hs = await Promise.all(rpcs.map(async u => { const r = await fetch(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getGenesisHash' }), signal: AbortSignal.timeout(8000) }); return (await r.json()).result; }));
+  if (!hs[0] || hs.some(h => h !== hs[0])) throw Error('config: the RPCs disagree on (or did not give) the genesis hash');
+  return hs[0];
+}
+
 export async function fromEnv(env = process.env, extra = {}) {
   const grade = env.APOSTILLE_GRADE || 'B';
   const lab = env.APOSTILLE_LAB === '1';
+  const rpcList = (env.APOSTILLE_RPCS || 'http://127.0.0.1:42899').split(',').map(s => s.trim()).filter(Boolean);
   const notary = await loadNotary({
     grade,
+    domain: env.APOSTILLE_DOMAIN || extra.domain || await genesisHash(rpcList),
     keyFile: env.APOSTILLE_NOTARY_KEY || path.join(os.homedir(), '.config/apostille/notary-lab.json'),
     programId: env.APOSTILLE_PROGRAM_ID || ZERO_PROGRAM,
     dstackSocket: env.APOSTILLE_DSTACK_SOCKET,
@@ -41,6 +50,7 @@ export async function fromEnv(env = process.env, extra = {}) {
       ? new ChainTabSource({ rpc: env.APOSTILLE_PROGRAM_RPC || rpcs[0], programId: notary.programId })
       : new FileTabSource(env.APOSTILLE_TABS_FILE || path.join(dataDir, 'tabs.json'))),
     configFee: BigInt(env.APOSTILLE_FEE_LAMPORTS || 50_000), exemptQuota: Number(env.APOSTILLE_EXEMPT_QUOTA || 2000),
+    maxUnsettled: Number(env.APOSTILLE_MAX_UNSETTLED || 4000),
   });
   const payments = env.APOSTILLE_X402_PAY_TO ? new X402({
     payTo: env.APOSTILLE_X402_PAY_TO, payToAccount: env.APOSTILLE_X402_PAY_TO_ACCOUNT, mint: env.APOSTILLE_X402_MINT, decimals: Number(env.APOSTILLE_X402_DECIMALS || 6),

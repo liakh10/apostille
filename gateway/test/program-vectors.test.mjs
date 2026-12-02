@@ -48,21 +48,24 @@ test('program vectors: batch root, proofs, trees', opts, () => {
   }
 });
 
-test('program vectors: promise (135 B) and head (140 B) messages and signatures = vectors.json', opts, () => {
+test('program vectors: promise (167 B) and head (172 B) messages and signatures = vectors.json (A2-09 domain)', opts, () => {
+  const domain = H(V.domain.hex);
   const k = R.privateKeyFromSeed(H(V.keys.notary.seed));
   assert.equal(R.rawPublicKey(k).toString('hex'), V.keys.notary.public_hex);
   const leaves = V.batch.receipts.map(r => H(r.leaf));
   for (const p of V.batch.promises) {
-    const msg = R.promiseMessage({ programId: b58decode(V.program_id), notary: H(V.batch.notary), seq: BigInt(V.batch.seq), index: p.leaf_index, leaf: leaves[p.leaf_index], issueSlot: BigInt(p.issue_slot) });
+    const msg = R.promiseMessage({ programId: b58decode(V.program_id), domain, notary: H(V.batch.notary), seq: BigInt(V.batch.seq), index: p.leaf_index, leaf: leaves[p.leaf_index], issueSlot: BigInt(p.issue_slot) });
     assert.equal(msg.length, p.length);
     assert.equal(msg.toString('hex'), p.msg);
     assert.equal(R.sign(k, msg).toString('hex'), p.sig);
   }
   const programId = b58decode(V.program_id);
   assert.equal(programId.toString('hex'), V.program_id_hex);
+  assert.equal(b58decode(V.domain.genesis_b58).toString('hex'), V.domain.hex);
+  assert.equal(V.tags.promise.ascii, 'APOSTILLE-PROMISE-2');
   for (const h of [V.batch.head, V.batch.conflicting_head]) {
-    const msg = R.headMessage({ programId, notary: H(V.batch.notary), seq: BigInt(V.batch.seq), size: h.size, root: H(h.root), firstAfterSlot: BigInt(h.first_after_slot), lastAfterSlot: BigInt(h.last_after_slot) });
-    assert.equal(msg.length, h.length ?? 140);
+    const msg = R.headMessage({ programId, domain, notary: H(V.batch.notary), seq: BigInt(V.batch.seq), size: h.size, root: H(h.root), firstAfterSlot: BigInt(h.first_after_slot), lastAfterSlot: BigInt(h.last_after_slot) });
+    assert.equal(msg.length, h.length ?? 172);
     assert.equal(msg.toString('hex'), h.msg);
     assert.equal(R.sign(k, msg).toString('hex'), h.sig);
   }
@@ -74,10 +77,10 @@ test('program vectors: notary report_data (CONTRACT §5)', opts, () => {
   assert.deepEqual(rd.subarray(32), Buffer.alloc(32));
 });
 
-test('program vectors: settle message (154 B) and signature; tab PDA', opts, () => {
+test('program vectors: settle message (186 B) and signature; tab PDA', opts, () => {
   const k = R.privateKeyFromSeed(H(V.keys.notary.seed));
   const st = V.settle;
-  const msg = settleMessage({ programId: b58decode(V.program_id), tab: b58decode(st.tab_b58), generation: BigInt(st.generation), paid: BigInt(st.paid_calls), exempt: BigInt(st.exempt_calls), tokensIn: BigInt(st.tokens_in), tokensOut: BigInt(st.tokens_out), meterRoot: H(st.meter_root) });
+  const msg = settleMessage({ programId: b58decode(V.program_id), domain: H(V.domain.hex), tab: b58decode(st.tab_b58), generation: BigInt(st.generation), paid: BigInt(st.paid_calls), exempt: BigInt(st.exempt_calls), tokensIn: BigInt(st.tokens_in), tokensOut: BigInt(st.tokens_out), meterRoot: H(st.meter_root) });
   assert.equal(msg.length, st.length);
   assert.equal(msg.toString('hex'), st.msg);
   assert.equal(R.sign(k, msg).toString('hex'), st.sig);

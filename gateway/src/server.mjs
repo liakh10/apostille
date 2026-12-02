@@ -31,6 +31,9 @@ export function createGateway(cfg) {
   const lab = !!cfg.lab;
   if (cfg.overrides && (!lab || notary.grade !== 'B')) throw Error('gateway: upstream overrides are a Grade B lab feature only');
   const maxBody = cfg.maxBodyBytes ?? 32 * 1024 * 1024;
+  const bodyTimeoutMs = cfg.bodyTimeoutMs ?? 30_000;
+  const maxPerIp = cfg.maxPerIp ?? 256;
+  const perIp = new Map();
   const access = cfg.accessLog ?? (line => process.stdout.write(JSON.stringify(line) + '\n'));
   const budget = cfg.budget || null;
   const stats = { sealed: 0, refused: 0, passthrough: 0, inflight: 0 };
@@ -47,7 +50,8 @@ export function createGateway(cfg) {
   const server = cfg.tls ? https.createServer({ key: cfg.tls.key, cert: cfg.tls.cert, minVersion: 'TLSv1.2' }, onRequest) : http.createServer(onRequest);
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 70_000;
-  server.requestTimeout = 0; // streams may run long; the upstream timeout bounds them
+  // receiving the request (headers + body) is bounded (audit A2-10); the answer may stream for as long as the upstream runs
+  server.requestTimeout = cfg.requestTimeoutMs ?? 60_000;
 
   async function handle(req, res) {
     cors(req, res);
@@ -76,69 +80,67 @@ export function createGateway(cfg) {
     if (!route) return sendError(res, null, 404, 'not_found', `no sealed route for ${req.method} ${pathname}`);
     if (route.error === 'method') { res.setHeader('allow', route.allow); return sendError(res, route, 405, 'method', 'method not allowed'); }
 
-    const body = await readBody(req, maxBody);
-    if (body === null) return sendError(res, route, 413, 'too_large', `request body over ${maxBody} bytes`);
+    // audit A2-10: who pays is decided from the headers before a byte of the body is read; the body has a size cap (declared and
+    // counted), a read timeout, and each client address a cap on concurrent requests
+    const ip = req.socket.remoteAddress || '';
+    if ((perIp.get(ip) || 0) >= maxPerIp) return sendError(res, route, 429, 'too_many', 'apostille: too many concurrent requests from this address');
+    perIp.set(ip, (perIp.get(ip) || 0) + 1);
+    res.on('close', () => { const n = (perIp.get(ip) || 1) - 1; if (n > 0) perIp.set(ip, n); else perIp.delete(ip); });
+    const declared = Number(req.headers['content-length'] || 0);
+    if (declared > maxBody) { res.setHeader('connection', 'close'); return sendError(res, route, 413, 'too_large', `request body over ${maxBody} bytes`); }
+    const isSealed = route.sealed && !truthy(req.headers['apostille-passthrough']);
+    const token = pathToken || req.headers['apostille-tab'];
+    let tick = null, ticket = null, x402Ticket = null;
+    const refuse = (status, code, msg) => { stats.refused++; res.setHeader('connection', 'close'); return sendError(res, route, status, code, msg); };
+    if (isSealed) {
+      try { tick = clock.now(); } catch (e) {
+        if (e instanceof ClockStale) return refuse(503, 'clock_stale', 'apostille: no fresh slot reading; the call was not sent (set Apostille-Passthrough: 1 to send it unsealed)');
+        throw e;
+      }
+    }
+    if (!cfg.open || (isSealed && (token || req.headers['x-payment']))) {
+      let slot = tick?.slot;
+      if (slot === undefined) { try { slot = clock.now().slot; } catch { slot = clock.last?.slot ?? 0n; } }
+      try {
+        if (token && meter) ticket = await meter.authorize(token, slot);
+        else if (payments && req.headers['x-payment']) x402Ticket = await payments.authorize(req.headers['x-payment'], { slot, resource: url.pathname, dryRun: !isSealed });
+        else if (!cfg.open) {
+          stats.refused++;
+          res.setHeader('connection', 'close');
+          if (payments) return sendChallenge(res, route, payments.challenge(url.pathname));
+          return sendError(res, route, isSealed ? 401 : 402, 'tab_required', isSealed ? 'apostille: send Apostille-Tab: <token> or use /t/<token>/...' : 'apostille: unsealed calls need a tab too (Apostille-Tab or /t/<token>/...)');
+        }
+      } catch (e) {
+        if (e instanceof MeterError || e?.status) return refuse(e.status || 402, e.code || 'payment', `apostille: ${e.message}`);
+        throw e;
+      }
+    }
+    const releaseAll = () => { meter?.release(ticket); payments?.release(x402Ticket); };
+    const body = await readBody(req, maxBody, bodyTimeoutMs);
+    if (body === null || body === 'timeout') { releaseAll(); return refuse(body === null ? 413 : 408, body === null ? 'too_large' : 'body_timeout', body === null ? `request body over ${maxBody} bytes` : 'apostille: request body not received in time'); }
     const query = url.search;
     const fwdHeaders = forwardHeaders(req.headers);
-
-    if (!route.sealed || truthy(req.headers['apostille-passthrough'])) {
-      // audit AP-28: unsealed traffic is never an open relay; it needs a valid tab (or an x402 payment header that checks out) unless
-      // the lab runs open. Nothing is charged: no receipt, no fee.
-      if (!cfg.open) {
-        const token = pathToken || req.headers['apostille-tab'];
-        let slot;
-        try { slot = clock.now().slot; } catch { slot = clock.last?.slot ?? 0n; }
-        try {
-          if (token && meter) meter.release(await meter.authorize(token, slot));
-          else if (payments && req.headers['x-payment']) payments.release(await payments.authorize(req.headers['x-payment'], { slot, resource: url.pathname, dryRun: true }));
-          else if (payments) return sendChallenge(res, route, payments.challenge(url.pathname));
-          else return sendError(res, route, 402, 'tab_required', 'apostille: unsealed calls need a tab too (Apostille-Tab or /t/<token>/...)');
-        } catch (e) {
-          if (e instanceof MeterError || e?.status) return sendError(res, route, e.status || 402, e.code || 'payment', `apostille: ${e.message}`);
-          throw e;
-        }
-      }
+    if (!isSealed) {
+      // audit AP-28: unsealed traffic is never an open relay (checked above); nothing is charged: no receipt, no fee
+      releaseAll();
       stats.passthrough++;
       return passthrough(req, res, route, pathname, query, fwdHeaders, body);
     }
-    return sealed(req, res, route, url, fwdHeaders, body, pathToken);
+    return sealed(req, res, route, url, fwdHeaders, body, { tick, ticket, x402Ticket, releaseAll });
   }
 
   const inflight = new Set();
 
-  async function sealed(req, res, route, url, fwdHeaders, body, pathToken) {
+  async function sealed(req, res, route, url, fwdHeaders, body, { tick, ticket, x402Ticket, releaseAll }) {
     const tStart = Date.now();
     // 1. the request must be strict JSON (CONTRACT §4) so that its commit is unambiguous
     let parsed;
-    try { parsed = parseStrict(body); } catch (e) { stats.refused++; return sendError(res, route, 400, 'strict_json', `apostille: ${e.message}`); }
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return sendError(res, route, 400, 'strict_json', 'apostille: request body must be a JSON object');
+    try { parsed = parseStrict(body); } catch (e) { releaseAll(); stats.refused++; return sendError(res, route, 400, 'strict_json', `apostille: ${e.message}`); }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) { releaseAll(); return sendError(res, route, 400, 'strict_json', 'apostille: request body must be a JSON object'); }
     const model = canon.modelRequested(route, parsed);
     const stream = canon.wantsStream(route, parsed);
-
-    // 2. a fresh slot reading or no call at all (fail closed)
-    let tick;
-    try { tick = clock.now(); } catch (e) {
-      stats.refused++;
-      if (e instanceof ClockStale) return sendError(res, route, 503, 'clock_stale', 'apostille: no fresh slot reading; the call was not sent (set Apostille-Passthrough: 1 to send it unsealed)');
-      throw e;
-    }
-
-    // 3. who pays: a tab token, an x402 payment, or the open lab mode
-    let ticket = null, x402Ticket = null;
-    const token = pathToken || req.headers['apostille-tab'];
-    try {
-      if (token && meter) ticket = await meter.authorize(token, tick.slot);
-      else if (payments && req.headers['x-payment']) x402Ticket = await payments.authorize(req.headers['x-payment'], { slot: tick.slot, resource: url.pathname });
-      else if (!cfg.open) {
-        stats.refused++;
-        if (payments) return sendChallenge(res, route, payments.challenge(url.pathname));
-        return sendError(res, route, 401, 'tab_required', 'apostille: send Apostille-Tab: <token> or use /t/<token>/...');
-      }
-    } catch (e) {
-      stats.refused++;
-      if (e instanceof MeterError || e?.status) return sendError(res, route, e.status || 402, e.code || 'payment', `apostille: ${e.message}`);
-      throw e;
-    }
+    if (log.halted) { releaseAll(); stats.refused++; return sendError(res, route, 503, 'log_halted', 'apostille: the notary log is halted; the call was not sent'); }
+    // (2. the slot reading and 3. who pays were settled from the headers before the body was read, see handle())
 
     // 4. lab budget guard (real calls during the build): cheapest exact models only, worst case checked before the call
     let budgetWorst = 0;
@@ -153,7 +155,10 @@ export function createGateway(cfg) {
     if (req.headers['apostille-salt']) {
       try { salt = fromHex(String(req.headers['apostille-salt']).trim(), 32); } catch { meter?.release(ticket); payments?.release(x402Ticket); return sendError(res, route, 400, 'salt', 'apostille: Apostille-Salt must be 64 hex characters'); }
     } else salt = crypto.randomBytes(32);
-    const reqEnv = canon.requestEnvelope({ provider: route.provider, endpoint: route.endpoint, model, headers: req.headers, query: Object.fromEntries(url.searchParams), body: parsed });
+    let reqEnv;
+    try { reqEnv = canon.requestEnvelope({ provider: route.provider, endpoint: route.endpoint, model, headers: req.headers, query: url.search, body: parsed }); } catch (e) {
+      releaseAll(); stats.refused++; return sendError(res, route, 400, 'query', `apostille: ${e.message}`);
+    }
     const requestCommit = canon.requestCommit(salt, reqEnv);
     const publish = truthy(req.headers['apostille-publish']);
     const id = b58encode(crypto.randomBytes(16));
@@ -324,7 +329,7 @@ export function createGateway(cfg) {
   function notaryView() {
     const a = notary.attestation;
     return {
-      notary: notary.pubB58, grade: notary.grade, program_id: b58encode(notary.programId), report_data: notary.reportData.toString('hex'),
+      notary: notary.pubB58, grade: notary.grade, program_id: b58encode(notary.programId), domain: b58encode(notary.domain), report_data: notary.reportData.toString('hex'),
       attestation: a ? { platform: a.platform, quote: a.quote.toString('hex'), quote_hash: a.quoteHash.toString('hex'), mr_td: a.mrTd.toString('hex'), rtmr: a.rtmr.map(x => x.toString('hex')), compose_hash: a.composeHash } : null,
       label: notary.grade === 'B' ? 'Grade B: signed by the operator server key; proves only that this server saw the exchange' : 'Grade A: key generated inside a TDX confidential VM',
     };
@@ -370,13 +375,14 @@ function responseHeaders(uh) {
   return out;
 }
 
-function readBody(req, max) {
+function readBody(req, max, timeoutMs) {
   return new Promise((resolve, reject) => {
     const chunks = [];
-    let n = 0, over = false;
-    req.on('data', c => { n += c.length; if (n > max) over = true; else chunks.push(c); });
-    req.on('end', () => resolve(over ? null : Buffer.concat(chunks)));
-    req.on('error', reject);
+    let n = 0;
+    const timer = setTimeout(() => resolve('timeout'), timeoutMs); // the caller answers 408 with connection: close
+    req.on('data', c => { n += c.length; if (n > max) { clearTimeout(timer); resolve(null); } else if (n <= max) chunks.push(c); });
+    req.on('end', () => { clearTimeout(timer); resolve(Buffer.concat(chunks)); });
+    req.on('error', e => { clearTimeout(timer); reject(e); });
   });
 }
 function readAll(s) {

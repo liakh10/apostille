@@ -94,7 +94,7 @@ for (const stream of [false, true]) {
   ok(`${label}: HTTP 200`, r.status === 200, String(r.status));
   const { rc, v } = await record(label, r.headers.get('apostille-id'), { ms: Math.round(performance.now() - t0) });
   const salt = Buffer.from(r.headers.get('apostille-salt'), 'hex');
-  const env = canon.requestEnvelope({ provider: 'anthropic', endpoint: 'anthropic.messages', model: MODEL, headers: { 'anthropic-version': '2023-06-01' }, query: {}, body: b });
+  const env = canon.requestEnvelope({ provider: 'anthropic', endpoint: 'anthropic.messages', model: MODEL, headers: { 'anthropic-version': '2023-06-01' }, query: '', body: b });
   ok(`${label}: request commit recomputed`, canon.requestCommit(salt, env).equals(rc.request_commit));
   let renv;
   if (stream) { const a = canon.assembler('anthropic.messages'); const p = new SseParser(e => a.event(e)); p.push(bytes); p.end(); renv = canon.responseEnvelopeStream(200, a.finish()); }

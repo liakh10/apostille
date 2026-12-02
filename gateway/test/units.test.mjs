@@ -59,14 +59,16 @@ test('receipt bytes round-trip; leaf, promise, head sign and verify', () => {
   assert.throws(() => R.decodeReceipt(Buffer.concat([b, Buffer.from([0])])), /trailing/);
   const leaf = R.leafOf(b);
   const P = Buffer.alloc(32, 0xaa);
-  const pm = (index, issueSlot = 123456800n, programId = P) => R.promiseMessage({ programId, notary: pub, seq: 7n, index, leaf, issueSlot });
-  assert.equal(pm(3).length, 135);
+  const D = Buffer.alloc(32, 0xdd);
+  const pm = (index, issueSlot = 123456800n, programId = P, domain = D) => R.promiseMessage({ programId, domain, notary: pub, seq: 7n, index, leaf, issueSlot });
+  assert.equal(pm(3).length, 167);
+  assert.ok(!R.verify(pub, pm(3, 123456800n, P, Buffer.alloc(32, 0xee)), R.sign(privateKey, pm(3))), 'the cluster domain is signed (A2-09)');
   const sig = R.sign(privateKey, pm(3));
   assert.ok(R.verify(pub, pm(3), sig));
   assert.ok(!R.verify(pub, pm(4), sig));
   assert.ok(!R.verify(pub, pm(3, 123456801n), sig), 'issue slot is signed');
   assert.ok(!R.verify(pub, pm(3, 123456800n, Buffer.alloc(32, 0xbb)), sig), 'program id is signed (AP-01)');
-  assert.equal(R.headMessage({ programId: P, notary: pub, seq: 7n, size: 4, root: leaf, firstAfterSlot: 1n, lastAfterSlot: 2n }).length, 140);
+  assert.equal(R.headMessage({ programId: P, domain: D, notary: pub, seq: 7n, size: 4, root: leaf, firstAfterSlot: 1n, lastAfterSlot: 2n }).length, 172);
   const reserved = Buffer.from(b); reserved[reserved.length - 1] = 1;
   assert.throws(() => R.decodeReceipt(reserved), /reserved/);
   const g3 = Buffer.from(b); g3[g3.length - 2] = 3 << 3;
@@ -152,11 +154,13 @@ test('assembly: a stream commits like its non-streaming answer (Anthropic, Chat,
 
 test('request envelope drops transport fields, credentials and non-semantic headers', () => {
   const body = { model: 'claude-haiku-5-5', max_tokens: 10, stream: true, messages: [{ role: 'user', content: 'hi' }] };
-  const env = canon.requestEnvelope({ provider: 'anthropic', endpoint: 'anthropic.messages', model: 'claude-haiku-5-5', headers: { 'x-api-key': 'sk-secret', 'anthropic-version': '2023-06-01', 'user-agent': 'x' }, query: { beta: 'true' }, body });
-  assert.deepEqual(env, { v: 1, provider: 'anthropic', endpoint: 'anthropic.messages', model: 'claude-haiku-5-5', headers: { 'anthropic-version': '2023-06-01' }, query: {}, body: { model: 'claude-haiku-5-5', max_tokens: 10, messages: [{ role: 'user', content: 'hi' }] } });
+  const env = canon.requestEnvelope({ provider: 'anthropic', endpoint: 'anthropic.messages', model: 'claude-haiku-5-5', headers: { 'x-api-key': 'sk-secret', 'anthropic-version': '2023-06-01', 'user-agent': 'x' }, query: '?beta=true', body });
+  assert.deepEqual(env, { v: 1, provider: 'anthropic', endpoint: 'anthropic.messages', model: 'claude-haiku-5-5', headers: { 'anthropic-version': '2023-06-01' }, query: { beta: 'true' }, body: { model: 'claude-haiku-5-5', max_tokens: 10, messages: [{ role: 'user', content: 'hi' }] } });
   assert.ok(!jcs(env).includes('sk-secret'));
-  const g = canon.requestEnvelope({ provider: 'google', endpoint: 'google.generateContent', model: 'gemini-x', headers: { 'x-goog-api-key': 'k' }, query: { key: 'k', alt: 'sse' }, body: { contents: [] } });
-  assert.deepEqual(g.query, {});
+  const g = canon.requestEnvelope({ provider: 'google', endpoint: 'google.generateContent', model: 'gemini-x', headers: { 'x-goog-api-key': 'k' }, query: '?key=k&alt=sse', body: { contents: [] } });
+  assert.deepEqual(g.query, { alt: 'sse' }, 'only the credential is left out (A2-15)');
+  assert.throws(() => canon.requestEnvelope({ provider: 'google', endpoint: 'google.generateContent', model: 'g', query: '?mode=a&mode=b', body: {} }), /repeated/);
+  assert.throws(() => canon.requestEnvelope({ provider: 'google', endpoint: 'google.generateContent', model: 'g', query: { mode: 'a' }, body: {} }), /raw query string/);
 });
 
 test('extract: usage, reported model (OpenRouter routed provider), request id', () => {
@@ -190,14 +194,15 @@ test('tab token: session key signature, 136 bytes', () => {
   const sp = R.rawPublicKey(privateKey);
   const tab = Buffer.alloc(32, 7);
   const exp = Buffer.alloc(8); exp.writeBigUInt64LE(5000n);
-  const sig = R.sign(privateKey, R.tabMessage(Buffer.alloc(32, 1), tab, sp, 5000n));
+  const sig = R.sign(privateKey, R.tabMessage(Buffer.alloc(32, 1), Buffer.alloc(32, 9), tab, sp, 5000n));
   const tok = b64u(Buffer.concat([tab, sp, exp, sig]));
-  const t = parseTabToken(tok, Buffer.alloc(32, 1));
-  assert.throws(() => parseTabToken(tok, Buffer.alloc(32, 2)), /signature/, 'audience bound (AP-17)');
+  const t = parseTabToken(tok, Buffer.alloc(32, 1), Buffer.alloc(32, 9));
+  assert.throws(() => parseTabToken(tok, Buffer.alloc(32, 2), Buffer.alloc(32, 9)), /signature/, 'audience bound (AP-17)');
+  assert.throws(() => parseTabToken(tok, Buffer.alloc(32, 1), Buffer.alloc(32, 8)), /signature/, 'cluster bound (A2-09)');
   assert.equal(t.expiresSlot, 5000n);
   const bad = Buffer.concat([tab, sp, exp, sig]); bad[100] ^= 1;
-  assert.throws(() => parseTabToken(b64u(bad), Buffer.alloc(32, 1)), /signature/);
-  assert.throws(() => parseTabToken('abc', Buffer.alloc(32, 1)), /136/);
+  assert.throws(() => parseTabToken(b64u(bad), Buffer.alloc(32, 1), Buffer.alloc(32, 9)), /signature/);
+  assert.throws(() => parseTabToken('abc', Buffer.alloc(32, 1), Buffer.alloc(32, 9)), /136/);
 });
 
 test('attestation: TDX quote parse, report_data binding, RTMR3 replay', () => {
@@ -317,4 +322,38 @@ test('FZ-02: verifyProof refuses negative, fractional and out-of-range indexes',
   assert.equal(verifyProof(L[0], -1, 1, [], L[0]), false, 'a 1-leaf tree at index -1');
   assert.equal(verifyProof(L[0], 0, 1, [], L[0]), true);
   assert.equal(verifyProof(L[7], 7, 8, [...p, ...Array(30).fill(rt)], rt), false, 'paths longer than 32');
+});
+
+test('A2-04/A2-05: one notary per tab; no paid or exempt call without a meter slot this notary can settle', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const os = await import('node:os');
+  const { Meter, FileTabSource } = await import('../src/meter.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'meter-'));
+  const program = Buffer.alloc(32, 1);
+  const { privateKey } = crypto.generateKeyPairSync('ed25519');
+  const sp = R.rawPublicKey(privateKey);
+  const nk = crypto.generateKeyPairSync('ed25519').privateKey;
+  const notary = { pub: R.rawPublicKey(nk), programId: program, domain: Buffer.alloc(32, 4), grade: 'B', sign: m => R.sign(nk, m) };
+  const tab = Buffer.alloc(32, 7), tabB58 = b58encode(tab);
+  const exp = Buffer.alloc(8); exp.writeBigUInt64LE(10_000n);
+  const token = b64u(Buffer.concat([tab, sp, exp, R.sign(privateKey, R.tabMessage(program, Buffer.alloc(32, 4), tab, sp, 10_000n))]));
+  const file = path.join(dir, 'tabs.json');
+  const put = meters => fs.writeFileSync(file, JSON.stringify({ [tabB58]: { session_key_hash: R.sha256(sp).toString('hex'), deposit: '10000000', settled: '0', fee: '50000', daily_cap: '10000000', opened_slot: '5', meters } }));
+  const m = new Meter({ dir: path.join(dir, 'm'), tabs: new FileTabSource(file), notary, notaryIndex: 2 });
+  const slot = (n, paid = 1) => ({ notary: n, paid: String(paid), exempt: '0', tokens_in: '0', tokens_out: '0' });
+  put([slot(1)]);
+  await assert.rejects(m.authorize(token, 100), e => e.code === 'tab_other_notary');
+  put([slot(3, 0)]); // our own slot (index 2 + 1)
+  const t1 = await m.authorize(token, 100); m.release(t1);
+  put([slot(0, 0), slot(0, 0)]);
+  const t2 = await m.authorize(token, 100); m.release(t2);
+  put([slot(4), slot(5), slot(6), slot(7)]);
+  await assert.rejects(m.authorize(token, 100), e => e.code === 'tab_other_notary' || e.code === 'tab_meter_full');
+  // more than maxUnsettled calls nobody settled: refused (the verifier's settler settles at half of it)
+  const m2 = new Meter({ dir: path.join(dir, 'm2'), tabs: new FileTabSource(file), notary, notaryIndex: 2, maxUnsettled: 2 });
+  put([slot(3, 0)]);
+  const ts = [await m2.authorize(token, 100), await m2.authorize(token, 100)];
+  await assert.rejects(m2.authorize(token, 100), e => e.code === 'unsettled');
+  ts.forEach(t => m2.release(t));
 });

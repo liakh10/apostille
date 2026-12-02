@@ -83,7 +83,7 @@ for (const [name, p, body] of CASES) {
       // the caller recomputes both commits from what it sent and what it got
       const route = rt0;
       const model = canon.modelRequested(route, b);
-      const reqEnv = canon.requestEnvelope({ provider: route.provider, endpoint: route.endpoint, model, headers: { 'anthropic-version': '2023-06-01' }, query: Object.fromEntries(new URL(g.url + path_).searchParams), body: b });
+      const reqEnv = canon.requestEnvelope({ provider: route.provider, endpoint: route.endpoint, model, headers: { 'anthropic-version': '2023-06-01' }, query: new URL(g.url + path_).search, body: b });
       assert.equal(canon.requestCommit(salt, reqEnv).toString('hex'), rc.request_commit.toString('hex'));
       let env;
       if (stream) {
@@ -235,7 +235,7 @@ test('tabs: token required when not open, fee metered into the chain, daily cap,
     const sp = rawPublicKey(privateKey);
     const tab = crypto.randomBytes(32);
     const tabB58 = b58encode(tab);
-    const token = exp => { const e = Buffer.alloc(8); e.writeBigUInt64LE(exp); return b64u(Buffer.concat([tab, sp, e, sign(privateKey, tabMessage(g.notary.programId, tab, sp, exp))])); };
+    const token = exp => { const e = Buffer.alloc(8); e.writeBigUInt64LE(exp); return b64u(Buffer.concat([tab, sp, e, sign(privateKey, tabMessage(g.notary.programId, g.notary.domain, tab, sp, exp))])); };
     fs.writeFileSync(t.tabsFile, JSON.stringify({ [tabB58]: { session_key_hash: sha256(sp).toString('hex'), deposit: '1000000', settled: '0', fee: '50000', daily_cap: '100000', opened_slot: '4000' } }));
     const body = CASES[0][2];
     let r = await req(t.url + '/v1/messages', { body });
@@ -265,7 +265,7 @@ test('tabs: token required when not open, fee metered into the chain, daily cap,
     assert.equal(m.paid_calls, '2');
     assert.equal(m.generation, '4000');
     assert.ok(verify(t.notary.pub, Buffer.from(m.settle_msg, 'hex'), Buffer.from(m.settle_sig, 'hex')), 'settle message signed by the notary');
-    assert.equal(Buffer.from(m.settle_msg, 'hex').length, 154);
+    assert.equal(Buffer.from(m.settle_msg, 'hex').length, 186);
     // daily cap 100000 reached
     r = await req(t.url + '/v1/messages', { body, headers: { 'apostille-tab': token(9000n) } });
     assert.equal(r.status, 402);
@@ -285,7 +285,7 @@ test('tabs: token required when not open, fee metered into the chain, daily cap,
     const other = crypto.generateKeyPairSync('ed25519').privateKey;
     const op = rawPublicKey(other);
     const e = Buffer.alloc(8); e.writeBigUInt64LE(9000n);
-    r = await req(t.url + '/v1/messages', { body, headers: { 'apostille-tab': b64u(Buffer.concat([tab, op, e, sign(other, tabMessage(g.notary.programId, tab, op, 9000n))])) } });
+    r = await req(t.url + '/v1/messages', { body, headers: { 'apostille-tab': b64u(Buffer.concat([tab, op, e, sign(other, tabMessage(g.notary.programId, g.notary.domain, tab, op, 9000n))])) } });
     assert.equal(r.status, 401);
   } finally { await t.stop(); await up2.close(); await rpc2.close(); }
 });
@@ -338,7 +338,7 @@ test('AP-08: the upstream receives exactly the bytes the caller sent (the commit
   assert.equal(sent.headers['content-length'], String(Buffer.byteLength(raw)));
   for (const h of Object.keys(sent.headers)) assert.ok(!h.startsWith('apostille-'), 'no Apostille header goes upstream');
   const rc = checkView(await (await fetch(g.url + '/r/' + r.headers['apostille-id'])).json());
-  const env = canon.requestEnvelope({ provider: 'anthropic', endpoint: 'anthropic.messages', model: 'claude-haiku-5-5', headers: {}, query: {}, body: parseStrict(raw) });
+  const env = canon.requestEnvelope({ provider: 'anthropic', endpoint: 'anthropic.messages', model: 'claude-haiku-5-5', headers: {}, query: '', body: parseStrict(raw) });
   assert.equal(canon.requestCommit(Buffer.from(r.headers['apostille-salt'], 'hex'), env).toString('hex'), rc.request_commit.toString('hex'));
 });
 
@@ -350,4 +350,19 @@ test('AP-17: the tab token in /t/<token>/ never reaches our access log or the up
   const sent = up.seen[up.seen.length - 1];
   assert.ok(!sent.url.includes(tok) && !JSON.stringify(sent.headers).includes(tok));
   assert.ok(!JSON.stringify(g.lines.slice(lines)).includes(tok));
+});
+
+test('A2-15: the query the upstream gets is the query committed (beta kept, repeated parameters refused)', async () => {
+  const before = up.seen.length;
+  const r = await req(g.url + '/v1/messages?beta=true&x=1&x=2', { body: CASES[0][2] });
+  assert.equal(r.status, 400);
+  assert.equal(r.headers['apostille-error'], 'query');
+  assert.equal(up.seen.length, before);
+  const ok = await req(g.url + '/v1/messages?beta=true', { body: CASES[0][2], headers: { 'anthropic-version': '2023-06-01' } });
+  const rc = checkView(await (await fetch(g.url + '/r/' + ok.headers['apostille-id'])).json());
+  const salt = Buffer.from(ok.headers['apostille-salt'], 'hex');
+  const env = q => canon.requestEnvelope({ provider: 'anthropic', endpoint: 'anthropic.messages', model: 'claude-haiku-5-5', headers: { 'anthropic-version': '2023-06-01' }, query: q, body: CASES[0][2] });
+  assert.equal(canon.requestCommit(salt, env('?beta=true')).toString('hex'), rc.request_commit.toString('hex'));
+  assert.notEqual(canon.requestCommit(salt, env('')).toString('hex'), rc.request_commit.toString('hex'), 'beta is committed');
+  assert.ok(up.seen[up.seen.length - 1].url.endsWith('?beta=true'));
 });

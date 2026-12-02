@@ -73,7 +73,7 @@ test('Grade A refuses the lab upstream override and a quote that does not bind i
   const dir = tempDir('gradea2');
   const sock = path.join(dir, 'dstack.sock');
   const ds = await dstackMock(sock);
-  const base = { APOSTILLE_GRADE: 'A', APOSTILLE_PROGRAM_ID: PROGRAM, APOSTILLE_DSTACK_SOCKET: sock, APOSTILLE_DATA: path.join(dir, 'data'), APOSTILLE_RPCS: 'http://127.0.0.1:9' };
+  const base = { APOSTILLE_GRADE: 'A', APOSTILLE_PROGRAM_ID: PROGRAM, APOSTILLE_DSTACK_SOCKET: sock, APOSTILLE_DATA: path.join(dir, 'data'), APOSTILLE_RPCS: 'http://127.0.0.1:9', APOSTILLE_DOMAIN: '11111111111111111111111111111111' };
   await assert.rejects(fromEnv({ ...base, APOSTILLE_LAB: '1', APOSTILLE_UPSTREAM_OVERRIDES: '{"anthropic":"http://127.0.0.1:1"}' }), /Grade B lab feature/);
   ds.close();
   const sock2 = path.join(dir, 'dstack2.sock');
@@ -94,7 +94,7 @@ test('Grade A receipts carry grade bits 1 and verify', async () => {
   const { NotaryLog } = await import('../src/log.mjs');
   const { Clock } = await import('../src/clock.mjs');
   const { createGateway } = await import('../src/server.mjs');
-  const notary = await loadNotary({ grade: 'A', programId: PROGRAM, dstackSocket: sock });
+  const notary = await loadNotary({ grade: 'A', programId: PROGRAM, domain: (await import('./lib/mocks.mjs')).TEST_GENESIS, dstackSocket: sock });
   const log = new NotaryLog({ dir: path.join(dir, 'log'), notary });
   const clock = new Clock({ rpcs: [rpc.url], minAgree: 1, intervalMs: 50 });
   await clock.start();

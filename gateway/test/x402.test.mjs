@@ -105,3 +105,32 @@ test('x402 upto: challenge, checks, seal, then approve + transfer of the price',
     assert.equal(r.headers.get('apostille-error'), 'x402_replay');
   } finally { await g.stop(); await up.close(); await rpc.close(); await sol.close(); }
 });
+
+test('A2-06: one payment sent twice at once buys one call; a source with one price cannot fund two calls in flight', async () => {
+  const sol = await solanaMock();
+  const up = await mockUpstream();
+  const rpc = await mockRpc({ startSlot: 6100 });
+  const settler = key();
+  const mint = Buffer.alloc(32, 0x33);
+  const payments = new X402({ payTo: b58encode(Buffer.alloc(32, 0x55)), payToAccount: b58encode(Buffer.alloc(32, 0x44)), mint: b58encode(mint), decimals: 6, price: 10_000n, network: 'solana-localnet', rpc: sol.url, settler, origin: 'http://gw' });
+  const g = await startGateway({ upstreamUrl: up.url, rpcUrls: [rpc.url], open: false, payments });
+  const body = JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 8, messages: [] });
+  const call = h => fetch(g.url + '/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-payment': h }, body });
+  try {
+    const payer = key();
+    mintRef = mint; ownerRef = payer.pub; balanceRef.v = 10_000n;
+    const src = Buffer.alloc(32, 0x67);
+    const h = header(approveTx({ payer, src, mint, delegate: settler.pub, amount: 10_000 }));
+    const [a, b] = await Promise.all([call(h), call(h)]);
+    const errs = [a, b].map(r => r.headers.get('apostille-error')).sort();
+    assert.deepEqual([a.status, b.status].sort(), [200, 402]);
+    assert.deepEqual(errs, [null, 'x402_replay'].sort());
+    for (let i = 0; i < 50 && sol.sent.length < 2; i++) await new Promise(x => setTimeout(x, 20));
+    // two different approvals from a source holding one price, at once: one is refused for funds
+    const h1 = header(approveTx({ payer, src, mint, delegate: settler.pub, amount: 10_001 }));
+    const h2 = header(approveTx({ payer, src, mint, delegate: settler.pub, amount: 10_002 }));
+    const [c, d] = await Promise.all([call(h1), call(h2)]);
+    assert.deepEqual([c.status, d.status].sort(), [200, 402]);
+    assert.ok([c, d].some(r => r.headers.get('apostille-error') === 'x402_funds'));
+  } finally { await g.stop(); await up.close(); await rpc.close(); await sol.close(); }
+});

@@ -31,7 +31,7 @@ const vectors = {
   salt: salt.toString('hex'),
   cases: cases.map(([label, p, q, body, stream, full]) => {
     const route = resolve('POST', p);
-    const query = Object.fromEntries(new URLSearchParams(q));
+    const query = q;
     const model = canon.modelRequested(route, body);
     const reqEnv = canon.requestEnvelope({ provider: route.provider, endpoint: route.endpoint, model, headers: H, query, body: parseStrict(JSON.stringify(body)) });
     const a = canon.assembler(route.endpoint);

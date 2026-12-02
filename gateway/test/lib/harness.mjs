@@ -11,6 +11,8 @@ import { createGateway } from '../../src/server.mjs';
 import { rawPublicKey, leafOf, promiseMessage, verify, headMessage, decodeReceipt } from '../../src/receipt.mjs';
 import { b58decode, b58encode } from '../../src/b58.mjs';
 import { verifyProof } from '../../src/merkle.mjs';
+import { TEST_GENESIS } from './mocks.mjs';
+export const DOMAIN = TEST_GENESIS;
 
 export const PROGRAM_ID = b58encode(crypto.createHash('sha256').update('apostille test program').digest());
 
@@ -29,10 +31,10 @@ export function writeKey(dir, name = 'notary.json') {
   return { file: f, pub, seed };
 }
 
-export async function startGateway({ upstreamUrl, rpcUrls, open = true, batchSlots = 150, maxLeaves = 4096, tabs, payments, budget, lab = true, accessLog, minAgree = 1, maxAgeMs = 20_000, keyFile, dir } = {}) {
+export async function startGateway({ upstreamUrl, rpcUrls, open = true, batchSlots = 150, maxLeaves = 4096, tabs, payments, budget, lab = true, accessLog, minAgree = 1, maxAgeMs = 20_000, keyFile, dir, gwOpts = {} } = {}) {
   dir ||= tempDir();
   const key = keyFile ? { file: keyFile } : writeKey(dir);
-  const notary = await loadNotary({ grade: 'B', keyFile: key.file, programId: PROGRAM_ID });
+  const notary = await loadNotary({ grade: 'B', keyFile: key.file, programId: PROGRAM_ID, domain: DOMAIN });
   const log = new NotaryLog({ dir: path.join(dir, 'log'), notary, batchSlots, maxLeaves });
   const clock = new Clock({ rpcs: rpcUrls, minAgree, maxAgeMs, intervalMs: 50, onTick: t => log.tick(t.slot) });
   await clock.start();
@@ -41,7 +43,7 @@ export async function startGateway({ upstreamUrl, rpcUrls, open = true, batchSlo
   const lines = [];
   const all = ['anthropic', 'openai', 'google', 'xai', 'openrouter'];
   const overrides = upstreamUrl ? Object.fromEntries(all.map(p => [p, upstreamUrl])) : undefined;
-  const gw = createGateway({ notary, log, clock, meter, payments, budget, lab, open, overrides, accessLog: accessLog || (l => lines.push(l)) });
+  const gw = createGateway({ notary, log, clock, meter, payments, budget, lab, open, overrides, accessLog: accessLog || (l => lines.push(l)), ...gwOpts });
   const addr = await gw.listen(0, '127.0.0.1');
   const url = `http://127.0.0.1:${addr.port}`;
   return { gw, url, dir, tabsFile, lines, notary, log, clock, meter, keyFile: key.file, stop: async () => { clock.stop(); await gw.close(); await log.settled(); } };
@@ -56,10 +58,10 @@ export function checkView(v, programId = PROGRAM_ID) {
   const notary = b58decode(v.notary);
   if (!Buffer.from(r.notary).equals(notary)) throw Error('notary mismatch');
   if (BigInt(v.issue_slot) < BigInt(r.after_slot)) throw Error('issue slot before after slot');
-  if (!verify(notary, promiseMessage({ programId: b58decode(programId), notary, seq: BigInt(r.batch_seq), index: r.leaf_index, leaf, issueSlot: BigInt(v.issue_slot) }), Buffer.from(v.promise_sig, 'hex'))) throw Error('promise signature invalid');
+  if (!verify(notary, promiseMessage({ programId: b58decode(programId), domain: b58decode(v.domain), notary, seq: BigInt(r.batch_seq), index: r.leaf_index, leaf, issueSlot: BigInt(v.issue_slot) }), Buffer.from(v.promise_sig, 'hex'))) throw Error('promise signature invalid');
   if (v.head) {
     const h = v.head;
-    const msg = headMessage({ programId: b58decode(programId), notary, seq: BigInt(h.seq), size: h.size, root: Buffer.from(h.root, 'hex'), firstAfterSlot: BigInt(h.first_after_slot), lastAfterSlot: BigInt(h.last_after_slot) });
+    const msg = headMessage({ programId: b58decode(programId), domain: b58decode(v.domain), notary, seq: BigInt(h.seq), size: h.size, root: Buffer.from(h.root, 'hex'), firstAfterSlot: BigInt(h.first_after_slot), lastAfterSlot: BigInt(h.last_after_slot) });
     if (!verify(notary, msg, Buffer.from(h.head_sig, 'hex'))) throw Error('head signature invalid');
     if (!verifyProof(leaf, v.proof.index, v.proof.size, v.proof.path.map(x => Buffer.from(x, 'hex')), Buffer.from(h.root, 'hex'))) throw Error('inclusion proof invalid');
   }

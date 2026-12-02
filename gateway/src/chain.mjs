@@ -108,4 +108,14 @@ export class ChainTabSource {
     if (this.cache.size > 10_000) this.cache.delete(this.cache.keys().next().value);
     return v;
   }
+  /** This notary's index (its meter slot on a Tab is index + 1), from the Notary account ["notary", key]; null until registered. */
+  async notaryIndex(notaryPub) {
+    if (this.idx !== undefined && this.idx !== null) return this.idx;
+    if (this.idxAt && Date.now() - this.idxAt < 30_000) return null;
+    this.idxAt = Date.now();
+    const [addr] = findProgramAddress([Buffer.from('notary'), Buffer.from(notaryPub)], this.program);
+    const a = await getAccount(this.rpc, addr, this.fetch);
+    this.idx = a && a.owner === b58encode(this.program) ? decodeNotaryHead(a.data).index : null;
+    return this.idx;
+  }
 }

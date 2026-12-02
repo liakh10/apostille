@@ -7,9 +7,12 @@ import { privateKeyFromSeed, rawPublicKey, sign as edSign, notaryReportData } fr
 import { b58encode, b58decode } from './b58.mjs';
 import { dstackQuote, bindQuote } from './attest.mjs';
 
-export async function loadNotary({ grade = 'B', keyFile, programId, dstackSocket, quoteSource } = {}) {
+export async function loadNotary({ grade = 'B', keyFile, programId, domain, dstackSocket, quoteSource } = {}) {
   const program = typeof programId === 'string' ? b58decode(programId) : Buffer.from(programId || Buffer.alloc(32));
   if (program.length !== 32) throw Error('notary: program id must be 32 bytes');
+  // audit A2-09: the cluster domain (Config.domain = genesis hash) goes into every signed message; one key never serves two clusters
+  const dom = typeof domain === 'string' ? b58decode(domain) : domain ? Buffer.from(domain) : null;
+  if (!dom || dom.length !== 32) throw Error('notary: the cluster domain (32-byte genesis hash, APOSTILLE_DOMAIN or from the RPC) is required');
   let priv, attestation = null;
   if (grade === 'B') {
     if (!keyFile) throw Error('notary: Grade B needs APOSTILLE_NOTARY_KEY (a keypair file from scripts/make-keys.mjs)');
@@ -34,6 +37,7 @@ export async function loadNotary({ grade = 'B', keyFile, programId, dstackSocket
     pub,
     pubB58: b58encode(pub),
     programId: program,
+    domain: dom,
     attestation,
     reportData: notaryReportData(program, pub),
     sign: msg => edSign(priv, msg),

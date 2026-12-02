@@ -157,8 +157,9 @@ two live captures `gateway/test/vectors/live-anthropic-{buffered,stream}.json` (
   exactly the caller's bytes; the commit covers their strict parse (AP-08).
 - **request_commit** = sha256("APOSTILLE-REQ-1" ‖ salt[32] ‖ JCS(RequestEnvelope)), RequestEnvelope =
   `{v:1, provider, endpoint, model, headers, query, body}`: `model` = body.model (Google: the path model); `headers` = only the semantic
-  ones, lower-case (anthropic: `anthropic-version`, `anthropic-beta`; openai: `openai-beta`; others none); `query` = the URL query minus
-  `key`, `alt`, `$alt`, `beta`; `body` = the parsed body minus transport fields (`stream`; chat and responses also `stream_options`).
+  ones, lower-case (anthropic: `anthropic-version`, `anthropic-beta`; openai: `openai-beta`; others none); `query` = the raw URL query the
+  upstream receives, decoded once, every parameter except the credential `key` (beta, alt kept); a repeated parameter is refused with
+  400 (A2-15); `body` = the parsed body minus transport fields (`stream`; chat and responses also `stream_options`).
   Credentials (authorization, x-api-key, x-goog-api-key, api-key, cookie, query `key`) never enter a commit, a log line or a file.
 - **response_commit** = sha256("APOSTILLE-RESP-1" ‖ salt[32] ‖ JCS(ResponseEnvelope)), ResponseEnvelope = `{v:1, status, body}`, or
   `{v:1, status, body_b64}` when the answer is not strict JSON, plus `error` (the stream's error event, verbatim) and `incomplete: true`
@@ -203,22 +204,28 @@ two live captures `gateway/test/vectors/live-anthropic-{buffered,stream}.json` (
   measurement; MRTD/RTMR0-2 of the dstack OS image go in `enclave/dstack-os.json` (provisional until recorded at launch).
 
 ## §8 Meter, tab tokens, x402 (gateway half)
-- Tab token = base64url(tab32 ‖ session_pubkey32 ‖ u64 expires_slot ‖ sig64), sig = Ed25519(session key, "APOSTILLE-TAB-1" ‖ program_id ‖
-  tab ‖ session_pubkey ‖ u64 expires_slot); header `Apostille-Tab` or path `/t/<token>/…`. Accepted when sha256(session_pubkey) =
+- Tab token = base64url(tab32 ‖ session_pubkey32 ‖ u64 expires_slot ‖ sig64), sig = Ed25519(session key, "APOSTILLE-TAB-2" ‖ program_id ‖
+  domain ‖ tab ‖ session_pubkey ‖ u64 expires_slot) (A2-09: domain = Config.domain, the cluster genesis hash); header `Apostille-Tab` or path `/t/<token>/…`. Accepted when sha256(session_pubkey) =
   Tab.session_key_hash, not expired, `close_at` = 0, the notary's grade ≥ `min_grade`, and the call can be settled: (unsettled calls of
-  this notary + 1) × min(Tab.fee, config fee) ≤ min(deposit − settled, daily_cap − spent_today). Exempt instead when the owner's Holder
+  this notary + 1) × min(Tab.fee, config fee) ≤ min(deposit − settled, daily_cap − spent_today), and those unsettled calls ≤
+  `APOSTILLE_MAX_UNSETTLED` (4,000; 402 `unsettled`). One notary per tab (A2-04): a tab whose meter names another notary is refused
+  (402 `tab_other_notary`) until that slot is freed (`free_meter`); no free slot, no call (A2-05, `tab_meter_full`). Exempt instead when the owner's Holder
   (PDA ["holder", owner]) points at the tab, `until_slot + day_slots ≥ slot`, and used_today + the gateway's exempt calls today < quota.
 - Meter per tab and generation (= Tab.opened_slot): paid_calls, exempt_calls, tokens_in, tokens_out, meter_root with m_0 = 0³²,
   m_n = sha256("APOSTILLE-METER-1" ‖ m_{n−1} ‖ leaf) over the tab's leaves in sealing order. `GET /meter/:tab` returns them with the signed
-  settle message (§3, 154 B); any payer submits `settle`.
+  settle message (§3, 186 B); any payer submits `settle` (the verifier's settler does: at close, past its threshold, daily).
 - x402 `upto` (no tab): 402 challenge `{x402Version:1, accepts:[{scheme:"upto", network, maxAmountRequired, asset (SPL mint), payTo,
   extra:{delegate, decimals, payToAccount}}]}`; payment `X-PAYMENT` = base64(JSON {x402Version:1, scheme:"upto", network,
   payload:{transaction}}): a transaction signed by the token owner (fee payer) holding only ComputeBudget and one SPL ApproveChecked to
   the delegate for ≥ the price. Checked before the call (signatures, shape, mint, decimals, amount, replay, simulation); after the seal the
-  gateway submits it and a TransferChecked of the actual fee; refused or unsealed calls move nothing. Leaf flag bit7, tab zero.
+  gateway submits it and a TransferChecked of the actual fee; refused or unsealed calls move nothing. Leaf flag bit7, tab zero. The payment and the source's balance (price × calls in flight)
+  are reserved before the first await (A2-06): one payment buys one call, however many times it is sent at once.
 
 Changes (gateway): 2026-12-02 · gateway · §4, §5 gateway half, §8 gateway half written from the code (`gateway/src/`), vectors above;
-AP-10 (what the response commit covers), AP-28 (no open relay), AP-29 (streams sealed only in the trailer); terminal events named (fuzz note).
+AP-10 (what the response commit covers), AP-28 (no open relay), AP-29 (streams sealed only in the trailer); terminal events named (fuzz note);
+audit 2: A2-04/05 (one notary per tab, meter slot), A2-06 (x402 reservation), A2-09 (domain in the tab token), A2-15 (raw query committed).
+Also (gateway behaviour, A2-08/A2-10): failed log writes retry, then the batch closes short with a signed head; auth from headers before
+the body, body cap and timeout, per-address concurrency cap.
 
 ## §8 Tabs and settle (on-chain half)
 - `Tab` holds lamports = rent + deposit − settled, always. `min_grade` (0..2) chosen at open: only notaries of that grade or above settle
