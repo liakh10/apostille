@@ -1,2 +1,12 @@
 node_modules/
 .vercel/
+# local services, build output and keys: never committed
+.run/
+.data/
+target/
+.env
+.env*
+!.env.example
+*.pem
+*.key
+*keypair*.json

@@ -1,2 +1,32 @@
+# Never shipped to Vercel: the program workspace, local services (gateway, log, witness, indexer, enclave), tests, fixtures and secrets.
+# The deploy needs: the built pages at the root, site/ (build), ui/, config.js, api/, sdk/dist, mcp/, docs/, favicon, llms.txt.
+program/*
+!program/idl/
+gateway/
+enclave/
+log/
+witness/
+indexer/
+examples/
+fuzz/
+audit/
+recipes/
+cli/
 site/fixtures/
 site/test/
+.data/
+**/.data/
+**/.run/
+**/node_modules/
+**/test/
+**/_test/
+**/target/
+**/*.log
+.env
+.env*
+**/.env*
+*.pem
+*.key
+# local-only scripts under api/ (Vercel would turn them into functions)
+api/v1/serve.mjs
+api/v1/openapi.build.mjs
