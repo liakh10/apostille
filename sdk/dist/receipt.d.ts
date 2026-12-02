@@ -9,7 +9,7 @@ export declare const TAG_PROMISE = "APOSTILLE-PROMISE-1";
 export declare const TAG_HEAD = "APOSTILLE-HEAD-1";
 export declare const TAG_TAB = "APOSTILLE-TAB-1";
 export declare const TAG_EPOCH = "APOSTILLE-EPOCH-1";
-export declare const TAG_COSIGN = "APOSTILLE-COSIGN-1";
+export declare const TAG_COSIGN = "APOSTILLE-COSIGN-2";
 export declare const TAG_NOTARY = "APOSTILLE-NOTARY-1";
 export declare const TAG_BATCH = "APOSTILLE-BATCH-2";
 export declare const TAG_SETTLE = "APOSTILLE-SETTLE-1";
@@ -100,8 +100,11 @@ export declare function verifyHead(args: {
     lastAfterSlot?: U64;
     signature: Uint8Array | string;
 }): Promise<boolean>;
-/** Cosign sample (CONTRACT §7): u32_le(sha256("APOSTILLE-COSIGN-1" ‖ root ‖ witness)[0..4]) mod size. */
-export declare function sampleIndex(root: Uint8Array | string, witness: AddressLike, size: number): Promise<number>;
+/**
+ * Cosign sample (audit AP-16, program f80f968): u32_le(sha256("APOSTILLE-COSIGN-2" ‖ seed ‖ root ‖ witness)[0..4]) mod size, where seed is
+ * the SlotHashes hash of the oldest slot ≥ posted_slot + cosign_delay (so nobody knows the sample before the batch is posted).
+ */
+export declare function sampleIndex(seed: Uint8Array | string, root: Uint8Array | string, witness: AddressLike, size: number): Promise<number>;
 /** report_data[0..32] of a notary's TDX quote / SNP report: sha256("APOSTILLE-NOTARY-1" ‖ program_id ‖ notary). */
 export declare function notaryReportData(programId: AddressLike, notary: AddressLike): Promise<Uint8Array>;
 /** sha256 of a model string (what verify returns as model_hash). */

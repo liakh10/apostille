@@ -79,7 +79,7 @@ test("trees of every size, epoch batch leaves and paths, cosign samples, report_
     const m = sdk.settleMessage(V.program_id, st.tab_b58 ?? sdk.encodeBase58(sdk.fromHex(st.tab)), st.generation, st.paid_calls, st.exempt_calls, st.tokens_in, st.tokens_out, st.meter_root);
     assert.equal(sdk.toHex(m), st.msg, "settle message");
   }
-  for (const c of V.cosign_samples) assert.equal(await sdk.sampleIndex(c.root, sdk.fromHex(c.witness), c.size), c.index);
+  for (const c of V.cosign_samples) assert.equal(await sdk.sampleIndex(c.seed, c.root, sdk.fromHex(c.witness), c.size), c.index);
   assert.equal(sdk.toHex(await sdk.notaryReportData(V.notary_report_data.program_id, sdk.fromHex(V.notary_report_data.notary))), V.notary_report_data.report_data);
   assert.equal(sdk.toHex(await sdk.modelHash(V.model_hash.model)), V.model_hash.sha256);
   assert.equal(await sdk.sessionKeyHash(V.keys.tab_session.public_b58), V.tab.session_key_hash);

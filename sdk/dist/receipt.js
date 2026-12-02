@@ -9,7 +9,7 @@ export const TAG_PROMISE = "APOSTILLE-PROMISE-1";
 export const TAG_HEAD = "APOSTILLE-HEAD-1";
 export const TAG_TAB = "APOSTILLE-TAB-1";
 export const TAG_EPOCH = "APOSTILLE-EPOCH-1";
-export const TAG_COSIGN = "APOSTILLE-COSIGN-1";
+export const TAG_COSIGN = "APOSTILLE-COSIGN-2";
 export const TAG_NOTARY = "APOSTILLE-NOTARY-1";
 export const TAG_BATCH = "APOSTILLE-BATCH-2";
 export const TAG_SETTLE = "APOSTILLE-SETTLE-1";
@@ -213,9 +213,12 @@ export function verifyHead(args) {
     const sig = typeof args.signature === "string" ? decodeSig(args.signature) : args.signature;
     return ed25519Verify(toAddressBytes(args.notary), headMessage(args.programId, args.notary, args.batchSeq, args.size, args.root, args.firstAfterSlot, args.lastAfterSlot), sig);
 }
-/** Cosign sample (CONTRACT §7): u32_le(sha256("APOSTILLE-COSIGN-1" ‖ root ‖ witness)[0..4]) mod size. */
-export async function sampleIndex(root, witness, size) {
-    const h = await sha256(utf8(TAG_COSIGN), hex32(root, "root"), toAddressBytes(witness));
+/**
+ * Cosign sample (audit AP-16, program f80f968): u32_le(sha256("APOSTILLE-COSIGN-2" ‖ seed ‖ root ‖ witness)[0..4]) mod size, where seed is
+ * the SlotHashes hash of the oldest slot ≥ posted_slot + cosign_delay (so nobody knows the sample before the batch is posted).
+ */
+export async function sampleIndex(seed, root, witness, size) {
+    const h = await sha256(utf8(TAG_COSIGN), hex32(seed, "seed"), hex32(root, "root"), toAddressBytes(witness));
     return new DataView(h.buffer, h.byteOffset, 4).getUint32(0, true) % size;
 }
 /** report_data[0..32] of a notary's TDX quote / SNP report: sha256("APOSTILLE-NOTARY-1" ‖ program_id ‖ notary). */
