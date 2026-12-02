@@ -72,6 +72,13 @@ export class X402 {
     if (this.simulate && this.rpc) {
       const sim = await this.call('simulateTransaction', [raw.toString('base64'), { encoding: 'base64', sigVerify: true, commitment: 'confirmed' }]);
       if (sim?.value?.err) throw new X402Error(402, 'x402_sim', 'x402: payment simulation failed');
+      // the approval alone moves nothing, so check the source can pay the price now: an SPL token account (165 B base layout) of
+      // this mint, owned by the signer, holding at least the price
+      const acc = await this.call('getAccountInfo', [b58encode(src), { encoding: 'base64', commitment: 'confirmed' }]);
+      const d = acc?.value ? Buffer.from(acc.value.data[0], 'base64') : null;
+      if (!d || d.length < 165 || acc.value.owner !== approve.prog || !d.subarray(0, 32).equals(mint) || !d.subarray(32, 64).equals(owner))
+        throw new X402Error(402, 'x402_source', 'x402: the source is not the payer\'s token account of this mint');
+      if (d.readBigUInt64LE(64) < this.price) throw new X402Error(402, 'x402_funds', 'x402: the source holds less than the price');
     }
     if (dryRun) return { raw, sig: key, settled: true }; // checked only (unsealed passthrough): nothing reserved, nothing settled
     this.seen.set(key, slot ?? 0n);

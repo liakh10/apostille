@@ -12,6 +12,7 @@ import { buildTx, decodeTx, verifyTxSignatures, TOKEN_PROGRAM } from '../src/sol
 import { rawPublicKey, sign, FLAG } from '../src/receipt.mjs';
 import { b58encode } from '../src/b58.mjs';
 
+let mintRef = Buffer.alloc(32), ownerRef = Buffer.alloc(32); const balanceRef = { v: 0n };
 const key = () => { const k = crypto.generateKeyPairSync('ed25519').privateKey; return { pub: rawPublicKey(k), sign: m => sign(k, m) }; };
 
 async function solanaMock() {
@@ -25,7 +26,10 @@ async function solanaMock() {
       if (j.method === 'simulateTransaction') result = { value: { err: null } };
       else if (j.method === 'sendTransaction') { const raw = Buffer.from(j.params[0], 'base64'); sent.push(decodeTx(raw)); result = b58encode(decodeTx(raw).sigs[0]); }
       else if (j.method === 'getSignatureStatuses') result = { value: [{ confirmationStatus: 'confirmed', err: null }] };
-      else if (j.method === 'getLatestBlockhash') result = { context: { slot: 1 }, value: { blockhash: b58encode(Buffer.alloc(32, 4)), lastValidBlockHeight: 9 } };
+      else if (j.method === 'getAccountInfo') {
+        const d = Buffer.alloc(165); mintRef.copy(d, 0); ownerRef.copy(d, 32); d.writeBigUInt64LE(balanceRef.v, 64);
+        result = { value: { data: [d.toString('base64'), 'base64'], owner: TOKEN_PROGRAM, lamports: 1 } };
+      } else if (j.method === 'getLatestBlockhash') result = { context: { slot: 1 }, value: { blockhash: b58encode(Buffer.alloc(32, 4)), lastValidBlockHeight: 9 } };
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ jsonrpc: '2.0', id: j.id, result }));
     });
@@ -61,6 +65,7 @@ test('x402 upto: challenge, checks, seal, then approve + transfer of the price',
     assert.equal(ch.accepts[0].extra.delegate, b58encode(settler.pub));
     const payer = key();
     const src = Buffer.alloc(32, 0x66);
+    mintRef = mint; ownerRef = payer.pub; balanceRef.v = 1_000_000n;
     const seenBefore = up.seen.length;
     for (const [why, raw] of [
       ['wrong delegate', approveTx({ payer, src, mint, delegate: Buffer.alloc(32, 1), amount: 10_000 })],
@@ -77,6 +82,10 @@ test('x402 upto: challenge, checks, seal, then approve + transfer of the price',
     assert.equal(r.headers.get('apostille-error'), 'x402_sig');
     assert.equal(up.seen.length, seenBefore, 'refused payments call nothing upstream');
     assert.equal(sol.sent.length, 0, 'and move nothing');
+    balanceRef.v = 9_999n;
+    r = await call({ 'x-payment': header(approveTx({ payer, src, mint, delegate: settler.pub, amount: 50_000 })) });
+    assert.equal(r.headers.get('apostille-error'), 'x402_funds', 'a source below the price is refused before the call');
+    balanceRef.v = 1_000_000n;
     const good = approveTx({ payer, src, mint, delegate: settler.pub, amount: 50_000 });
     r = await call({ 'x-payment': header(good) });
     assert.equal(r.status, 200);

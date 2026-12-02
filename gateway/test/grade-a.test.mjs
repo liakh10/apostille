@@ -56,6 +56,13 @@ test('Grade A: in-memory key bound to the quote, attestation published, receipts
     assert.equal(fs.readFileSync(path.join(att, 'platform'), 'utf8'), 'tdx');
     assert.equal(fs.readFileSync(path.join(att, 'quote.bin')).toString('hex'), nv.attestation.quote);
     assert.ok(JSON.parse(fs.readFileSync(path.join(att, 'event_log.json'))).length >= 3);
+    // enclave/measure.mjs reads the registers and the compose hash from this view (the launch step that records dstack-os.json)
+    const { readNotary, measurementOf } = await import('../../enclave/measure.mjs');
+    const m = readNotary(nv, { events: JSON.parse(fs.readFileSync(path.join(att, 'event_log.json'))) });
+    assert.equal(m.composeHash, 'af'.repeat(32));
+    assert.equal(m.mrTd.toString('hex'), '11'.repeat(48));
+    assert.match(measurementOf(m), /^[0-9a-f]{64}$/);
+    assert.throws(() => readNotary({ ...nv, program_id: '11111111111111111111111111111111' }), /report_data/);
     // no key file anywhere: the Grade A key exists only in the process
     const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
     assert.ok(!walk(dir).some(f => /key|\.json$/.test(path.basename(f)) && !f.includes('event_log') && !f.includes('meter')));
