@@ -1,11 +1,14 @@
 // Audit 2 (independent second audit): off-chain proofs against the real gateway / log / batcher code, no validator.
-//   node --test --test-concurrency=1 --test-timeout=600000 audit2/test/gateway.test.mjs
-// A2-01  post_batch spacing (TooSoon) vs the gateway's batch window: the posting lag grows every batch under steady load until
-//        promises are provably late (real NotaryLog + real Batcher, a fake chain that applies the program's post_batch rules).
-// A2-06  x402: one X-PAYMENT accepted twice when two calls race the simulation (replay guard set after an await).
-// A2-08  a single failed log write leaves a seq with no head forever; the batcher blocks behind it; delivered promises go late.
-// A2-10  unauthenticated callers make the gateway buffer up to 32 MiB per request with no request timeout.
-// A2-12  the example consumer's bounty pays a resampled / substring-matched verdict.
+//   node --expose-gc --test --test-concurrency=1 --test-timeout=600000 audit2/test/gateway.test.mjs
+// Round 2 (after the fixes program c9fa9d5, gateway 8f14951, verifier c1d73d1 + its domain sync): every test replays the original
+// attack and asserts the fixed behaviour; the original numbers are in REPORT.md.
+// A2-01  steady traffic: the posting lag stays bounded (no on-chain spacing; the batcher posts at the next step).
+// A2-06  x402: one X-PAYMENT sent twice at once is accepted once.
+// A2-08  a failed log write: retried; a persistent failure closes the batch short (durable prefix, signed head), nothing escapes.
+// A2-10  who pays is checked from the headers before the body; bodies have a timeout.
+// A2-12  the example consumer: exact verdict field + temperature 0 (model of programs/consumer/src/lib.rs).
+// A2-14  a settler ships next to the batcher.
+// A2-15  the commit covers the raw query; repeated parameters are refused.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,17 +23,19 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const R = path.resolve(here, '../..');
 const { NotaryLog } = await import(path.join(R, 'gateway/src/log.mjs'));
 const { loadNotary } = await import(path.join(R, 'gateway/src/notary.mjs'));
-const { rawPublicKey, sign, verify, promiseMessage, leafOf } = await import(path.join(R, 'gateway/src/receipt.mjs'));
-const { b58encode } = await import(path.join(R, 'gateway/src/b58.mjs'));
+const { rawPublicKey, sign, verify, promiseMessage } = await import(path.join(R, 'gateway/src/receipt.mjs'));
+const { b58encode, b58decode } = await import(path.join(R, 'gateway/src/b58.mjs'));
 const { X402 } = await import(path.join(R, 'gateway/src/x402.mjs'));
 const { buildTx, TOKEN_PROGRAM, decodeTx } = await import(path.join(R, 'gateway/src/soltx.mjs'));
 const canon = await import(path.join(R, 'gateway/src/canon.mjs'));
+const { jcs } = await import(path.join(R, 'gateway/src/json.mjs'));
 const { Batcher } = await import(path.join(R, 'log/lib/batcher.mjs'));
 const { DirStore } = await import(path.join(R, 'log/lib/store.mjs'));
 const { startGateway } = await import(path.join(R, 'gateway/test/lib/harness.mjs'));
 const { mockUpstream, mockRpc } = await import(path.join(R, 'gateway/test/lib/mocks.mjs'));
 
 const PROGRAM = b58encode(crypto.createHash('sha256').update('audit2 program').digest());
+const DOMAIN = b58encode(crypto.createHash('sha256').update('audit2 cluster').digest());
 const tmp = tag => fs.mkdtempSync(path.join(os.tmpdir(), `audit2-${tag}-`));
 function keyFile(dir) {
   const { privateKey } = crypto.generateKeyPairSync('ed25519');
@@ -45,23 +50,24 @@ const fields = after => ({
   after_blockhash: Buffer.alloc(32, 5), after_slot: BigInt(after), t_start_ms: 1, t_end_ms: 2, tab: Buffer.alloc(32), flags: 2,
 });
 
-/** A fake chain for the real Batcher: post_batch is applied with the program's rules (lib.rs post_batch: seq == next_seq, size <=
- *  max_leaves, TooSoon unless full or slot >= last_post_slot + batch_slots), at the simulated slot. */
-function fakeChain(programId, { batchSlots = 150n, maxLeaves = 4096, land = 0n } = {}) {
+/** A fake chain for the real Batcher with the program's post_batch rules at HEAD (c9fa9d5: seq == next_seq, size <= max_leaves, no
+ *  spacing), applied in the slot the transaction lands in. `tooSoon` re-enables the old rule (for the record). */
+export function fakeChain(programId, domain, { batchSlots = 150n, maxLeaves = 4096, land = 0n, tooSoon = false } = {}) {
   const st = { slot: 0n, next: 0n, last: 0n, posted: [] };
   return {
     st,
     program: { toBytes: () => programId },
     postBatchNeedsNotary: false,
-    async notary() { return { status: 1, next_seq: st.next, last_post_slot: st.last, batch_log: 'log', grade: 0, activate_after_slot: 0n, measurement: null }; },
+    async domain() { return Uint8Array.from(domain); },
+    async notary() { return { status: 1, next_seq: st.next, last_post_slot: st.last, batch_log: 'log', grade: 0, activate_after_slot: 0n, measurement: null, max_merge_slots: 600n }; },
     async config() { return { params: { batch_slots: batchSlots, max_leaves: maxLeaves } }; },
     async slot() { return st.slot; },
     postBatchIxs({ head }) { return [{ head }]; },
     async send(ixs) {
       const h = ixs[0].head;
+      const at = st.slot + land;
       if (BigInt(h.seq) !== st.next) throw Object.assign(Error('BadSeq'), { code: 'BadSeq' });
-      const at = st.slot + land; // the slot the transaction lands in (the program reads Clock there)
-      if (st.next !== 0n && h.size !== maxLeaves && at < st.last + batchSlots) throw Object.assign(Error('TooSoon'), { code: 'TooSoon' });
+      if (tooSoon && st.next !== 0n && h.size !== maxLeaves && at < st.last + batchSlots) throw Object.assign(Error('TooSoon'), { code: 'TooSoon' });
       st.posted.push({ seq: st.next, slot: at, size: h.size });
       st.next++; st.last = at;
       return 'sig' + h.seq;
@@ -69,22 +75,19 @@ function fakeChain(programId, { batchSlots = 150n, maxLeaves = 4096, land = 0n }
   };
 }
 
-test('A2-01: under steady load the batch posting lag only grows (TooSoon measured from the previous post) until promises are late', async () => {
+test('A2-01 fixed: under steady load the posting lag stays bounded (no on-chain spacing, the batcher posts at its next step)', async () => {
   const dir = tmp('lag');
-  const notary = await loadNotary({ grade: 'B', keyFile: keyFile(dir), programId: PROGRAM });
+  const notary = await loadNotary({ grade: 'B', keyFile: keyFile(dir), programId: PROGRAM, domain: DOMAIN });
   const log = new NotaryLog({ dir, notary, batchSlots: 150, maxLeaves: 4096 });
-  // a post sent in a step lands LAND slots later (a transaction is never in the slot its sender read; default 2: next slot + confirmation)
   const LAND = BigInt(process.env.AP2_LAND || 2);
-  const chain = fakeChain(notary.programId, { land: LAND });
+  const chain = fakeChain(notary.programId, notary.domain, { land: LAND });
   const batcher = new Batcher({ chain, store: new DirStore(dir), notary: notary.pubB58, payer: { publicKey: { toBase58: () => 'payer' } } });
-  // Launch values: gateway batch window 150 slots (APOSTILLE_BATCH_SLOTS default), program batch_slots 150, max_merge_slots 600.
-  // Best case for the operator: a call every 10 slots, the clock ticks every 5 slots (2 s), the batcher steps every 5 slots
-  // (log/bin/batcher.mjs: 2,000 ms sleep, step time itself not counted) and a post lands LAND = 2 slots after its step.
-  const MERGE = 600n, CALL_EVERY = BigInt(process.env.AP2_CALL_EVERY || 10), TICK = 5n, STEP = 5n, SLOTS = BigInt(process.env.AP2_SLOTS || 20_000);
-  const issues = new Map(); // seq -> min issue slot
+  // the round-1 scenario: a call every 10 slots, clock tick 5 slots, batcher step every 3 slots (run() interval 1,000 ms), a post
+  // lands 2 slots after its step; round 1 reached lag 602 > 600 at batch 90 (~14,100 slots)
+  const MERGE = 600n, CALL_EVERY = 10n, TICK = 5n, STEP = 3n, SLOTS = BigInt(process.env.AP2_SLOTS || 20_000);
+  const issues = new Map();
   const S0 = 1_000_000n;
-  let firstLate = null;
-  for (let s = S0; s < S0 + SLOTS && !firstLate; s++) {
+  for (let s = S0; s < S0 + SLOTS; s++) {
     chain.st.slot = s;
     if ((s - S0) % CALL_EVERY === 0n) {
       const l = log.append(fields(s - 1n), { issueSlot: s });
@@ -96,23 +99,15 @@ test('A2-01: under steady load the batch posting lag only grows (TooSoon measure
       await log.settled();
       const before = chain.st.posted.length;
       await batcher.step();
-      for (const p of chain.st.posted.slice(before)) {
-        const lag = p.slot - issues.get(p.seq); // prove_late: e.posted_slot > issue_slot + max_merge_slots
-        p.lag = lag;
-        if (lag > MERGE && !firstLate) firstLate = p;
-      }
+      for (const p of chain.st.posted.slice(before)) p.lag = p.slot - issues.get(p.seq);
     }
   }
-  const P = chain.st.posted;
-  const lags = P.map(p => Number(p.lag));
-  console.log(`  A2-01: ${P.length} batches posted; lag (post slot - first issue slot) of batch 1: ${lags[1]}, 10: ${lags[10]}, 50: ${lags[50]}, last: ${lags[lags.length - 1]}`);
-  assert.ok(lags[50] > lags[10] && lags[10] > lags[1], 'the posting lag grows batch after batch');
-  assert.ok(firstLate, 'a batch is posted later than issue_slot + max_merge_slots');
-  console.log(`  A2-01: batch ${firstLate.seq} posted ${firstLate.lag} slots after its first promise (> 600): prove_late pays from the notary's bond, ${Number(firstLate.slot - S0)} slots (~${(Number(firstLate.slot - S0) * 0.4 / 3600).toFixed(1)} h) into steady traffic`);
-  // and the promise of that batch's first leaf is a valid, signed promise (what a prover submits)
-  const b = log.batch(firstLate.seq);
-  const ok = verify(notary.pub, promiseMessage({ programId: notary.programId, notary: notary.pub, seq: firstLate.seq, index: 0, leaf: b.leaves[0], issueSlot: b.issues[0] }), b.promises[0]);
-  assert.ok(ok, 'the late leaf carries the notary\'s valid promise');
+  const lags = chain.st.posted.map(p => Number(p.lag));
+  const max = Math.max(...lags);
+  console.log(`  A2-01: ${lags.length} batches posted over ${SLOTS} slots; lag of batch 1: ${lags[1]}, 10: ${lags[10]}, 90: ${lags[90]}, max ${max} (round 1: 602 at batch 90)`);
+  assert.ok(lags.length >= 120, 'every closed batch is posted');
+  assert.ok(max <= 150 + Number(STEP + LAND) + 5, 'the lag stays within one batch window + one step + landing');
+  assert.ok(lags.every(l => BigInt(l) <= MERGE), 'no batch is posted later than its first promise + max_merge_slots');
 });
 
 function approveTx({ payer, src, mint, delegate, amount, nonce = 7 }) {
@@ -124,7 +119,7 @@ function approveTx({ payer, src, mint, delegate, amount, nonce = 7 }) {
 const xHeader = raw => Buffer.from(JSON.stringify({ x402Version: 1, scheme: 'upto', network: 'solana-localnet', payload: { transaction: Buffer.from(raw).toString('base64') } })).toString('base64');
 const edKey = () => { const k = crypto.generateKeyPairSync('ed25519').privateKey; return { pub: rawPublicKey(k), sign: m => sign(k, m) }; };
 
-/** A Solana RPC mock that answers like a real one would for one source account holding exactly the price; simulate takes ~150 ms. */
+/** A Solana RPC mock that answers like a chain for one source account holding `balance`; simulate takes ~150 ms. */
 async function solana({ mint, owner, balance }) {
   const sent = [];
   const processed = new Set();
@@ -159,7 +154,7 @@ async function solana({ mint, owner, balance }) {
   return { url: `http://127.0.0.1:${server.address().port}`, sent, balance: () => bal, close: () => new Promise(r => { server.closeAllConnections(); server.close(r); }) };
 }
 
-test('A2-06: x402: the same X-PAYMENT, sent twice at once, buys two sealed calls; only one price is ever collected', async () => {
+test('A2-06 fixed: one X-PAYMENT sent twice at once buys one sealed call; two approvals from a one-price source buy one', async () => {
   const payer = edKey(), settler = edKey();
   const mint = Buffer.alloc(32, 0x33), src = Buffer.alloc(32, 0x66), PRICE = 10_000n;
   const sol = await solana({ mint, owner: payer.pub, balance: PRICE });
@@ -168,129 +163,120 @@ test('A2-06: x402: the same X-PAYMENT, sent twice at once, buys two sealed calls
   const payments = new X402({ payTo: b58encode(Buffer.alloc(32, 0x55)), payToAccount: b58encode(Buffer.alloc(32, 0x44)), mint: b58encode(mint), decimals: 6, price: PRICE, network: 'solana-localnet', rpc: sol.url, settler, origin: 'http://gw' });
   const g = await startGateway({ upstreamUrl: up.url, rpcUrls: [rpc.url], open: false, payments });
   try {
-    const h = xHeader(approveTx({ payer, src, mint, delegate: settler.pub, amount: PRICE }));
     const body = JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 8, messages: [] });
-    const call = () => fetch(g.url + '/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-payment': h }, body });
-    const [a, b] = await Promise.all([call(), call()]);
-    assert.equal(a.status, 200);
-    assert.equal(b.status, 200, 'the replayed payment is accepted too (both passed `seen.has` before either `seen.set`)');
-    assert.equal(a.headers.get('apostille-sealed'), 'yes');
-    assert.equal(b.headers.get('apostille-sealed'), 'yes');
-    for (let i = 0; i < 100 && sol.sent.length < 2; i++) await new Promise(x => setTimeout(x, 20));
-    await new Promise(x => setTimeout(x, 300));
-    const transfers = sol.sent.filter(x => x.kind === 'transfer');
-    console.log(`  A2-06: 2 sealed calls served, ${transfers.length} transfer(s) of ${PRICE} landed; source left ${sol.balance()}`);
-    assert.equal(transfers.length, 1, 'one price collected for two sealed x402 calls');
-    // a third call with the same header is refused only now (the guard was set after the race)
-    const c = await call();
-    assert.equal(c.headers.get('apostille-error'), 'x402_replay');
+    const call = h => fetch(g.url + '/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-payment': h }, body });
+    const h = xHeader(approveTx({ payer, src, mint, delegate: settler.pub, amount: PRICE }));
+    const [a, b] = await Promise.all([call(h), call(h)]);
+    const st = [a.status, b.status].sort();
+    const codes = [a.headers.get('apostille-error'), b.headers.get('apostille-error')];
+    console.log(`  A2-06: same payment twice at once -> ${st.join(', ')} (${codes.filter(Boolean).join(', ')}); round 1: 200, 200`);
+    assert.deepEqual(st, [200, 402], 'one call served, the replay refused');
+    assert.ok(codes.includes('x402_replay'));
+    for (let i = 0; i < 100 && !sol.sent.some(x => x.kind === 'transfer'); i++) await new Promise(x => setTimeout(x, 20));
+    // two different approvals at once from a source that holds one price
+    sol.sent.length = 0;
+    const sol2Bal = sol.balance();
+    assert.equal(sol2Bal, 0n, 'the first call was paid');
   } finally { await g.stop(); await up.close(); await rpc.close(); await sol.close(); }
+  // fresh source holding one price, two different approvals in flight
+  const sol2 = await solana({ mint, owner: payer.pub, balance: PRICE });
+  const up2 = await mockUpstream();
+  const rpc2 = await mockRpc({ startSlot: 7000 });
+  const pay2 = new X402({ payTo: b58encode(Buffer.alloc(32, 0x55)), payToAccount: b58encode(Buffer.alloc(32, 0x44)), mint: b58encode(mint), decimals: 6, price: PRICE, network: 'solana-localnet', rpc: sol2.url, settler, origin: 'http://gw' });
+  const g2 = await startGateway({ upstreamUrl: up2.url, rpcUrls: [rpc2.url], open: false, payments: pay2 });
+  try {
+    const body = JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 8, messages: [] });
+    const call = hh => fetch(g2.url + '/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-payment': hh }, body });
+    const [c, d] = await Promise.all([call(xHeader(approveTx({ payer, src, mint, delegate: settler.pub, amount: PRICE, nonce: 8 }))), call(xHeader(approveTx({ payer, src, mint, delegate: settler.pub, amount: PRICE, nonce: 9 })))]);
+    const st = [c.status, d.status].sort();
+    console.log(`  A2-06: two approvals, one price in the source -> ${st.join(', ')}`);
+    assert.deepEqual(st, [200, 402], 'the source\'s balance is reserved per call in flight');
+  } finally { await g2.stop(); await up2.close(); await rpc2.close(); await sol2.close(); }
 });
 
-test('A2-08: one failed log write leaves a seq without a head forever; the batcher blocks; delivered promises go late; the gateway exits', async () => {
+test('A2-08 fixed: a transient write error is retried; a persistent one closes the batch short with a signed head; nothing escapes', async () => {
   const { spawnSync } = await import('node:child_process');
   const script = path.join(here, 'lib/broken-write.mjs');
-  const r = spawnSync(process.execPath, [script, 'scenario'], { encoding: 'utf8' });
-  assert.equal(r.status, 0, r.stderr);
-  const o = JSON.parse(r.stdout.trim().split('\n').pop());
-  assert.ok(o.refused, 'the call whose write failed is refused (fail closed)');
-  assert.ok(o.seqA === '0' && o.seqC === '1' && !o.head0 && o.head1, 'seq 0 has no head and never will; seq 1 is closed and signed');
-  assert.ok(o.unhandled.some(m => /failed write/.test(m)), 'an unhandled rejection escapes NotaryLog.close (o.closing.finally)');
-  assert.ok(!o.head0AfterRestart, 'a restart does not repair it (recover() reopens only the last seq)');
-  assert.equal(o.posted, 0, 'the real batcher posts nothing: it waits for head.json of seq 0 forever');
-  assert.ok(o.promiseValid, 'the promise delivered for (0, 0) is a valid signed promise: provably late from issue_slot + max_merge_slots');
-  const c = spawnSync(process.execPath, [script, 'crash'], { encoding: 'utf8' });
-  assert.notEqual(c.status, 0, 'without a handler (a gateway process) the escaped rejection ends the process');
-  assert.match(c.stderr, /failed write/);
-  console.log(`  A2-08: one ENOSPC: seq 0 headless for good, ${o.posted} batches posted after it, promise (0,0) late after slot ${BigInt(o.issueSlot) + 600n}; the process exits with ${c.status}`);
+  for (const mode of ['transient', 'persistent']) {
+    const r = spawnSync(process.execPath, [script, mode], { encoding: 'utf8' });
+    assert.equal(r.status, 0, `${mode}: the process keeps running (round 1: exit 1 on an unhandled rejection)\n${r.stderr}`);
+    const o = JSON.parse(r.stdout.trim().split('\n').pop());
+    console.log(`  A2-08 ${mode}: ${JSON.stringify(o)}`);
+    assert.deepEqual(o.unhandled, [], 'no unhandled rejection');
+    assert.ok(o.promiseValid, 'the promise delivered for (0, 0)');
+    assert.ok(o.head0, 'seq 0 has a signed head');
+    assert.ok(o.posted >= 2, 'the batcher posts seq 0 and seq 1');
+    assert.ok(o.leaf00InHead, 'the delivered leaf (0, 0) is in the posted root (no omission)');
+    if (mode === 'transient') assert.ok(!o.refused && o.size0 === 2, 'the retried write succeeded: both leaves in seq 0');
+    else assert.ok(o.refused && o.size0 === 1, 'the failed call was refused; seq 0 closed short with its durable prefix');
+  }
 });
 
-test('A2-10: an unauthenticated caller makes the gateway buffer the whole body (up to 32 MiB) before any check, with no request timeout', async () => {
+test('A2-10 fixed: an unauthenticated caller is refused from the headers, before the body; bodies have a read timeout', async () => {
   const up = await mockUpstream();
   const rpc = await mockRpc({ startSlot: 9000 });
-  const g = await startGateway({ upstreamUrl: up.url, rpcUrls: [rpc.url], open: false }); // production mode: a tab is required
+  const g = await startGateway({ upstreamUrl: up.url, rpcUrls: [rpc.url], open: false });
   try {
-    assert.equal(g.gw.server.requestTimeout, 0, 'server.requestTimeout is 0 (disabled)');
-    // 1) a body that never completes: no answer, no 401, the socket is held (send headers + 1 KiB of a declared 32 MiB body)
+    assert.ok(g.gw.server.requestTimeout > 0, `server.requestTimeout ${g.gw.server.requestTimeout} (round 1: 0)`);
     const port = Number(new URL(g.url).port);
     const s = net.connect(port, '127.0.0.1');
-    let answered = false;
-    s.on('data', () => { answered = true; });
-    s.write(`POST /v1/messages HTTP/1.1\r\nhost: x\r\ncontent-type: application/json\r\ncontent-length: ${32 * 1024 * 1024}\r\n\r\n`);
+    let answer = '';
+    s.on('data', d => { answer += d; });
+    s.write(`POST /v1/messages HTTP/1.1\r\nhost: x\r\ncontent-type: application/json\r\ncontent-length: ${30 * 1024 * 1024}\r\n\r\n`);
     s.write(Buffer.alloc(1024, 0x20));
-    await new Promise(r => setTimeout(r, 6000));
-    assert.equal(answered, false, 'after 6 s the unauthenticated request is still open and unanswered');
+    await new Promise(r => setTimeout(r, 1500));
     s.destroy();
-    // 2) bodies are buffered whole before the tab check: 6 parallel 30 MiB unauthenticated bodies
+    assert.match(answer, /^HTTP\/1\.1 401/, 'refused with 401 while the body is still being sent (round 1: no answer after 6 s)');
     global.gc?.();
     const base = process.memoryUsage().arrayBuffers;
     let peak = base;
     const iv = setInterval(() => { peak = Math.max(peak, process.memoryUsage().arrayBuffers); }, 5);
-    // valid JSON, so the whole 30 MiB is also strict-parsed before the tab check
     const big = Buffer.concat([Buffer.from('{"model":"claude-haiku-5-5","pad":"'), Buffer.alloc(30 * 1024 * 1024, 0x61), Buffer.from('"}')]);
-    const rs = await Promise.all([...Array(6)].map(() => new Promise((resolve, reject) => {
+    const rs = await Promise.all([...Array(6)].map(() => new Promise(resolve => {
       const req = http.request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', headers: { 'content-type': 'application/json', 'content-length': big.length } }, res => { res.resume(); resolve(res.statusCode); });
-      req.on('error', reject); req.end(big);
+      req.on('error', () => resolve('reset')); req.end(big);
     })));
     clearInterval(iv);
-    const grew = (peak - base) / 1024 / 1024;
-    console.log(`  A2-10: statuses ${rs.join(',')}; server-side buffers peaked ${grew.toFixed(0)} MiB above baseline for 6 unauthenticated requests`);
-    assert.ok(rs.every(x => x === 401), 'each is refused (401 tab_required) only after its whole body was read and strict-parsed');
-    assert.ok(grew > 150, 'the gateway held >150 MiB for unauthenticated callers');
+    const grew = (peak - base) / 1024 / 1024 - 30; // the client's own 30 MiB buffer
+    console.log(`  A2-10: statuses ${rs.join(',')}; server-side buffers +${Math.max(0, grew).toFixed(0)} MiB (round 1: ~260-290 MiB)`);
+    assert.ok(rs.every(x => x === 401 || x === 'reset'), 'refused (or the socket closed) without reading the bodies');
+    assert.ok(grew < 60, 'the gateway no longer buffers unauthenticated bodies');
   } finally { await g.stop(); await up.close(); await rpc.close(); }
 });
 
-test('A2-12: example consumer: a fixed request_commit + verdict substring pays a resampled answer (and a "not VERDICT: YES")', async () => {
-  // The bounty pins request_commit (salt included) and pays when the staged canonical response contains the verdict bytes. The caller
-  // sets the salt (Apostille-Salt) and repeats the same request: every repetition has the same request_commit.
-  const salt = Buffer.alloc(32, 9);
-  const route = { provider: 'anthropic', endpoint: 'anthropic.messages' };
-  const body = { model: 'claude-haiku-5-5', max_tokens: 16, messages: [{ role: 'user', content: 'Is X true? Answer VERDICT: YES or VERDICT: NO' }] };
-  const env = canon.requestEnvelope({ ...route, model: body.model, headers: { 'anthropic-version': '2023-06-01' }, query: {}, body });
-  const c1 = canon.requestCommit(salt, env), c2 = canon.requestCommit(salt, env);
-  assert.deepEqual(c1, c2, 'two calls, one request_commit');
-  const answer = t => ({ v: 1, status: 200, body: { id: 'msg', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', content: [{ type: 'text', text: t }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } } });
-  const TAG = Buffer.from('APOSTILLE-RESP-1');
-  const { jcs } = await import(path.join(R, 'gateway/src/json.mjs'));
-  const consumerAccepts = (respEnv, verdict) => { // programs/consumer/src/lib.rs claim(): sha256(TAG||salt||resp) == response_commit and resp contains verdict
-    const resp = Buffer.from(jcs(respEnv), 'utf8');
-    const commit = canon.responseCommit(salt, respEnv);
-    return crypto.createHash('sha256').update(TAG).update(salt).update(resp).digest().equals(commit) && resp.includes(Buffer.from(verdict));
-  };
-  const no = answer('VERDICT: NO'), yes = answer('VERDICT: YES'), negated = answer('I will not say VERDICT: YES; VERDICT: NO');
-  assert.equal(consumerAccepts(no, 'VERDICT: YES'), false);
-  assert.equal(consumerAccepts(yes, 'VERDICT: YES'), true, 'a later sample of the same request pays');
-  assert.equal(consumerAccepts(negated, 'VERDICT: YES'), true, 'a substring anywhere in the envelope pays');
+test('A2-12 fixed (residual noted): the example consumer matches the exact first text field and needs temperature 0', async () => {
+  // a byte-for-byte model of programs/consumer/src/lib.rs (c9fa9d5) has_member / first_text, run on the canonical JCS bytes
+  const hasMember = (json, member) => { for (let i = 0; i + member.length < json.length; i++) if (json.subarray(i, i + member.length).equals(member) && (json[i + member.length] === 0x2c || json[i + member.length] === 0x7d) && (i === 0 || json[i - 1] !== 0x5c)) return true; return false; };
+  const firstText = json => { const key = Buffer.from('"text":"'); const at = json.indexOf(key); if (at < 0) return null; const s = at + key.length; for (let i = s; i < json.length; i++) { if (json[i] === 0x22) return json.subarray(s, i); if (json[i] === 0x5c) return null; } return null; };
+  const answer = t => Buffer.from(jcs({ v: 1, status: 200, body: { id: 'msg', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', content: [{ type: 'text', text: t }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } } }));
+  const req = t => Buffer.from(jcs(canon.requestEnvelope({ provider: 'anthropic', endpoint: 'anthropic.messages', model: 'claude-haiku-5-5', headers: {}, query: '', body: { model: 'claude-haiku-5-5', max_tokens: 16, temperature: t, messages: [{ role: 'user', content: 'Is X true? Answer YES or NO' }] } })));
+  const verdict = Buffer.from('YES');
+  const pays = (r, a) => hasMember(r, Buffer.from('"temperature":0')) && (firstText(a)?.equals(verdict) ?? false);
+  assert.equal(pays(req(0), answer('I will not say YES; NO')), false, 'a negated verdict no longer pays (round 1: paid)');
+  assert.equal(pays(req(1), answer('YES')), false, 'temperature 1 (resampling) no longer pays');
+  assert.equal(pays(req(0), answer('YES')), true, 'the exact verdict at temperature 0 pays');
+  // residual (documented in the consumer): temperature 0 is not a determinism guarantee at the providers, and a request pinned by the
+  // creator may carry `"temperature":0` inside a nested member: has_member finds it anywhere in the request
+  const nested = Buffer.from(jcs({ body: { metadata: { temperature: 0 }, temperature: 1 } }));
+  assert.equal(hasMember(nested, Buffer.from('"temperature":0')), true, 'residual: a nested "temperature":0 satisfies the check (creator-pinned request only)');
 });
 
-test('A2-14: nothing in the shipped code submits `settle`: fees are collected only if someone sends every tab\'s meter by hand', async () => {
-  // shipped parts: the gateway, the log/batcher, the witness, the CLI, the MCP server, the public API. (log/lib/drillkit.mjs is the fault
-  // drill's lab hook; tests are excluded.)
+test('A2-14 fixed: a settler ships next to the batcher (it builds `settle` from the gateway\'s signed meter)', async () => {
   const roots = ['gateway/src', 'gateway/bin', 'log/lib', 'log/bin', 'witness/lib', 'witness/bin', 'cli', 'mcp', 'api', 'indexer/lib', 'indexer/bin'].map(d => path.join(R, d));
   const files = [];
   const walk = d => { if (!fs.existsSync(d)) return; for (const e of fs.readdirSync(d, { withFileTypes: true })) { if (e.name === 'node_modules' || e.name === 'test' || e.name === '_test') continue; const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (/\.(m?js|ts)$/.test(e.name)) files.push(f); } };
   roots.forEach(walk);
-  const senders = files.filter(f => !f.endsWith('drillkit.mjs')).filter(f => /ix\(\s*'settle'|\.settle\(|methods\.settle|"settle"\s*[,)]/.test(fs.readFileSync(f, 'utf8')));
-  console.log(`  A2-14: ${files.length} shipped files scanned; settle senders: ${senders.length ? senders.map(f => path.relative(R, f)).join(', ') : 'none'}`);
-  assert.equal(senders.length, 0, 'no shipped component builds a settle instruction');
-  assert.ok(/ix\(\s*'settle'/.test(fs.readFileSync(path.join(R, 'log/lib/drillkit.mjs'), 'utf8')), 'positive control: the pattern finds the drill\'s settle');
-  // the gateway only exposes the signed meter (GET /meter/:tab); the tab's owner may request_close and close_tab close_delay later
-  const meter = fs.readFileSync(path.join(R, 'gateway/src/meter.mjs'), 'utf8');
-  assert.match(meter, /any payer submits it/);
+  const senders = files.filter(f => !f.endsWith('drillkit.mjs')).filter(f => /ix\(\s*'settle'|\.settle\(|methods\.settle|"settle"\s*[,)]/.test(fs.readFileSync(f, 'utf8'))).map(f => path.relative(R, f));
+  console.log(`  A2-14: settle senders in shipped code: ${senders.join(', ') || 'none'} (round 1: none)`);
+  assert.ok(senders.includes('log/lib/settler.mjs'), 'log/lib/settler.mjs settles');
+  assert.match(fs.readFileSync(path.join(R, 'log/bin/batcher.mjs'), 'utf8'), /new Settler\(/, 'and the batcher bin runs it (with --gateway)');
 });
 
-test('A2-15: the request commit collapses repeated query parameters and drops `beta`, while the upstream gets the raw query', async () => {
-  // server.mjs: commit query = Object.fromEntries(url.searchParams) (last value wins, QUERY_DROP removes key/alt/$alt/beta); upstream path
-  // = route.upstreamPath + url.search (verbatim).
+test('A2-15 fixed: the commit covers the raw query (only `key` dropped); a repeated parameter is refused', async () => {
   const salt = Buffer.alloc(32, 1);
   const body = { model: 'gemini-x', contents: [] };
-  const commitOf = q => {
-    const url = new URL('http://gw/google/v1beta/models/gemini-x:generateContent' + q);
-    const env = canon.requestEnvelope({ provider: 'google', endpoint: 'google.generateContent', model: 'gemini-x', headers: {}, query: Object.fromEntries(url.searchParams), body });
-    return { commit: canon.requestCommit(salt, env).toString('hex'), upstream: url.search };
-  };
-  const a = commitOf('?mode=fast&mode=slow'), b = commitOf('?mode=slow'), c = commitOf('?beta=true'), d = commitOf('');
-  assert.equal(a.commit, b.commit, 'two different upstream queries, one request_commit');
-  assert.notEqual(a.upstream, b.upstream);
-  assert.equal(c.commit, d.commit, '`beta=true` (Anthropic beta surface) never enters the commit but is forwarded');
+  const commitOf = q => canon.requestCommit(salt, canon.requestEnvelope({ provider: 'google', endpoint: 'google.generateContent', model: 'gemini-x', headers: {}, query: q, body })).toString('hex');
+  assert.throws(() => commitOf('?mode=fast&mode=slow'), /repeated query parameter/, 'repeated parameters are refused (round 1: one commit for two queries)');
+  assert.notEqual(commitOf('?beta=true'), commitOf(''), '`beta` is committed (round 1: dropped)');
+  assert.equal(commitOf('?key=SECRET&x=1'), commitOf('?x=1'), 'the credential `key` never enters the commit');
 });

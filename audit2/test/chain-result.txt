@@ -1,45 +1,53 @@
-audit2 chain 2026-12-02T11:32:20.852Z: 26/26
+audit2 chain round 2 2026-12-02T12:10:11.176Z: 30/30
 
 setup
-ok   test params: day 60 slots, exempt quota 2/day, fee 50,000 (launch)
-ok   six grade B notaries active, indexes 0..5
+ok   init_config(domain): Config.domain = this cluster's genesis hash
+ok   test params: day 60 slots, exempt quota 2/day, retire_settle_slots 6
+ok   eight grade B notaries active, indexes 0..7
 
-A2-02: a holder moves its exemption away and every unsettled paid call of the tab is unsettleable
-ok   the gateway served 12 sealed calls on tab A: 2 holder-exempt, 10 paid (meter: paid 10, exempt 2)
-ok   refresh_exempt by a third party moved the holder to tab B
-ok   settle of tab A with the holder: NotExempt (the 10 paid calls ride in the same message)
-ok   settle of tab A without the holder: NotExempt
-ok   a later meter (paid 13) is refused the same way: the notary's meter of tab A is bricked
-ok   close_tab: settled 0, the owner gets the whole deposit back (+5127000 lamports incl. rent, fee of request_close paid) after 13 paid sealed calls
+A2-02: re-pointing the Holder no longer bricks the meter
+ok   round-1 scenario: 12 sealed calls on tab A, 2 exempt + 10 paid
+ok   refresh_exempt by a third party: NotTabOwner (round 1: allowed)
+ok   settle of tab A goes through: the 10 paid calls charged (500000), the 2 exempt calls dropped (round 1: NotExempt for ever)
 
-A2-03: exempt calls admitted per day accumulate past one day's quota and brick the meter
-ok   day 1: 2 exempt; day 2: 2 exempt + 3 paid, all admitted (meter exempt 4, quota 2/day)
-ok   settle: ExemptQuota (4 unsettled exempt calls checked against one day's 2)
-ok   a day later: still ExemptQuota, for ever (the meter is cumulative); the 3 paid calls are never collected
+A2-03: two days of exempt calls are clamped, paid calls settle
+ok   round-1 scenario: day 1 2 exempt, day 2 2 exempt + 3 paid
+ok   settle goes through: 3 paid charged, exempt clamped to today's 2 (2 dropped) (round 1: ExemptQuota for ever)
 
-A2-04: two notaries each admit calls up to the whole deposit
-ok   notary 2 admitted 20 paid calls, notary 3 admitted 20, on a deposit worth 20
-ok   notary 3's settle moves 0 lamports: its 20 calls stay unsettled for good (the deposit is gone)
-ok   40 sealed paid calls, 20 paid for
+A2-04: one notary per tab (gateway); residual before the first settle
+ok   RESIDUAL: before any settle the tab's meters are empty, so notary 2 admitted 20 and notary 3 admitted 20 on a deposit worth 20
+ok   after notary 2's settle lands, notary 3's gateway refuses the tab (tab_other_notary)
+ok   still 40 sealed paid calls, 20 paid for: the fix holds only once a settle is on chain (the settler settles daily or at 2,000 calls)
 
-A2-05: the 5th notary to serve a tab can never settle it
-ok   the gateway of notary 4 admits paid calls on the tab (it does not know the tab's meters are full)
-ok   settle by notary 4: MeterFull (4 meters, none ever freed), for the life of the tab
+A2-05: free_meter, and the gateway refuses a tab another notary meters
+ok   notary 0's gateway refuses the tab (round 1: admitted calls it could never settle)
+ok   free_meter within retire_settle_slots: refused (its final settles may still land)
+ok   free_meter of an active notary: refused
+ok   free_meter after the window: the retired notary's slot is free
+ok   a fifth notary now settles the tab (round 1: MeterFull for ever)
+ok   NEW (availability): an open tab is refused by every notary but the one that settled it first, while that notary is active
 
-A2-07: a retired notary key keeps settling
-ok   retired notary 1 charged the tab 49950000 lamports (999 calls it never served) 20 slots after retirement
-ok   its witness share (7500000) accrues to a notary that can no longer post a batch: no witness is ever paid it
-ok   post_batch by the retired notary: NotaryState (its accrued witness share has no batch to go to)
+A2-07: a retired notary settles only within retire_settle_slots
+ok   retire_notary moves its unassigned witness accrual (75000) to the treasury
+ok   a final settle inside the window lands; its witness share goes to the treasury, not the pool
+ok   after retire_settle_slots the retired key settles nothing (round 1: charged 999 unserved calls)
 
-A2-09: a promise the same key signed on another cluster faults the notary here
-ok   notary 5 faulted by a promise from another cluster; its bond 1100000 forfeited
-ok   the bounty (1063000 lamports) went to an arbitrary recipient
+A2-09: a promise signed for another cluster is refused
+ok   prove_late with a promise signed for another cluster's domain: WrongMessage (round 1: notary faulted, bond taken)
+ok   notary 5 stays active with its bond
+ok   control: the same promise with this cluster's domain is (still) a fault: only the domain made the difference
 
-A2-11: set_params batch_slots above a notary's max_merge_slots forces its promises late
-ok   post_batch of the next (non-full) batch: TooSoon for 50 slots, while the notary promised within max_merge_slots = 8
-ok   the honest notary 4 is faulted: it could not post in time under the admin's batch_slots
+A2-11: batch_slots no longer gates post_batch
+ok   the next non-full batch posts at once under batch_slots 50 > max_merge_slots 8 (round 1: TooSoon, then faulted)
 
-A2-13: wind-down pays the bond back while a fault is provable
-ok   the late promise of notary 2 is provable (simulation passes)
-ok   close_notary paid the notary's bond + ops earnings (577500) to its ops payer
-ok   the proof of the earlier fault is now impossible (the notary account is gone): the Fund paid nothing
+R2-01: AP-26 without on-chain spacing: rapid batches split one witness budget, they draw nothing extra
+ok   6 batches in 5 slots: budgets 757500/0/0/0/0/0 sum to the accrued witness share 757500; no extra pool draw
+
+R2-02: the shipped Settler drops every exempt call (it passes no Holder account)
+ok   the settler settled the tab (daily): 1 paid call charged
+ok   NEW (Low): its 2 exempt calls were dropped: calls_exempt unchanged and the owner's on-chain daily quota never consumed
+
+A2-13 (disclosed, unchanged): wind-down vs a provable fault
+ok   the late promise of notary 2 is provable
+ok   close_notary still pays the bond (550000) to the ops payer
+ok   the proof is then impossible (unchanged; disclosed in CONTRACT §2)
