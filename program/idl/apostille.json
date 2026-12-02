@@ -781,8 +781,8 @@
       "name": "cosign",
       "docs": [
         "A witness cosigns batch `seq` within `cosign_window`, showing the receipt at the sample index derived from the root and its key",
-        "(proof it fetched the batch data). The first `cosign_k` cosigners each earn `cosign_bps` of the witness pool's free lamports,",
-        "scaled by the batch's size over `max_leaves` (AP-26: tiny batches earn in proportion, so posting many cannot drain the pool)."
+        "(proof it fetched the batch data). The first `cosign_k` cosigners each earn budget / cosign_k of the batch's witness budget",
+        "(AP-26: fees this notary actually settled since its previous batch)."
       ],
       "discriminator": [
         115,
@@ -4625,6 +4625,13 @@
             "type": "u64"
           },
           {
+            "name": "witness_accrued",
+            "docs": [
+              "AP-26: witness-pool lamports from this notary's settles not yet assigned to a batch's witness budget."
+            ],
+            "type": "u64"
+          },
+          {
             "name": "bond",
             "docs": [
               "AP-14: lamports held in this account above rent = bond + ops_earned. The ops share of every settle fills the bond up to",
@@ -4846,18 +4853,17 @@
           },
           {
             "name": "cosign_k",
+            "docs": [
+              "AP-26: the witness share of the fees a notary settles accrues to that notary; each batch it posts takes everything accrued since",
+              "its previous batch as the batch's witness budget, split equally among its first `cosign_k` cosigners. A batch posted when",
+              "nothing was settled pays witnesses nothing; what a batch's cosigners leave unearned returns to the notary's accrual when its",
+              "cosign entry is reused."
+            ],
             "type": "u8"
           },
           {
             "name": "witness_quorum",
             "type": "u8"
-          },
-          {
-            "name": "cosign_bps",
-            "docs": [
-              "An earning cosign is credited this share of the witness pool's free lamports."
-            ],
-            "type": "u16"
           },
           {
             "name": "epoch_batches",

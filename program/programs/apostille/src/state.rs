@@ -32,7 +32,7 @@ pub const CRING: usize = 64;
 #[cfg(feature = "quick")]
 pub const CRING: usize = 8;
 pub const ENTRY_LEN: usize = 88;
-pub const CENTRY_LEN: usize = 80;
+pub const CENTRY_LEN: usize = 88;
 /// Header after the 8-byte discriminator: notary 32, ring_len u32, cring_len u32, reserved 24.
 pub const LOG_HEADER: usize = 64;
 pub const fn batch_log_space() -> usize {
@@ -56,6 +56,11 @@ pub const MIN_NOTICE: u64 = 2;
 pub const MIN_EPOCH: u32 = 64;
 #[cfg(feature = "quick")]
 pub const MIN_EPOCH: u32 = 2;
+/// Batches per epoch at init (AP-30: at most RING / 2 so a ring slot is folded before it is reused).
+#[cfg(not(feature = "quick"))]
+pub const EPOCH_AT_INIT: u32 = 512;
+#[cfg(feature = "quick")]
+pub const EPOCH_AT_INIT: u32 = 4;
 
 /// Notary status.
 pub const N_PROPOSED: u8 = 0;
@@ -105,10 +110,12 @@ pub struct Params {
     /// Snapshotted into a notary at `propose_notary`.
     pub max_merge_slots: u64,
     pub cosign_window: u64,
+    /// AP-26: the witness share of the fees a notary settles accrues to that notary; each batch it posts takes everything accrued since
+    /// its previous batch as the batch's witness budget, split equally among its first `cosign_k` cosigners. A batch posted when
+    /// nothing was settled pays witnesses nothing; what a batch's cosigners leave unearned returns to the notary's accrual when its
+    /// cosign entry is reused.
     pub cosign_k: u8,
     pub witness_quorum: u8,
-    /// An earning cosign is credited this share of the witness pool's free lamports.
-    pub cosign_bps: u16,
     /// Batches per epoch, snapshotted into a notary at `propose_notary`.
     pub epoch_batches: u32,
     pub measurement_delay: u64,
@@ -156,8 +163,7 @@ impl Params {
             cosign_window: 1_500,
             cosign_k: 7,
             witness_quorum: 3,
-            cosign_bps: 10,
-            epoch_batches: 576,
+            epoch_batches: EPOCH_AT_INIT,
             measurement_delay: 216_000,
             notary_delay: 9_000,
             vouch_quorum: 2,
@@ -197,7 +203,6 @@ impl Params {
             && (MIN_WINDOW..=216_000).contains(&self.cosign_window)
             && (1..=COSIGN_SLOTS as u8).contains(&self.cosign_k)
             && (1..=COSIGN_SLOTS as u8).contains(&self.witness_quorum)
-            && (1..=1_000).contains(&self.cosign_bps)
             && (MIN_EPOCH..=(RING as u32) / 2).contains(&self.epoch_batches)
             && (MIN_NOTICE..=1_512_000).contains(&self.measurement_delay)
             && (MIN_NOTICE..=1_512_000).contains(&self.notary_delay)
@@ -325,6 +330,8 @@ pub struct Notary {
     pub max_merge_slots: u64,
     pub leaves: u64,
     pub retired_slot: u64,
+    /// AP-26: witness-pool lamports from this notary's settles not yet assigned to a batch's witness budget.
+    pub witness_accrued: u64,
     /// AP-14: lamports held in this account above rent = bond + ops_earned. The ops share of every settle fills the bond up to
     /// `bond_target`, then ops_earned (drawn by the ops payer). A fault moves both into the Fidelity Fund.
     pub bond: u64,

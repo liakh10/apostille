@@ -58,7 +58,7 @@ All Anchor accounts (8-byte discriminator first; fields in the IDL). Rent at 6,9
 | `Pool` ×3 | `["pool", [kind]]` kind 1 witness pool, 2 Fidelity Fund, 3 treasury | 34 | ~0.0011 each | admin → dev |
 | `Measurement` | `["measurement", digest]` | IDL | ~0.0017 | admin → admin |
 | `Notary` | `["notary", key]` | IDL | ~0.0037 | admin → admin; its bond + ops earnings → its ops payer |
-| `BatchLog` | **no PDA**: a client-made account (`SystemProgram.createAccount`, owner = program, exact size below), bound at `propose_notary`, its address in `Notary.batch_log` | 8 + 64 + RING·88 + CRING·80 = 95,304 at launch | launch ≈ 0.664 | admin → admin |
+| `BatchLog` | **no PDA**: a client-made account (`SystemProgram.createAccount`, owner = program, exact size below), bound at `propose_notary`, its address in `Notary.batch_log` | 8 + 64 + RING·88 + CRING·88 = 95,816 at launch | launch ≈ 0.668 | admin → admin |
 | `Epoch` | `["epoch", notary key, n u64]` | IDL | ~0.0017 | the crank caller → it |
 | `Witness` | `["witness", key]` | IDL | ~0.0015 + bond | the witness key → its owner |
 | `Tab` | `["tab", owner, id u64]` | IDL | ~0.0035 + deposit | owner → owner |
@@ -67,8 +67,8 @@ All Anchor accounts (8-byte discriminator first; fields in the IDL). Rent at 6,9
 `BatchLog` layout (launch RING = 1024, CRING = 64; quick test build RING = 16, CRING = 8): discriminator 8 · header 64 (`notary` 32,
 `ring_len` u32, `cring_len` u32, reserved 24) · RING batch entries at `72 + (seq % RING)·88`: `seq u64 @0 · root [32] @8 · size u32 @40 ·
 cosigns u8 @44 · state u8 @45 (1 posted) · pad 2 · posted_slot u64 @48 · signers_hash [32] @56` · then CRING cosign entries at
-`72 + RING·88 + (seq % CRING)·80`:
-`seq u64 @0 · signers [u32; 16] @8 (witness indexes in cosign order) · n u8 @72 · earned u8 @73 · pad 6`. A ring slot is overwritten only
+`72 + RING·88 + (seq % CRING)·88`:
+`seq u64 @0 · signers [u32; 16] @8 (witness indexes in cosign order) · n u8 @72 · earned u8 @73 · pad 6 · budget u64 @80`. A ring slot is overwritten only
 after the epoch of its old batch is folded (`FoldFirst`); epochs ≤ RING/2 batches.
 
 ## §2 Instructions, caps, errors, return data
@@ -76,7 +76,7 @@ The IDL is the list (args, accounts, errors, events). Rules that are not visible
 - **Params** (`Config.params`, launch values / hard caps): fee_per_call 50,000 / ≤ 5,000,000 · split 5500/1500/2000/1000 bps (sum 10,000,
   fidelity ≥ 1,000, witness ≥ 500, treasury ≤ 2,000) · exempt_quota 2,000 / ≤ 100,000 · holder_min 1,000,000 whole tokens · exempt_slots,
   day_slots 216,000 · tab deposit 0.001..100 SOL (cap 1,000) · max_settle 1 SOL · close_delay 9,000 · batch_slots 150 · max_leaves 4,096 /
-  ≤ 16,384 · max_merge_slots 600 · cosign_window 1,500 · cosign_k 7 · witness_quorum 3 · cosign_bps 10 · epoch_batches 576 (64..RING/2) ·
+  ≤ 16,384 · max_merge_slots 600 · cosign_window 1,500 · cosign_k 7 · witness_quorum 3 · epoch_batches 512 (64..RING/2, AP-30) ·
   measurement_delay 216,000 · notary_delay 9,000 (floors 9,000) · vouch_quorum 2 · fault_bps 1,000 (≤ 2,500) · fault_cap 10 SOL (0.1..100) ·
   bond_target 2 SOL · unbond_slots 432,000 · witness_bond 0.1 SOL · witness_unbond 216,000 · vouch_min_bond 0.1 SOL · vouch_age 432,000 ·
   vouch_weight_cap 1 SOL · vouch_quorum_bond 0.2 SOL. A tab keeps its fee from its opening (a cut reaches it, a rise does not); a notary
@@ -90,7 +90,9 @@ The IDL is the list (args, accounts, errors, events). Rules that are not visible
   verify. On every proof the notary's bond and unwithdrawn ops earnings move into the Fidelity Fund, then the bounty
   `min(fault_cap, fund_before·fault_bps, forfeited)` is paid from the fund: the fund never shrinks on a fault; a notary with nothing to
   forfeit yields no bounty.
-- **Witness pay** (AP-26): an earning cosign (first cosign_k) is credited `pool_free·cosign_bps/10,000 · min(size, max_leaves)/max_leaves`.
+- **Witness pay** (AP-26): the witness share of every settle accrues to the settling notary (`Notary.witness_accrued`); each batch it
+  posts takes all of it as the batch's budget (cosign entry); each of the first cosign_k cosigners earns budget / cosign_k. A batch posted
+  with nothing settled since pays witnesses 0; the unearned rest returns to the notary's accrual when the cosign entry is reused.
 - **`verify` return data** (Borsh `VerifyResult`, set by the program, read it with `get_return_data` and **check the program id**):
   version u8 · leaf [32] · grade u8 (the Notary's registered grade) · notary · notary_faulted bool · batch_seq u64 · leaf_index u32 ·
   batch_size u32 · after_slot u64 · before_slot u64 (posted slot) · witnesses u8 · witnessed bool (≥ witness_quorum) ·
@@ -148,3 +150,5 @@ Changes:
   authentication of post_batch/settle, AP-11/12/13/14/15/24/26.
 - 2026-12-02 · program · batch leaf v2 `APOSTILLE-BATCH-2` with signers_hash (FZ-04); ring entry 88 B; cosign ring 64; verify returns
   signers_hash.
+- 2026-12-02 · program · AP-30 epoch_batches 512 at launch (≤ RING/2); AP-26 witness budget per batch from settled fees (cosign_bps gone);
+  cosign entry 88 B with budget; BatchLog 95,816 B.

@@ -379,8 +379,8 @@ pub mod apostille {
     }
 
     /// A witness cosigns batch `seq` within `cosign_window`, showing the receipt at the sample index derived from the root and its key
-    /// (proof it fetched the batch data). The first `cosign_k` cosigners each earn `cosign_bps` of the witness pool's free lamports,
-    /// scaled by the batch's size over `max_leaves` (AP-26: tiny batches earn in proportion, so posting many cannot drain the pool).
+    /// (proof it fetched the batch data). The first `cosign_k` cosigners each earn budget / cosign_k of the batch's witness budget
+    /// (AP-26: fees this notary actually settled since its previous batch).
     pub fn cosign(ctx: Context<Cosign>, seq: u64, receipt: Vec<u8>, proof: Vec<[u8; 32]>) -> Result<()> {
         let slot = now()?;
         let p = ctx.accounts.config.params;
@@ -410,8 +410,7 @@ pub mod apostille {
         if c.earned < p.cosign_k {
             c.earned += 1;
             let pool = &mut ctx.accounts.witness_pool;
-            let full = mul_bps(free_of(pool)?, p.cosign_bps as u64);
-            credit = ((full as u128 * e.size.min(p.max_leaves) as u128) / p.max_leaves.max(1) as u128) as u64;
+            credit = (c.budget / p.cosign_k as u64).min(free_of(pool)?);
             pool.owed += credit;
             w.earned += credit;
         }
@@ -463,7 +462,15 @@ pub mod apostille {
             require!(old.seq / (n.epoch_batches as u64) < n.epochs_folded, E::FoldFirst);
         }
         log::put(&mut d, &log::Entry { seq, root, size, cosigns: 0, posted: true, posted_slot: slot, signers_hash: [0u8; 32] });
-        log::cput(&mut d, seq, &log::CEntry { seq, ..Default::default() });
+        // the cosign entry this batch reuses: what its batch's cosigners left unearned goes back to the notary's accrual
+        let prev = log::cget(&d, seq);
+        if prev.budget > 0 {
+            let k = c.params.cosign_k.max(1) as u64;
+            n.witness_accrued += prev.budget - (prev.budget / k) * prev.earned.min(c.params.cosign_k) as u64;
+        }
+        let budget = n.witness_accrued;
+        n.witness_accrued = 0;
+        log::cput(&mut d, seq, &log::CEntry { seq, budget, ..Default::default() });
         n.next_seq += 1;
         n.leaves += size as u64;
         c.counters.batches += 1;
@@ -818,6 +825,7 @@ pub mod apostille {
             pool.inflow += part;
         }
         let nt = &mut a.notary;
+        nt.witness_accrued += parts[1];
         ext::shift(&tab_info, &nt.to_account_info(), parts[0])?;
         let to_bond = parts[0].min(p.bond_target.saturating_sub(nt.bond));
         nt.bond += to_bond;

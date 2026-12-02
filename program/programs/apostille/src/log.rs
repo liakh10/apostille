@@ -1,9 +1,10 @@
 //! The BatchLog's raw entries (CONTRACT §1). After the 8-byte discriminator and the 64-byte header come `RING` batch entries of 88
-//! bytes (slot `seq % RING`), then `CRING` cosign entries of 80 bytes (slot `seq % CRING`). All integers little-endian.
+//! bytes (slot `seq % RING`), then `CRING` cosign entries of 88 bytes (slot `seq % CRING`). All integers little-endian.
 //!
 //! batch entry:  seq u64 @0 · root [32] @8 · size u32 @40 · cosigns u8 @44 · state u8 @45 (1 = posted) · pad 2 · posted_slot u64 @48 ·
 //!               signers_hash [32] @56
-//! cosign entry: seq u64 @0 · signers [u32; 16] @8 (witness indexes) · n u8 @72 · earned u8 @73 · pad 6
+//! cosign entry: seq u64 @0 · signers [u32; 16] @8 (witness indexes) · n u8 @72 · earned u8 @73 · pad 6 · budget u64 @80 (the batch's
+//!               witness budget, split among its first cosign_k cosigners)
 
 use anchor_lang::prelude::*;
 
@@ -30,6 +31,7 @@ pub struct CEntry {
     pub signers: [u32; COSIGN_SLOTS],
     pub n: u8,
     pub earned: u8,
+    pub budget: u64,
 }
 
 fn u64_at(d: &[u8], at: usize) -> u64 {
@@ -88,7 +90,7 @@ pub fn cget(d: &[u8], seq: u64) -> CEntry {
     for (i, s) in signers.iter_mut().enumerate() {
         *s = u32_at(d, at + 8 + 4 * i);
     }
-    CEntry { seq: u64_at(d, at), signers, n: d[at + 72], earned: d[at + 73] }
+    CEntry { seq: u64_at(d, at), signers, n: d[at + 72], earned: d[at + 73], budget: u64_at(d, at + 80) }
 }
 
 pub fn cput(d: &mut [u8], seq: u64, c: &CEntry) {
@@ -100,4 +102,5 @@ pub fn cput(d: &mut [u8], seq: u64, c: &CEntry) {
     d[at + 72] = c.n;
     d[at + 73] = c.earned;
     d[at + 74..at + 80].fill(0);
+    d[at + 80..at + 88].copy_from_slice(&c.budget.to_le_bytes());
 }
