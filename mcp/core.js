@@ -81,6 +81,8 @@ export function configFromEnv(env = process.env) {
     programId: env.APOSTILLE_PROGRAM_ID || null,
     domain: env.APOSTILLE_DOMAIN || null,
     rpc: env.APOSTILLE_RPC || null,
+    // a fee-payer keypair file: lets seal_call put the notary's reservation on chain when the gateway answers 402 tab_reserve
+    payerFile: env.APOSTILLE_PAYER || null,
     maxTokens: Number(env.APOSTILLE_MCP_MAX_TOKENS || 4096),
     providerKeys: {
       anthropic: env.ANTHROPIC_API_KEY || null,

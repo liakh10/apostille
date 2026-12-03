@@ -142,15 +142,47 @@ the agent: `APOSTILLE_GATEWAY`, `APOSTILLE_TAB`, `ANTHROPIC_API_KEY` or `OPENAI_
 ## Tabs and tokens
 
 A tab is an on-chain deposit that pays the per-call fee; holders of 1,000,000 $APOSTILLE seal for free inside a daily quota.
-The gateway never sees your wallet: you open the tab once, then a throwaway session key signs short-lived tokens. A notary admits
-calls only up to what it has reserved of the deposit on chain (its signed reservation, posted by any payer), so two notaries can never
-spend the same lamports; `apostille tab show <tab> --rpc <url>` prints what each notary holds and what is still unreserved.
+The gateway never sees your wallet: you open the tab once, then a throwaway session key signs short-lived tokens.
 
 ```sh
 npx apostille tab session                                  # ~/.config/apostille/session.json (chmod 600); prints the pubkey and its hash
+npx apostille tab open --owner <wallet> --id 0 --deposit <lamports> --cap <lamports>     # prints open_tab for your wallet to sign
 npx apostille tab token --tab <tab address> --expires <slot> --program-id <program id> --domain <cluster genesis hash>
-npx apostille tab show <tab address>                      # deposit, settled, remaining, calls
+npx apostille tab reserve --payer fee-payer.json --rpc <rpc>                             # once after open or top-up (see below)
+npx apostille tab show <tab address> [--rpc <rpc>]        # deposit, settled, remaining, what each notary holds, calls
 ```
+
+### The first paid call: reserve
+
+A notary serves paid calls only inside what it has reserved of the tab's deposit on chain, so two notaries can never spend the same
+lamports. Right after `open_tab` or `top_up` no reservation exists yet, and a paid call answers **402 with the header
+`Apostille-Error: tab_reserve`** (nothing is sent to the provider). The fix is one transaction that any payer may send:
+
+1. `GET <gateway>/reserve` with your tab token (`Apostille-Tab` header) returns the notary's signed cumulative reservation
+   (`reserved`, `generation`, `reserve_sig`; `needed: false` when it already holds enough).
+2. Send `reserve` with the Ed25519 instruction right before it. The SDK rebuilds the 131-byte message itself and checks the notary's
+   signature before anything is sent.
+
+```sh
+npx apostille tab reserve --payer fee-payer.json --rpc <rpc>       # sends it; without --payer it prints the two instructions
+npx apostille wrap --payer fee-payer.json --rpc <rpc> -- <command>  # does it before starting the command
+```
+
+```js
+import { reservingFetch, payerSender, httpRpc } from "@apostille/sdk";
+const fetchWithReserve = reservingFetch({ gateway, tabToken, programId, domain, send: payerSender({ rpc: httpRpc(RPC), payerSecretKey }) });
+const client = new Anthropic({ fetch: fetchWithReserve, defaultHeaders: { "Apostille-Tab": tabToken } });   // any SDK that takes a fetch
+```
+
+`reservingFetch` runs that round on a 402 `tab_reserve` and repeats the call once (`recipes/js/reserve.mjs`, tested against the real
+gateway). `send` is any function that signs and sends instructions: a wallet adapter, web3.js, or `payerSender` with a fee-payer key.
+The fee payer only pays the transaction fee: use a small dedicated key. With the gateway's defaults one reservation covers about 200
+calls and the next step is offered when about 50 are left; the settler posts it together with its settles, so in steady state you do
+nothing. The MCP
+server does the same when `APOSTILLE_PAYER`, `APOSTILLE_RPC` and `APOSTILLE_DOMAIN` are set. `402 tab_empty` means the deposit is
+used up or held by other notaries: top up.
+
+### Token bytes
 
 Token bytes: `base64url(tab ‖ session_pubkey ‖ u64 expires_slot ‖ signature)`, the signature over
 `"APOSTILLE-TAB-2" ‖ program_id ‖ domain ‖ tab ‖ session_pubkey ‖ expires_slot` (domain = the cluster's genesis hash), so a token

@@ -14,6 +14,7 @@ first as a promise, then, after the batch closes, inside the notary's signed hea
 | OpenAI SDK (Python) | `py/openai_sdk.py` |
 | LlamaIndex (Python) | `py/llamaindex.py` |
 | LangChain (Python) | `py/langchain_py.py` |
+| First paid call on a fresh tab: 402 `tab_reserve` → reserve on chain → repeat (`reservingFetch` + `payerSender`) | `js/reserve.mjs` |
 | Claude Code env, Cursor path token | in `test/recipes.test.mjs` |
 | Eliza (`@elizaos/plugin-anthropic` 2.x settings) | in `test/recipes.test.mjs` |
 | Solana Agent Kit v2 plugin | `solana-agent-kit/apostille-plugin.mjs` |

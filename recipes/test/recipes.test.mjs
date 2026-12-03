@@ -15,7 +15,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "..");
 const PY = path.join(root, ".venv", "bin", "python");
 const DUMMY = { ANTHROPIC_API_KEY: "sk-ant-recipe-dummy-0000000000", OPENAI_API_KEY: "sk-recipe-dummy-0000000000" };
-let up, rpc, g, client, token;
+let up, rpc, g, client, token, freshTab, freshToken;
 const sealed = []; // every id a recipe produced
 
 before(async () => {
@@ -26,7 +26,15 @@ before(async () => {
   // a funded tab in the gateway's tab file and a session-key token for it, exactly what a user gets from `apostille tab token`
   const session = await sdk.newSessionKey();
   const tab = sdk.encodeBase58(new Uint8Array(32).fill(0x5a));
-  fs.writeFileSync(g.tabsFile, JSON.stringify({ [tab]: { session_key_hash: await sdk.sessionKeyHash(session.publicKey), deposit: "1000000000", settled: "0", daily_cap: "500000000", exempt_until_slot: "0" } }));
+  // a second, fresh tab: funded, but no notary holds a reservation on it yet (the state right after open_tab on chain)
+  const session2 = await sdk.newSessionKey();
+  freshTab = sdk.encodeBase58(new Uint8Array(32).fill(0x5b));
+  const noMeter = { notary: 0, paid: "0", exempt: "0", tokens_in: "0", tokens_out: "0", reserved: "0", charged: "0" };
+  fs.writeFileSync(g.tabsFile, JSON.stringify({
+    [tab]: { session_key_hash: await sdk.sessionKeyHash(session.publicKey), deposit: "1000000000", settled: "0", daily_cap: "500000000", exempt_until_slot: "0" },
+    [freshTab]: { session_key_hash: await sdk.sessionKeyHash(session2.publicKey), deposit: "1000000000", settled: "0", daily_cap: "500000000", opened_slot: "4000", meters: [noMeter, noMeter, noMeter, noMeter] },
+  }));
+  freshToken = await sdk.makeTabToken({ programId: PROGRAM_ID, domain: DOMAIN, tab: freshTab, expiresSlot: 10_000_000, sessionSecretKey: session2.seed });
   token = await sdk.makeTabToken({ programId: PROGRAM_ID, domain: DOMAIN, tab, expiresSlot: 10_000_000, sessionSecretKey: session.seed });
 });
 after(async () => {
@@ -141,6 +149,56 @@ test("recipe: Solana Agent Kit plugin (seal + verify actions)", async () => {
   assert.equal(v.status, "success");
   assert.equal(v.valid, true);
   assert.throws(() => seal.schema.parse({}));
+});
+
+test("recipe js/reserve.mjs: a fresh tab answers 402 tab_reserve; the notary's reservation goes on chain; the call is repeated and sealed", async () => {
+  const { fakeChainRpc, key } = await import("../../sdk/test/lab.mjs");
+  // before any reservation: refused with the header, nothing goes upstream
+  const seen = up.seen.length;
+  const refused = await fetch(`${g.url}/anthropic/v1/messages`, { method: "POST", headers: { "content-type": "application/json", "x-api-key": DUMMY.ANTHROPIC_API_KEY, "apostille-tab": freshToken }, body: JSON.stringify({ model: "claude-haiku-5-5", max_tokens: 8, messages: [{ role: "user", content: "hi" }] }) });
+  assert.equal(refused.status, 402);
+  assert.equal(refused.headers.get("apostille-error"), "tab_reserve");
+  assert.equal(sdk.isTabReserve(refused), true);
+  await refused.arrayBuffer();
+  assert.equal(up.seen.length, seen, "nothing was sent to the provider");
+  // the lab chain checks the transaction like the program's `reserve` and then holds the reservation (here: the gateway's tab file)
+  const chain = await fakeChainRpc({
+    programId: PROGRAM_ID, domain: DOMAIN,
+    onReserve: (r) => {
+      assert.equal(r.notary, g.notary.pubB58);
+      assert.equal(r.tab, freshTab);
+      const all = JSON.parse(fs.readFileSync(g.tabsFile, "utf8"));
+      assert.equal(String(r.generation), all[freshTab].opened_slot);
+      all[freshTab].meters[0] = { ...all[freshTab].meters[0], notary: 1, reserved: r.reserved.toString() };
+      fs.writeFileSync(g.tabsFile, JSON.stringify(all));
+    },
+  });
+  const payer = await key(7);
+  const payerFile = path.join(g.dir, "fee-payer.json");
+  fs.writeFileSync(payerFile, JSON.stringify([...payer.seed, ...sdk.decodeBase58(payer.address)]), { mode: 0o600 });
+  try {
+    const env = { ...sdk.wrapEnv({ gateway: g.url, tabToken: freshToken }), APOSTILLE_PROGRAM_ID: PROGRAM_ID, APOSTILLE_DOMAIN: DOMAIN, APOSTILLE_RPC: chain.url, APOSTILLE_PAYER: payerFile };
+    const r = await run(process.execPath, ["js/reserve.mjs"], env);
+    assert.equal(r.code, 0, r.stderr);
+    const out = lastJson(r.stdout);
+    assert.ok(out.text);
+    assert.deepEqual(out.reserved, [{ sent: true, added: "10000000", notary: g.notary.pubB58 }]);
+    assert.deepEqual([chain.state.sent, chain.state.reserves[0].payer, chain.state.reserves[0].reserved], [1, payer.address, 10_000_000n]);
+    const b = await checkId(out.id, "js/reserve.mjs");
+    assert.equal(b.receipt.tab, freshTab);
+    // the offer is the gateway's own: GET /reserve now says nothing more is needed
+    const offer = await sdk.fetchReserveOffer({ gateway: g.url, tabToken: freshToken });
+    assert.deepEqual([offer.needed, offer.held], [false, "10000000"]);
+    // from here every client on this tab just works: a second run sends no reserve
+    const r2 = await run(process.execPath, ["js/reserve.mjs"], env);
+    assert.deepEqual(lastJson(r2.stdout).reserved, []);
+    assert.equal(chain.state.sent, 1);
+    await checkId(lastJson(r2.stdout).id, "js/reserve.mjs (second run)");
+    // GET /reserve needs the tab token
+    await assert.rejects(sdk.fetchReserveOffer({ gateway: g.url, tabToken: "" }), (e) => e.status === 401);
+  } finally {
+    await chain.close();
+  }
 });
 
 test("MCP seal_call and verify_receipt against the real gateway", async () => {

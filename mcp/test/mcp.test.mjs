@@ -145,6 +145,49 @@ test("a wrong key: the gateway's error comes back without the key in it", async 
   assert.ok(!r.result.content[0].text.includes("sk-wrong-key-123456"), "key echoed by upstream is scrubbed");
 });
 
+test("seal_call on a fresh tab: 402 tab_reserve → the notary's reservation is sent with the fee payer → the call is repeated once", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const { DOMAIN: LAB_DOMAIN, key, fakeGateway, fakeChainRpc } = await import("../../sdk/test/lab.mjs");
+  const notary = await key(1), session = await key(2), payer = await key(7);
+  const tab = sdk.encodeBase58(new Uint8Array(32).fill(0x5a));
+  const token = await sdk.makeTabToken({ programId: sdk.PROGRAM_ID, domain: LAB_DOMAIN, tab, expiresSlot: 10n ** 9n, sessionSecretKey: session.seed });
+  const g = await fakeGateway({ notary, tab });
+  const chain = await fakeChainRpc({ onReserve: (r) => { g.state.reserved = r.reserved; } });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "apostille-mcp-"));
+  const payerFile = path.join(dir, "payer.json");
+  fs.writeFileSync(payerFile, JSON.stringify([...payer.seed, ...sdk.decodeBase58(payer.address)]), { mode: 0o600 });
+  const call = async (config) => (await handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "seal_call", arguments: { model: "claude-haiku-5-5", prompt: "hi" } } }, await localBackend(w.source, config))).result;
+  const base = { gateway: g.url, tabToken: token, providerKeys: { anthropic: FAKE_KEY } };
+  try {
+    // no payer configured: a clear instruction, nothing sent
+    let r = await call(base);
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /HTTP 402 tab_reserve: .* `apostille tab reserve --payer/);
+    assert.equal(chain.state.sent, 0);
+    // with APOSTILLE_PAYER + APOSTILLE_RPC + APOSTILLE_DOMAIN (configFromEnv names): reserve, then the answer
+    const cfg = configFromEnv({ APOSTILLE_GATEWAY: g.url, APOSTILLE_TAB: token, APOSTILLE_DOMAIN: LAB_DOMAIN, APOSTILLE_RPC: chain.url, APOSTILLE_PAYER: payerFile, ANTHROPIC_API_KEY: FAKE_KEY });
+    r = await call(cfg);
+    assert.equal(r.isError, false, r.content[0].text);
+    assert.match(r.content[0].text, /^ok\n\n---\nSealed by Apostille: receipt id1/);
+    assert.deepEqual([chain.state.sent, chain.state.reserves[0].payer, g.state.reserved, g.state.calls], [1, payer.address, 10_000_000n, 1]);
+    assert.ok(!JSON.stringify(r).includes(sdk.toHex(payer.seed)) && !JSON.stringify(r).includes(FAKE_KEY));
+    r = await call(cfg);
+    assert.equal(r.isError, false);
+    assert.equal(chain.state.sent, 1, "no second reserve while the notary holds enough");
+    // the wrong cluster: the offer does not verify, the tool says so, nothing is sent
+    g.state.reserved = 0n;
+    r = await call({ ...cfg, domain: sdk.MAINNET_DOMAIN });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /reserve failed: reserve offer: the gateway's message is not the reserve message/);
+    assert.equal(chain.state.sent, 1);
+  } finally {
+    await g.close();
+    await chain.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("protocol edges: versions, batches, unknown tool, bad JSON, GET, rate limit", async () => {
   const backend = await localBackend(w.source, {});
   const init = await handleMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } }, backend);

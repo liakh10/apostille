@@ -15,6 +15,8 @@ key and are labelled.
 - Any command: `npx apostille wrap --gateway https://api.apostille.ai --tab <token> -- <command>`
 - Claude Code: `ANTHROPIC_BASE_URL=https://api.apostille.ai/anthropic` and `ANTHROPIC_CUSTOM_HEADERS="Apostille-Tab: <token>"`
 - Response headers: `Apostille-Id`, `Apostille-Salt` (keep it: it proves the content later), `Apostille-Receipt`.
+- A fresh or topped-up tab answers `402` with `Apostille-Error: tab_reserve` until the notary's reservation is on chain: run
+  `npx apostille tab reserve --payer <fee-payer keypair> --rpc <rpc>` once (any payer may send it), or use `reservingFetch` from the SDK.
 
 ## Verify
 - Receipt page: https://apostille.ai/r/<id>

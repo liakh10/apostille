@@ -140,6 +140,58 @@ test("tab show --rpc and notary --rpc read the chain accounts (reservations per 
   }
 });
 
+test("tab reserve: the gateway's signed reservation goes on chain with a fee payer; without one the checked instructions are printed; wrap does it first", async () => {
+  const { DOMAIN: LAB_DOMAIN, key, fakeGateway, fakeChainRpc } = await import("../../sdk/test/lab.mjs");
+  const notary = await key(1), session = await key(2), payer = await key(7);
+  const tab = sdk.encodeBase58(new Uint8Array(32).fill(0x5a));
+  const token = await sdk.makeTabToken({ programId: sdk.PROGRAM_ID, domain: LAB_DOMAIN, tab, expiresSlot: 10n ** 9n, sessionSecretKey: session.seed });
+  const g = await fakeGateway({ notary, tab });
+  const chain = await fakeChainRpc({ onReserve: (r) => { g.state.reserved = r.reserved; } });
+  const payerFile = path.join(tmp, "payer.json");
+  fs.writeFileSync(payerFile, JSON.stringify([...payer.seed, ...sdk.decodeBase58(payer.address)]), { mode: 0o600 });
+  const base = ["--gateway", g.url, "--tab", token, "--domain", LAB_DOMAIN];
+  try {
+    // no payer: instructions for a wallet, nothing sent
+    let r = await run(["tab", "reserve", ...base]);
+    assert.equal(r.code, 0, r.stderr);
+    let j = JSON.parse(r.stdout);
+    assert.deepEqual([j.tab, j.notary, j.needed, j.added, j.instructions.length], [tab, notary.address, true, "10000000", 2]);
+    assert.equal(j.instructions[0].programId, sdk.ED25519_PROGRAM_ID);
+    assert.equal(chain.state.sent, 0);
+    // wrap with a payer: the reservation is placed before the child starts, the child runs with the env
+    r = await run(["wrap", ...base, "--payer", payerFile, "--rpc", chain.url, "--", process.execPath, "-e", "console.log(process.env.ANTHROPIC_BASE_URL)"]);
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stderr, /apostille: reserved 10000000 lamports of the tab for notary /);
+    assert.equal(r.stdout.trim(), `${g.url}/anthropic`);
+    assert.deepEqual([chain.state.sent, chain.state.reserves[0].payer, chain.state.reserves[0].tab, g.state.reserved], [1, payer.address, tab, 10_000_000n]);
+    assert.ok(!r.stderr.includes(sdk.toHex(payer.seed)));
+    // again: nothing needed, nothing sent
+    r = await run(["tab", "reserve", ...base, "--payer", payerFile, "--rpc", chain.url]);
+    j = JSON.parse(r.stdout);
+    assert.deepEqual([j.needed, j.sent, j.signature], [false, false, null]);
+    assert.equal(chain.state.sent, 1);
+    // a fresh tab again, sent by `tab reserve` itself (env form)
+    g.state.reserved = 0n;
+    r = await run(["tab", "reserve"], { APOSTILLE_GATEWAY: g.url, APOSTILLE_TAB: token, APOSTILLE_DOMAIN: LAB_DOMAIN, APOSTILLE_PAYER: payerFile, APOSTILLE_RPC: chain.url });
+    j = JSON.parse(r.stdout);
+    assert.deepEqual([j.needed, j.sent, j.reserved], [true, true, "10000000"]);
+    assert.equal(chain.state.sent, 2);
+    // the wrong cluster: the offer is refused before anything is sent
+    g.state.reserved = 0n;
+    r = await run(["tab", "reserve", "--gateway", g.url, "--tab", token, "--domain", sdk.MAINNET_DOMAIN, "--payer", payerFile, "--rpc", chain.url]);
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /not the reserve message/);
+    assert.equal(chain.state.sent, 2);
+    assert.equal((await run(["tab", "reserve", "--gateway", g.url])).code, 2);
+    // wrap without a payer still runs the child (the first paid call may then answer 402 tab_reserve)
+    r = await run(["wrap", ...base, "--", process.execPath, "-e", "process.exit(4)"]);
+    assert.equal(r.code, 4);
+  } finally {
+    await g.close();
+    await chain.close();
+  }
+});
+
 test("stats, census, help, unknown command", async () => {
   assert.equal(JSON.parse((await run(["stats"])).stdout).calls_logged, 8);
   assert.ok(JSON.parse((await run(["census", "--window", "all"])).stdout).rows.length > 0);

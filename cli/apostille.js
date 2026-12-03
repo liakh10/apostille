@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 // apostille: the command line for Apostille receipts.
 //   apostille verify <id | bundle.json> [--salt <hex> --request <file> --response <file>] [--rpc <url>] [--json]
-//   apostille wrap [--gateway <url>] [--tab <token>] [--path] [--publish] -- <command> [args…]
+//   apostille wrap [--gateway <url>] [--tab <token>] [--path] [--publish] [--payer <file> --rpc <url>] -- <command> [args…]
 //   apostille env  [--gateway <url>] [--tab <token>] [--path] [--publish]        print `export` lines for a shell
 //   apostille tab session [--out <file>]                                         a new session key (file chmod 600; prints only the pubkey + hash)
 //   apostille tab token --tab <address> --expires <slot> [--session <file>] [--domain <genesis hash>]   a tab token (TAB-2)
+//   apostille tab reserve [--payer <keypair file> --rpc <url>]                    after open/top-up: the notary's signed reservation
+//                                                                                  from the gateway, sent on chain (or printed for a wallet)
 //   apostille tab show [<address>] [--rpc <url>]                                 the tab's balance, reservations per notary, usage
 //   apostille notary <notary key> --rpc <url>                                    a notary's registered grade, status and fault seq
 //   apostille tab open --owner <address> --id <n> --deposit <lamports> --cap <lamports> [--session <file>] [--min-grade A|B]
 //                                                                                  prints the open_tab instruction (JSON) for your wallet to sign
 //   apostille receipt <id> · apostille stats · apostille census [--window day|week|all]
 //   apostille mcp                                                                run the MCP server over stdio
-// Env: APOSTILLE_API (default http://127.0.0.1:5892/v1), APOSTILLE_GATEWAY, APOSTILLE_TAB, APOSTILLE_PROGRAM_ID, APOSTILLE_DOMAIN.
+// Env: APOSTILLE_API (default http://127.0.0.1:5892/v1), APOSTILLE_GATEWAY, APOSTILLE_TAB, APOSTILLE_PROGRAM_ID, APOSTILLE_DOMAIN,
+//      APOSTILLE_RPC, APOSTILLE_PAYER (a fee-payer keypair file: it only pays for `reserve`, never use a wallet that holds funds).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -50,6 +53,18 @@ const env = process.env;
 const apiBase = (f) => f.api ?? env.APOSTILLE_API ?? "http://127.0.0.1:5892/v1";
 const client = (f) => new sdk.ApostilleClient({ api: apiBase(f), programId: f["program-id"] ?? env.APOSTILLE_PROGRAM_ID, domain: f.domain ?? env.APOSTILLE_DOMAIN, gateway: f.gateway ?? env.APOSTILLE_GATEWAY });
 const readJsonArg = (v) => (v === undefined ? undefined : fs.existsSync(v) ? JSON.parse(fs.readFileSync(v, "utf8")) : JSON.parse(v));
+
+/** What a reserve round needs: gateway, tab token, cluster domain; with --payer and --rpc it can also send. */
+async function reserveOpts(f) {
+  const gateway = f.gateway ?? env.APOSTILLE_GATEWAY;
+  const tabToken = f.tab && f.tab !== true ? f.tab : env.APOSTILLE_TAB;
+  const domain = f.domain ?? env.APOSTILLE_DOMAIN;
+  const programId = f["program-id"] ?? env.APOSTILLE_PROGRAM_ID ?? sdk.PROGRAM_ID;
+  const payerFile = f.payer ?? env.APOSTILLE_PAYER;
+  const rpcUrl = f.rpc ?? env.APOSTILLE_RPC;
+  const send = payerFile && payerFile !== true && rpcUrl ? sdk.payerSender({ rpc: sdk.httpRpc(rpcUrl), payerSecretKey: await readSession(payerFile) }) : null;
+  return { gateway, tabToken, domain, programId, send };
+}
 
 function wrapOpts(f) {
   const tab = f.tab ?? env.APOSTILLE_TAB;
@@ -103,6 +118,16 @@ async function main() {
     case "wrap": {
       if (!rest || rest.length === 0) die("usage: apostille wrap [--gateway <url>] [--tab <token>] -- <command> [args…]");
       const extra = sdk.wrapEnv(wrapOpts(f));
+      // a fresh or topped-up tab: put the notary's reservation on chain first, so the child's first paid call is not a 402 tab_reserve
+      const ro = await reserveOpts(f);
+      if (ro.send && ro.tabToken && ro.domain) {
+        try {
+          const r = await sdk.ensureReserve(ro);
+          if (r.sent) process.stderr.write(`apostille: reserved ${r.offer.added} lamports of the tab for notary ${r.offer.notary} (${r.signature})\n`);
+        } catch (e) {
+          process.stderr.write(`apostille: reserve not done (${e.message}); a paid call may answer 402 tab_reserve\n`);
+        }
+      }
       const child = spawn(rest[0], rest.slice(1), { stdio: "inherit", env: { ...process.env, ...extra } });
       child.on("exit", (code, sig) => process.exit(sig ? 1 : code ?? 0));
       child.on("error", (e) => die(`${rest[0]}: ${e.message}`, 127));
@@ -140,6 +165,20 @@ async function main() {
         out(JSON.stringify({ tab, session_pubkey: pub, instruction: { programId: ix.programId, keys: ix.keys, data_base64: sdk.toBase64(ix.data) }, note: "sign and send with your wallet; this CLI never holds a wallet key" }, null, 2));
         return;
       }
+      if (sub === "reserve") {
+        const ro = await reserveOpts(f);
+        if (!ro.gateway || !ro.tabToken || !ro.domain) die("usage: apostille tab reserve --gateway <url> --tab <token> --domain <genesis hash> [--payer <keypair file> --rpc <url>]");
+        if (ro.send) {
+          const r = await sdk.ensureReserve(ro);
+          out(JSON.stringify({ tab: r.offer.tab, notary: r.offer.notary, needed: r.needed, sent: r.sent, signature: r.signature ?? null, reserved: r.offer.reserved ?? null, added: r.offer.added ?? null, held: r.offer.held, free: r.offer.free }, null, 2));
+          return;
+        }
+        // no payer: print the checked instructions for any wallet to send (any payer may submit a reserve)
+        const offer = await sdk.fetchReserveOffer(ro);
+        const ixs = await sdk.reserveInstructions(offer, { programId: ro.programId, domain: ro.domain, expectTab: sdk.parseTabToken(ro.tabToken).tab });
+        out(JSON.stringify({ tab: offer.tab, notary: offer.notary, needed: offer.needed, reserved: offer.reserved ?? null, added: offer.added ?? null, held: offer.held, free: offer.free, instructions: ixs.map((i) => ({ programId: i.programId, keys: i.keys, data_base64: sdk.toBase64(i.data) })), note: offer.needed ? "send both instructions in one transaction, in this order; any payer may submit them" : "the notary holds enough: nothing to send" }, null, 2));
+        return;
+      }
       if (sub === "show") {
         let addr = pos[1];
         if (!addr && env.APOSTILLE_TAB) addr = sdk.parseTabToken(env.APOSTILLE_TAB).tab;
@@ -155,7 +194,7 @@ async function main() {
         out(JSON.stringify(await client(f).tab(addr), null, 2));
         return;
       }
-      die("usage: apostille tab session | token | show");
+      die("usage: apostille tab session | token | open | reserve | show");
     }
     case "notary": {
       const rpcUrl = f.rpc ?? env.APOSTILLE_RPC;
@@ -182,7 +221,7 @@ async function main() {
     case undefined:
     case "help":
     case "--help":
-      out(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => l.startsWith("//")).slice(0, 16).map((l) => l.slice(3)).join("\n"));
+      out(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => l.startsWith("//")).slice(0, 20).map((l) => l.slice(3)).join("\n"));
       return;
     default:
       die(`unknown command ${cmd} (apostille help)`);

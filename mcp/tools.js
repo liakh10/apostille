@@ -1,5 +1,6 @@
 // The Apostille MCP tools (CONTRACT §10). Reads go through a backend that speaks /v1 (in-process router or a deployed API);
 // seal_call goes through the gateway with the caller's own provider key, which this process reads from its env and never echoes.
+import fs from "node:fs";
 import * as sdk from "../sdk/dist/index.js";
 
 export class ToolError extends Error {}
@@ -169,6 +170,13 @@ export async function callTool(name, args = {}, backend) {
   throw new ToolError(`unknown tool ${name}`);
 }
 
+function readKeyFile(file) {
+  const raw = fs.readFileSync(file, "utf8").trim();
+  const bytes = raw.startsWith("[") ? Uint8Array.from(JSON.parse(raw)) : sdk.fromHex(raw);
+  if (bytes.length !== 32 && bytes.length !== 64) throw new ToolError("APOSTILLE_PAYER: expected a Solana keypair file (64 bytes) or a 32-byte seed in hex");
+  return bytes;
+}
+
 const KEY_ENV = { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", openrouter: "OPENROUTER_API_KEY", xai: "XAI_API_KEY", google: "GEMINI_API_KEY" };
 
 async function sealCall(args, backend) {
@@ -195,12 +203,26 @@ async function sealCall(args, backend) {
     headers.authorization = `Bearer ${key}`;
     body = { model: args.model, max_tokens: maxTokens, messages: [...(args.system ? [{ role: "system", content: args.system }] : []), { role: "user", content: args.prompt }] };
   }
+  // a fresh or topped-up tab: on 402 tab_reserve, fetch the notary's signed reservation, send it with the fee payer, repeat once
+  let call = f;
+  const canReserve = cfg.tabToken && cfg.domain && (cfg.send || (cfg.payerFile && cfg.rpc));
+  if (canReserve) {
+    const send = cfg.send ?? sdk.payerSender({ rpc: sdk.httpRpc(cfg.rpc, f), payerSecretKey: readKeyFile(cfg.payerFile) });
+    call = sdk.reservingFetch({ gateway: g, tabToken: cfg.tabToken, domain: cfg.domain, programId: cfg.programId ?? undefined, send, fetch: f });
+  }
   let res;
   try {
-    res = await f(url, { method: "POST", headers, body: JSON.stringify(body) });
+    res = await call(url, { method: "POST", headers, body: JSON.stringify(body) });
   } catch (e) {
+    if (canReserve && !(e instanceof TypeError)) throw new ToolError(`reserve failed: ${e.message}`);
     throw new ToolError(`gateway unreachable: ${e?.cause?.code ?? e.message}`);
   }
+  if (sdk.isTabReserve(res))
+    throw new ToolError(
+      canReserve
+        ? "the tab's reservation for this notary could not be placed (HTTP 402 tab_reserve after one reserve round): check the tab's free deposit"
+        : "HTTP 402 tab_reserve: this notary holds no reservation on the tab yet. Run `apostille tab reserve --payer <keypair> --rpc <url>` once after opening or topping up the tab, or set APOSTILLE_PAYER, APOSTILLE_RPC and APOSTILLE_DOMAIN on this server so it does it itself",
+    );
   const h = sdk.readApostilleHeaders(res.headers);
   const text = await res.text();
   let j = null;

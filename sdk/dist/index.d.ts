@@ -11,3 +11,5 @@ export * from "./pda.js";
 export * as borsh from "./borsh.js";
 export * from "./chain.js";
 export { APOSTILLE_IDL, CONSUMER_IDL } from "./idl/index.js";
+export * from "./tx.js";
+export * from "./reserve.js";
