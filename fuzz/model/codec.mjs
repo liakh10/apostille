@@ -155,3 +155,32 @@ export function checkTabToken(token, { programId, domain, tab, sessionKeyHash, s
   if (!verifySig(pk, tabMsg(programId, domain, t, pk, exp), sig)) return 'signature';
   return null;
 }
+
+/* ------------------------------------------------------------------ the stable external interface (CONTRACT §3, frozen at bb32e86) */
+// Written from the CONTRACT text (field, type, offset); vectors-check compares it with program/test/vectors.json → interface.
+// types: u8 bool u16 u32 u64 h32 (32 bytes) u32x16 (16 little-endian u32, rest zero)
+export const VERIFY_RESULT_V2 = { version: 2, length: 401, fields: [
+  ['version', 'u8', 0], ['leaf', 'h32', 1], ['grade', 'u8', 33], ['notary', 'h32', 34], ['notary_index', 'u16', 66], ['notary_status', 'u8', 68],
+  ['notary_faulted', 'bool', 69], ['notary_fault_seq', 'u64', 70], ['batch_seq', 'u64', 78], ['leaf_index', 'u32', 86], ['batch_size', 'u32', 90],
+  ['after_slot', 'u64', 94], ['before_slot', 'u64', 102], ['via_epoch', 'bool', 110], ['witnesses', 'u8', 111], ['witnessed', 'bool', 112],
+  ['witness_budget', 'u64', 113], ['signers_hash', 'h32', 121], ['signers_bond', 'u64', 153], ['signers_known', 'bool', 161], ['signers_n', 'u8', 162],
+  ['signers', 'u32x16', 163], ['provider_id', 'u16', 227], ['endpoint_id', 'u16', 229], ['model_requested_hash', 'h32', 231], ['model_reported_hash', 'h32', 263],
+  ['request_commit', 'h32', 295], ['response_commit', 'h32', 327], ['usage_in', 'u32', 359], ['usage_out', 'u32', 363], ['tab', 'h32', 367], ['flags', 'u16', 399],
+] };
+export const NOTARY_STATUS_V1 = { version: 1, length: 79, fields: [
+  ['version', 'u8', 0], ['notary', 'h32', 1], ['index', 'u16', 33], ['grade', 'u8', 35], ['status', 'u8', 36], ['faulted', 'bool', 37],
+  ['fault_seq', 'u64', 38], ['fault_slot', 'u64', 46], ['fault_kind', 'u8', 54], ['next_seq', 'u64', 55], ['activated_slot', 'u64', 63], ['retired_slot', 'u64', 71],
+] };
+export const IFACE_SIZE = { u8: 1, bool: 1, u16: 2, u32: 4, u64: 8, h32: 32, u32x16: 64 };
+/** read every field of a fixed layout from raw return data (strings: hex for h32, decimal for ints, arrays for u32x16) */
+export function readFixed(layout, buf) {
+  const o = {};
+  for (const [name, type, at] of layout.fields) {
+    if (type === 'h32') o[name] = buf.subarray(at, at + 32).toString('hex');
+    else if (type === 'u32x16') o[name] = Array.from({ length: 16 }, (_, i) => buf.readUInt32LE(at + 4 * i));
+    else if (type === 'u64') o[name] = String(buf.readBigUInt64LE(at));
+    else if (type === 'bool') o[name] = buf[at] === 1 ? true : buf[at] === 0 ? false : `bad bool ${buf[at]}`;
+    else o[name] = buf.readUIntLE(at, IFACE_SIZE[type]);
+  }
+  return o;
+}

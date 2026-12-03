@@ -92,7 +92,7 @@ export class Life extends World {
       const gone = n.vouches.filter(k => { const w = this.witnesses.get(k); return !w || w.closed || w.leaveAt !== null; });
       if (gone.length) this.notes.add('a grade A quorum counted vouches of witnesses that had since asked to leave or closed (vouches weigh at vouch time)');
     }
-    n.status = 'active'; n.wasActive = true; return { ok: true };
+    n.status = 'active'; n.wasActive = true; n.activatedSlot = this.slot; return { ok: true };
   }
   retireNotary(pub) {
     const n = this.notary(pub);

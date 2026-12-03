@@ -1,18 +1,18 @@
 {
- "built": "2026-12-02T11:01:29.018Z",
- "ref": "67c97ae",
+ "built": "2026-12-03T15:48:04.393Z",
+ "ref": "002881a",
  "feature": "quick",
  "sources": {
-  "programs/apostille/src/bytes.rs": "2b968a2e9e4541d07b0197e261efe587c8a36490ef869404a917c44dcc31189d",
-  "programs/apostille/src/errors.rs": "7171ca8c2fac01a1e88ed7026141d99a39e082674c5c8d46060879ccfc86e426",
+  "programs/apostille/src/bytes.rs": "257f020fa07c1f54e8915b6d93b89b93a31fbf8b6783a1552969652303796ad4",
+  "programs/apostille/src/errors.rs": "7e06e8ac6b78bcd1a2384f91fe13d781ac0d766f4b3cf7d08a175439405da037",
   "programs/apostille/src/ext.rs": "71ab9c18ee5260f6b8362af898507049e3fa288443fc915b4d06b879d172438a",
-  "programs/apostille/src/lib.rs": "5f0eda22418e8194c0b02170b557a15fcd81c9c8ce0bdf5db3ea04be0b813d50",
+  "programs/apostille/src/lib.rs": "8d1c873d7216f0c0b65f827e3b932157349db0ec992e4270779a38fcbe46b0b2",
   "programs/apostille/src/log.rs": "142df9fc53b842d63c1fd3b7fd12b7ed926c7454ba1c39a01d52f97edc97e4d0",
-  "programs/apostille/src/state.rs": "2c5386f85fb4a7dc7a24ce464735681d223dbe823122b375c84d7f1adce23388",
+  "programs/apostille/src/state.rs": "91461f634b4c62b9527ac3132b980e632aa007db1857552104c97fe1a87b046a",
   "Cargo.lock": "236ffbfb3945484b2b3d5a5b9a6a8052fa40a0e51ba2e4d8f3ce6708ffd2ed21"
  },
  "binary": {
-  "sha256": "b727e6d852d017707eabb46617408219a774838948784c10752d97e248613f4b",
-  "bytes": 536360
+  "sha256": "35f1911d28ae6a73447fe0840aa3f4379aa059211fd76e6f2d9f0991e62737f5",
+  "bytes": 556616
  }
 }

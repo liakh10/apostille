@@ -1,51 +1,51 @@
 {
  "seed": "1",
  "scale": 1,
- "started": "2026-12-03T14:42:55.756Z",
+ "started": "2026-12-03T15:50:38.961Z",
  "plan": {
   "static": {
    "cases": 1,
-   "ms": 1
+   "ms": 0
   },
   "codec": {
    "cases": 10000,
-   "ms": 5848
+   "ms": 5243
   },
   "merkle": {
    "cases": 8000,
-   "ms": 190080
+   "ms": 131360
   },
   "consistency": {
    "cases": 2500,
-   "ms": 13122
+   "ms": 9442
   },
   "epoch": {
    "cases": 1200,
-   "ms": 5766
+   "ms": 5558
   },
   "faults": {
    "cases": 6000,
-   "ms": 60942
+   "ms": 61388
   },
   "walk": {
    "cases": 5000,
-   "ms": 20400
+   "ms": 20036
   },
   "life": {
    "cases": 5000,
-   "ms": 23645
+   "ms": 21930
   },
   "token": {
    "cases": 800,
-   "ms": 2042
+   "ms": 1635
   },
   "canon": {
    "cases": 10000,
-   "ms": 3651
+   "ms": 2747
   },
   "stream": {
    "cases": 7000,
-   "ms": 35945
+   "ms": 34502
   }
  },
  "cases": 55501,
@@ -1380,6 +1380,6 @@
   "cosign: CosignEntryGone": 2,
   "reserve: TooManyNotaries": 1
  },
- "ms": 361450,
+ "ms": 293848,
  "known": {}
 }

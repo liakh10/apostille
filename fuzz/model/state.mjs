@@ -159,8 +159,13 @@ export class World {
   _returnData(r, n, b, lh, viaEpoch) {
     const sh = C.signersHash(b.cosigns.map(w => Buffer.from(w, 'hex')));
     const known = !viaEpoch && !b.entryGone;   // CONTRACT §2: signers known while the cosign ring holds the batch
+    const STATUS = { proposed: 0, active: 1, retired: 2, faulted: 3 };
+    const sig = known ? b.cosigns.map(w => this.witnesses.get(w)?.index ?? -1) : [];
     return {
-      version: 1, leaf: lh.toString('hex'), grade: n.grade, notary: n.pub.toString('hex'), notary_faulted: n.status === 'faulted',
+      version: 2, leaf: lh.toString('hex'), grade: n.grade, notary: n.pub.toString('hex'), notary_faulted: n.status === 'faulted',
+      // VerifyResult v2 (CONTRACT §3 stable interface): the notary's index, status and fault seq inside, fixed-size signers
+      notary_index: n.index ?? 0, notary_status: STATUS[n.status], notary_fault_seq: String(n.faultSeq ?? (1n << 64n) - 1n), via_epoch: !!viaEpoch,
+      signers_known: known, signers_n: sig.length, signers_fixed: [...sig, ...Array(16 - sig.length).fill(0)].slice(0, 16),
       batch_seq: String(b.seq), leaf_index: r.leaf_index, batch_size: b.size, after_slot: String(r.after_slot), before_slot: String(b.slot),
       witnesses: b.cosigns.length, witnessed: b.cosigns.length >= this.p.witnessQuorum, signers_hash: sh.toString('hex'),
       ...(this.p.verifyBudget ? { witness_budget: String(known ? (b.budget ?? 0n) : 0n) } : {}),   // A2-18: 0 when unknown
@@ -170,6 +175,14 @@ export class World {
       request_commit: Buffer.from(r.request_commit).toString('hex'), response_commit: Buffer.from(r.response_commit).toString('hex'),
       usage_in: r.usage_in, usage_out: r.usage_out, tab: Buffer.from(r.tab).toString('hex'), flags: r.flags,
     };
+  }
+  /** NotaryStatus v1 (CONTRACT §3 stable interface) as the model sees the notary */
+  notaryStatus(pub) {
+    const n = this.notary(pub); if (!n) return null;
+    const STATUS = { proposed: 0, active: 1, retired: 2, faulted: 3 };
+    return { version: 1, notary: n.pub.toString('hex'), index: n.index ?? 0, grade: n.grade, status: STATUS[n.status], faulted: n.status === 'faulted',
+      fault_seq: String(n.faultSeq ?? (1n << 64n) - 1n), fault_slot: String(n.faultSlot ?? 0), fault_kind: n.faultKind ?? 0, next_seq: String(n.nextSeq),
+      activated_slot: String(n.activatedSlot ?? 0), retired_slot: String(n.retiredSlot ?? 0) };
   }
   /** ring path */
   verify(receipt, proof) {
@@ -217,7 +230,7 @@ export class World {
     const bounty = min(this.p.faultCap, fundBefore * this.p.faultBps / 10_000n, forfeited);
     n.bond = 0n; n.income = 0n; n.status = 'faulted';
     n.faultSeq = n.faultSeq === null ? BigInt(seq) : min(n.faultSeq, BigInt(seq));
-    if (n.faultSlot === null) n.faultSlot = this.slot;
+    if (n.faultSlot === null) { n.faultSlot = this.slot; n.faultKind = kind.startsWith('omission') ? 1 : kind.startsWith('late') ? 2 : 3; }   // OPEN(25): the first proof's kind
     this.pool.fidelity -= bounty; this.ext.bounties += bounty;
     this.faults.push({ kind, notary: n.pub.toString('hex'), seq: BigInt(seq), bounty, forfeited, fundBefore, fundAfter: this.pool.fidelity, wBondsBefore: wBonds, wBondsAfter: this.bonds.witness, slot: this.slot, prover });
     return { ok: true, bounty, forfeited, fundBefore, fundAfter: this.pool.fidelity };

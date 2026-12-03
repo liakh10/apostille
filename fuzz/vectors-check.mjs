@@ -102,6 +102,17 @@ if (V.reserve) {
 eq(pdaLike(V.tab), true, 'tab vector present');
 function pdaLike(t) { return !!(t && t.address_b58 && t.session_key_hash); }
 
+// the stable external interface (CONTRACT §3, frozen at bb32e86): every field's name, offset and size = the model's layout from the CONTRACT text
+if (V.interface) {
+  const tsize = t => ({ u8: 1, bool: 1, u16: 2, u32: 4, u64: 8, pubkey: 32, '[u8;32]': 32, '[u32;16]': 64 })[t] ?? (/\[u8; ?32\]/.test(t) ? 32 : /\[u32; ?16\]/.test(t) ? 64 : null);
+  for (const [k, L] of [['verify_result', C.VERIFY_RESULT_V2], ['notary_status', C.NOTARY_STATUS_V1]]) {
+    const vi = V.interface[k]; if (!vi) { bad.push(`interface ${k} missing`); continue; }
+    eq(vi.version, L.version, `interface ${k} version`); eq(vi.length, L.length, `interface ${k} length`);
+    eq(vi.fields.length, L.fields.length, `interface ${k} field count`);
+    L.fields.forEach(([name, type, at], i) => { const f = vi.fields[i] || {}; eq(f.name, name, `interface ${k} field ${i} name`); eq(f.offset, at, `interface ${k} ${name} offset`); eq(f.size ?? tsize(f.type), C.IFACE_SIZE[type], `interface ${k} ${name} size`); });
+    const last = L.fields.at(-1); eq(last[2] + C.IFACE_SIZE[last[1]], L.length, `interface ${k} ends at its length`);
+  }
+} else notes.push('no interface section in this file');
 console.log(`program vectors vs fuzz model · ${path.relative(process.cwd(), file)} · contract ${V.contract_version ?? '?'} · ${n} comparisons · mismatches ${bad.length}`);
 notes.forEach(l => console.log('note ' + l));
 bad.slice(0, 30).forEach(l => console.log('MISMATCH ' + l));

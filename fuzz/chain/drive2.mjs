@@ -8,7 +8,12 @@
 // CONTRACT (fuzz/model/life.mjs), every account compared with it.
 //   MODE=walk SEED=1 STEPS=260 node fuzz/chain/drive2.mjs      a long walk, then the wind-down      → fuzz/results/drive2-walk-<seed>.json
 //   MODE=mid  SEED=3 WORLDS=5 node fuzz/chain/drive2.mjs       5 worlds: a short random walk each, then the wind-down
-//   MODE=hostile node fuzz/chain/drive2.mjs                    a witness whose owner cannot take lamports, then the wind-down
+//   MODE=hostile node fuzz/chain/drive2.mjs                    witness owners that cannot take lamports (FZ-11, refused now) and
+//                                                              recipients made hostile after registering (executable, reassigned), then the wind-down
+// Round 3 (program 225f007 = HEAD's Rust, audit 2 fixes): the cluster domain in every signed message, init_config(domain), the
+// owner-signed refresh_exempt, exempt calls dropped never blocking, free_meter, the retired settle window (witness share to the
+// treasury), witness owners must be wallets (FZ-11), vouches only by witnesses registered before the proposal (FZ-14), activated-only
+// settle/draw (FZ-12); reserve (A2-04/16) and the A2-18 free-batch spacing switch on when the deployed IDL has them.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -51,8 +56,14 @@ const pda = (...s) => pdaOf(PIDK, ...s);
 const K = { config: pda('config'), pool: k => pda('pool', [k]), notary: key => pda('notary', key), witness: key => pda('witness', key), tab: (o, id) => pda('tab', o.toBuffer(), u64(id)),
   epoch: (key, n) => pda('epoch', key, u64(n)), measurement: d => pda('measurement', d), holder: o => pda('holder', o.toBuffer()) };
 const LOG_SPACE = 8 + 64 + 16 * 96 + 8 * 120;   // CONTRACT §1, quick build (RING 16, CRING 8)
+// what the deployed build has (its own IDL from the snapshot build): the allowance and the free-batch rule land after 225f007
+const HAS = { reserve: idl.instructions.some(i => i.name === 'reserve'), freeBatch: idl.errors.some(e => e.name === 'FreeBatchTooSoon'),
+  budget: !!idl.types.find(t => t.name === 'VerifyResult')?.type.fields.some(f => f.name === 'witness_budget'),
+  iface: idl.instructions.some(i => i.name === 'notary_status') };   // the frozen external interface (bb32e86): VerifyResult v2, NotaryStatus v1
+if (HAS.iface) HAS.budget = true;
+let DOMAIN = null;   // CONTRACT §3 v2: Config.domain = this cluster's genesis hash (read at start)
 const snapshot = fs.existsSync(path.join(FUZZ, 'results/snapshot.json')) ? JSON.parse(fs.readFileSync(path.join(FUZZ, 'results/snapshot.json'), 'utf8')) : null;
-const out = { mode: MODE, seed: SEED, started: new Date().toISOString(), snapshot, programs: { consumer: !!consumer, treasury: !!treasuryP, resolver: !!resolverP },
+const out = { mode: MODE, seed: SEED, started: new Date().toISOString(), snapshot, has: HAS, programs: { consumer: !!consumer, treasury: !!treasuryP, resolver: !!resolverP },
   worlds: [], checks: 0, accepted: {}, refused: {}, probes: {}, mismatch: {}, unexpected: [], notes: [], findings: {} };
 let world = '', step = 0;
 function bad(inv, what) { out.unexpected.push({ world, step, inv, what: String(what).slice(0, 700) }); console.log(`  ✗ [${world} ${step}] ${inv}: ${String(what).slice(0, 300)}`); }
@@ -111,12 +122,15 @@ const P = {
   cosignDelay: new BN(2), cosignWindow: new BN(14), cosignK: 3, witnessQuorum: 2, epochBatches: 4, measurementDelay: new BN(8), notaryDelay: new BN(4),
   vouchQuorum: 2, faultBps: 1000, faultCap: new BN((LAMPORTS / 10n).toString()), bondTarget: new BN((LAMPORTS / 10n).toString()), unbondSlots: new BN(12),
   witnessBond: new BN((LAMPORTS / 100n).toString()), witnessUnbond: new BN(8), vouchMinBond: new BN((LAMPORTS / 50n).toString()), vouchAge: new BN(25),
-  vouchWeightCap: new BN(30_000_000), vouchQuorumBond: new BN(50_000_000),
+  vouchWeightCap: new BN(30_000_000), vouchQuorumBond: new BN(50_000_000), retireSettleSlots: new BN(20),
 };
+if (HAS.freeBatch) P.batchSlots = new BN(6);   // A2-18: zero-budget batches at most one per 3 slots
 const MP = { feePerCall: 1_000_000n, maxSettle: 30_000_000n, daySlots: 60, closeDelay: 4, batchSlots: 1, maxLeaves: 64, maxMergeSlots: 30, cosignDelay: 2, cosignWindow: 14,
   cosignK: 3, witnessQuorum: 2, epochBatches: 4, ring: 16, cring: 8, faultBps: 1000n, faultCap: LAMPORTS / 10n, bondTarget: LAMPORTS / 10n, witnessBond: LAMPORTS / 100n,
   measurementDelay: 8, notaryDelay: 4, unbondSlots: 12, witnessUnbond: 8, vouchQuorum: 2, vouchMinBond: LAMPORTS / 50n, vouchAge: 25, vouchWeightCap: 30_000_000n,
-  vouchQuorumBond: 50_000_000n, exemptQuota: 6, exemptSlots: 20, holderMin: 1000n, minTabDeposit: 1_000_000n, maxTabDeposit: 2n * LAMPORTS };
+  vouchQuorumBond: 50_000_000n, exemptQuota: 6, exemptSlots: 20, holderMin: 1000n, minTabDeposit: 1_000_000n, maxTabDeposit: 2n * LAMPORTS,
+  retireSettleSlots: 20, reservations: HAS.reserve, freeBatchSpacing: HAS.freeBatch, verifyBudget: HAS.budget };
+if (HAS.freeBatch) MP.batchSlots = 6;
 const DEC = 6, WHOLE = 10n ** BigInt(DEC);
 const PROGRAM_DATA = PublicKey.findProgramAddressSync([PIDK.toBuffer()], new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111'))[0];
 const STATUS = ['proposed', 'active', 'retired', 'faulted'];
@@ -127,15 +141,17 @@ async function initWorld(R, tag) {
   const X = { R, tag, wits: [], notaries: [], owners: [], tabs: [], meas: [], bounties: 0, treas: [], quests: [], stats: {} };
   const w0 = await conn.getAccountInfo(K.config);
   if (w0) throw Error('config exists: the previous world was not closed');
-  let r = await act('init_config', [await program.methods.initConfig().accountsPartial({ admin: admin.publicKey, config: K.config, witnessPool: K.pool(1), fidelity: K.pool(2), treasury: K.pool(3), programData: PROGRAM_DATA, systemProgram: SystemProgram.programId }).instruction()], [admin]);
+  let r = await act('init_config', [await program.methods.initConfig([...DOMAIN]).accountsPartial({ admin: admin.publicKey, config: K.config, witnessPool: K.pool(1), fidelity: K.pool(2), treasury: K.pool(3), programData: PROGRAM_DATA, systemProgram: SystemProgram.programId }).instruction()], [admin]);
   if (!r.ok) throw Error('init_config ' + r.err);
   r = await act('set_params', [await program.methods.setParams(P).accountsPartial({ admin: admin.publicKey, config: K.config }).instruction()], [admin]);
   if (!r.ok) throw Error('set_params ' + r.err);
   X.dev = Keypair.fromSeed(R.bytes(32)).publicKey;   // the dev is not the admin: what close_config sends it is exact (it pays no fee)
   r = await act('set_dev', [await program.methods.setDev(X.dev).accountsPartial({ admin: admin.publicKey, config: K.config }).instruction()], [admin]);
   if (!r.ok) throw Error('set_dev ' + r.err);
-  const W = X.W = new Life(PID, MP);
+  const W = X.W = new Life(PID, { ...MP, domain: DOMAIN });
   W.slot = r.slot;
+  const cfg = await program.account.config.fetch(K.config, 'confirmed');
+  check('A2-09 Config.domain = this cluster\'s genesis hash', Buffer.from(cfg.domain).equals(DOMAIN), hx(cfg.domain));
   for (const k of [1, 2, 3]) check('L0 pools start empty above rent', (await held(K.pool(k))) === 0n, `pool ${k}`);
   // the root mint ($APOSTILLE stand-in) and a look-alike mint
   X.mint = await spl.createMint(conn, admin, admin.publicKey, null, DEC, (R.bytes(32), Keypair.generate()), { commitment: 'confirmed' });
@@ -199,7 +215,7 @@ async function proposeNotary(X, grade, digest = null) {
   const m = W.proposeNotary(key.pub, grade, digest, opsPayer.publicKey.toBase58());
   agree(`A propose_notary grade ${grade}`, res, m);
   const n = { key, opsPayer, log: log.publicKey, grade, digest, batches: [], ok: res.ok && m.ok };
-  if (n.ok) X.notaries.push(n);
+  if (n.ok) { n.index = (await program.account.notary.fetch(K.notary(key.pub), 'confirmed')).index; X.notaries.push(n); }
   return n;
 }
 async function activateNotary(X, n) {
@@ -235,8 +251,10 @@ async function notaryLife(X) {
   if (k === 6) {
     const n = R.pick(X.notaries.filter(n => ['proposed', 'active'].includes(W.notary(n.key.pub).status) && !X.busy.includes(n)));
     if (!n) return;
-    const res = await act('retire_notary', [await program.methods.retireNotary().accountsPartial({ admin: admin.publicKey, config: K.config, notary: K.notary(n.key.pub) }).instruction()], [admin]);
-    W.slot = res.slot ?? W.slot; agree('A retire_notary', res, W.retireNotary(n.key.pub));
+    const t0 = await held(K.pool(3)), acc = W.notary(n.key.pub).witnessAccrued;
+    const res = await act('retire_notary', [await program.methods.retireNotary().accountsPartial({ admin: admin.publicKey, config: K.config, notary: K.notary(n.key.pub), witnessPool: K.pool(1), treasury: K.pool(3) }).instruction()], [admin]);
+    W.slot = res.slot ?? W.slot; const m = W.retireNotary(n.key.pub); agree('A retire_notary', res, m);
+    if (res.ok && m.ok) { const t1 = await held(K.pool(3)); check('A2-07 retire moves the unassigned witness accrual to the treasury', t1 - t0 === acc, () => `treasury +${t1 - t0}, accrual ${acc}`); if (acc > 0n) tally(X.stats, 'retire: accrual to the treasury'); }
     return;
   }
   if (k <= 8) {   // withdraw_bond: only retired, only after unbond_slots, never faulted; exact to the ops payer
@@ -258,14 +276,15 @@ async function notaryLife(X) {
   await probe('draw_ops above the earnings', [await program.methods.drawOps(new BN((W.notary(n.key.pub).income + 1n).toString())).accountsPartial({ opsPayer: n.opsPayer.publicKey, config: K.config, notary: K.notary(n.key.pub) }).instruction()], [n.opsPayer]);
 }
 
-async function registerWitness(X, { bond, owner = null, kp = null } = {}) {
+/** ownerKind: what the owner account is at registration (FZ-11: only a wallet, i.e. a system account, is accepted) */
+async function registerWitness(X, { bond, owner = null, kp = null, ownerKind = 'wallet', ownerAccount = null } = {}) {
   const { W, R } = X;
   kp ||= Keypair.fromSeed(R.bytes(32)); owner ||= Keypair.fromSeed(R.bytes(32)).publicKey;   // the owner is a fresh account: it signs nothing (exact payouts)
   if ((await lamports(kp.publicKey)) < 1_000_000_000n) await airdrop(kp.publicKey, 2);
-  const ix = await program.methods.registerWitness(owner, new BN(bond.toString())).accountsPartial({ key: kp.publicKey, config: K.config, witness: K.witness(kp.publicKey), systemProgram: SystemProgram.programId }).instruction();
-  const res = await act('register_witness', [ix], [kp]); W.slot = res.slot ?? W.slot;
-  const m = W.registerWitness(kp.publicKey.toBuffer(), bond, owner.toBase58());
-  agree('A register_witness (bond ≥ witness_bond)', res, m, `bond ${bond}`);
+  const ix = await program.methods.registerWitness(owner, new BN(bond.toString())).accountsPartial({ key: kp.publicKey, ownerAccount: ownerAccount ?? owner, config: K.config, witness: K.witness(kp.publicKey), systemProgram: SystemProgram.programId }).instruction();
+  const res = await act(`register_witness (owner ${ownerKind})`, [ix], [kp]); W.slot = res.slot ?? W.slot;
+  const m = W.registerWitness(kp.publicKey.toBuffer(), bond, owner.toBase58(), ownerKind);
+  agree(`A register_witness (bond ≥ witness_bond, owner ${ownerKind})`, res, m, `bond ${bond}`);
   if (res.ok) {
     const acc = await program.account.witness.fetch(K.witness(kp.publicKey), 'confirmed');
     check('W0 witness index = registration order', acc.index === W.witnesses.get(hx(kp.publicKey.toBuffer())).index, `${acc.index}`);
@@ -282,7 +301,18 @@ async function witnessLife(X) {
   const { W, R } = X;
   const live = X.wits.filter(w => !W.witnesses.get(hx(w.kp.publicKey.toBuffer())).closed);
   const k = R.int(10);
-  if (k === 0 || live.length < 3) return registerWitness(X, { bond: R.pick([5_000_000n, 10_000_000n, 20_000_000n, 35_000_000n]) });
+  if (k === 0 || live.length < 3) {
+    const bond = R.pick([5_000_000n, 10_000_000n, 20_000_000n, 35_000_000n]);
+    if (live.length >= 3 && R.bool(0.35)) {   // FZ-11: owners that are not wallets are refused at registration
+      const kp = Keypair.fromSeed(R.bytes(32));
+      const kinds = [['own witness PDA', () => K.witness(kp.publicKey)], ['witness pool', () => K.pool(1)], ['Clock sysvar', () => new PublicKey('SysvarC1ock11111111111111111111111111111111')],
+        ['program id', () => PIDK], ['a tab (program-owned)', () => openTabs(X)[0]?.addr ?? K.pool(3)], ['a token account', () => X.owners[0].ata]];
+      const [name, f] = R.pick(kinds); const owner = f();
+      if (R.bool(0.2)) return registerWitness(X, { bond, kp, owner, ownerKind: 'mismatched account', ownerAccount: Keypair.generate().publicKey });
+      return registerWitness(X, { bond, kp, owner, ownerKind: name });
+    }
+    return registerWitness(X, { bond });
+  }
   if (k === 1) return R.bool(0.15) ? (async () => { const res = await act('end_genesis', [await program.methods.endGenesis().accountsPartial({ admin: admin.publicKey, config: K.config }).instruction()], [admin]); W.slot = res.slot ?? W.slot; agree('A end_genesis', res, W.endGenesis()); })() : setGenesis(X, R.pick(live));
   const w = R.pick(k <= 4 ? live : X.wits), mw = W.witnesses.get(hx(w.kp.publicKey.toBuffer()));
   if (k <= 3) {
@@ -330,13 +360,15 @@ async function postBatch(X, n, { plant = [], omit = null } = {}) {
   const tree = [...leaves]; if (omit !== null) tree[omit] = G.leafLike(R);
   const root = M.mth(tree);
   const fa = receipts.reduce((a, x) => (x.after_slot < a ? x.after_slot : a), receipts[0].after_slot), la = receipts.reduce((a, x) => (x.after_slot > a ? x.after_slot : a), 0n);
-  const hm = C.headMsg(PID, n.key.pub, seq, size, root, fa, la);
+  const hm = C.headMsg(PID, DOMAIN, n.key.pub, seq, size, root, fa, la);
   const ix = await program.methods.postBatch(new BN(seq.toString()), [...root], size, new BN(fa.toString()), new BN(la.toString()))
     .accountsPartial({ payer: admin.publicKey, config: K.config, notary: K.notary(n.key.pub), batchLog: n.log, instructions: IXS }).instruction();
   const res = await act(`post_batch (${mn.status})`, [ed(n.key.pub, hm, C.sign(n.key, hm)), ix], [admin]);
   W.slot = res.slot ?? W.slot;
   const m = W.postBatch(n.key.pub, { seq, root, size, firstAfter: Number(fa), lastAfter: Number(la) });
   agree(`A post_batch (${mn.status})`, res, m);
+  if (res.ok && m.ok && mn.batches.get(seq)?.budget === 0n) tally(X.stats, 'zero-budget batch posted');
+  if (!res.ok && res.err === 'FreeBatchTooSoon') tally(X.stats, 'A2-18 zero-budget batch refused (too soon)');
   if (res.ok && m.ok) { const b = { seq, receipts, leaves, tree, root, size, cosigners: [] }; n.batches.push(b); return b; }
   if (!res.ok && res.err === 'FoldFirst') await fold(X, n);
   return null;
@@ -375,6 +407,7 @@ async function verifySim(n, rc, proof) {
   const res = await tx([ix], [admin], { simulate: true });
   return res;
 }
+const b0seq = x => x;
 async function verifyOne(X, n, b, k) {
   const { W } = X; const rc = b.receipts[k], proof = M.inclusionPath(k, b.tree);
   const res = await verifySim(n, rc, proof);
@@ -382,10 +415,21 @@ async function verifyOne(X, n, b, k) {
   const m = W.ringHas(mn, b.seq) ? W.verify(rc, proof) : { ok: false, err: 'NeedEpoch' };
   tally(out.verifies ||= {}, `${mn.status}: ${res.ok ? 'ok' : res.err}`);
   agree(`V verify (${mn.status})`, res, m, `seq ${b.seq} idx ${k}`);
-  if (res.ok && m.ok) {
+  if (res.ok && m.ok && HAS.iface) {
+    const raw = Buffer.from(res.returnData.data[0], 'base64');
+    check('V return data from the program', res.returnData.programId === PIDK.toBase58(), 'program id');
+    check('I1 VerifyResult v2: 401 bytes, version 2 (CONTRACT §3 stable interface)', raw.length === 401 && raw[0] === 2, `${raw.length} B, version ${raw[0]}`);
+    const d = C.readFixed(C.VERIFY_RESULT_V2, raw), md = m.data;
+    const want = { ...md, provider_id: rc.provider_id, endpoint_id: rc.endpoint_id, signers: md.signers_fixed, batch_seq: md.batch_seq, after_slot: md.after_slot, before_slot: md.before_slot };
+    for (const [name] of C.VERIFY_RESULT_V2.fields) {
+      const a = d[name], b = want[name];
+      check(`V4 VerifyResult v2 ${name} = model`, JSON.stringify(typeof a === 'number' || typeof a === 'boolean' || Array.isArray(a) ? a : String(a)) === JSON.stringify(typeof b === 'number' || typeof b === 'boolean' || Array.isArray(b) ? b : String(b)),
+        () => `${name}: chain ${JSON.stringify(a)}, model ${JSON.stringify(b)} (${mn.status}, seq ${b0seq(b)})`);
+    }
+  } else if (res.ok && m.ok) {
     const d = RAW.types.decode('VerifyResult', Buffer.from(res.returnData.data[0], 'base64'));
     check('V return data from the program', res.returnData.programId === PIDK.toBase58(), 'program id');
-    for (const [k2, v] of Object.entries({ grade: d.grade, notary_faulted: d.notary_faulted, witnesses: d.witnesses, signers_bond: String(d.signers_bond), leaf: hx(d.leaf), before_slot: String(d.before_slot) }))
+    for (const [k2, v] of Object.entries({ grade: d.grade, notary_faulted: d.notary_faulted, witnesses: d.witnesses, signers_bond: String(d.signers_bond), leaf: hx(d.leaf), before_slot: String(d.before_slot), ...(HAS.budget ? { witness_budget: String(d.witness_budget) } : {}) }))
       check(`V4 return data ${k2} = model`, String(v) === String(m.data[k2]), () => `${k2}: chain ${v}, model ${m.data[k2]} (${mn.status})`);
   }
 }
@@ -415,7 +459,8 @@ async function settle(X, t, n) {
   const holderOwner = ex > ex0 ? (R.bool(0.85) ? t.owner : R.pick(X.owners)) : (R.bool(0.1) ? t.owner : null);
   const hAddr = holderOwner ? K.holder(holderOwner.kp.publicKey) : null;
   const hExists = hAddr ? !!(await conn.getAccountInfo(hAddr, 'confirmed')) : false;
-  const msg = C.settleMsg(PID, t.addr.toBuffer(), gen, paid, ex, ti, to, mr);
+  if (HAS.reserve && R.bool(0.7)) await reserve(X, t, n);
+  const msg = C.settleMsg(PID, DOMAIN, t.addr.toBuffer(), gen, paid, ex, ti, to, mr);
   let b = program.methods.settle(new BN(paid.toString()), new BN(ex.toString()), new BN(ti.toString()), new BN(to.toString()), [...mr])
     .accountsPartial({ config: K.config, notary: K.notary(n.key.pub), tab: t.addr, witnessPool: K.pool(1), fidelity: K.pool(2), treasury: K.pool(3), instructions: IXS });
   if (hAddr && hExists) b = b.remainingAccounts([{ pubkey: hAddr, isSigner: false, isWritable: true }]);
@@ -423,27 +468,60 @@ async function settle(X, t, n) {
   const res = await act(`settle (${st}${ex > ex0 ? ', exempt' : ''})`, [ed(n.key.pub, msg, C.sign(n.key, msg)), await b.instruction()], [admin]);
   W.slot = res.slot ?? W.slot;
   const h0 = holderOwner ? W.holders.get(holderOwner.key) : null, used0 = h0 ? (h0.day === Math.floor(W.slot / MP.daySlots) ? h0.used : 0n) : null;
-  let m = W.settleX(n.key.pub, t.modelId, { paid, exempt: ex, tin: ti, tout: to }, gen, hExists ? holderOwner.key : null);
-  if (res.ok && !m.ok && m.err === 'NotaryState' && st === 'retired' && !was) {
-    // the chain settled for a notary that was retired without ever being activated (no notice served, no quorum)
-    finding('FZ-12', `settle accepted for a notary retired straight from proposed (grade ${W.notary(n.key.pub).grade}, never activated): ${res.ok}`);
-    W.p.settleRetiredIfWasActive = false; m = W.settleX(n.key.pub, t.modelId, { paid, exempt: ex, tin: ti, tout: to }, gen, hExists ? holderOwner.key : null); W.p.settleRetiredIfWasActive = true;
-    tally(X.stats, 'settle by a never-active notary');
-    return;
-  }
-  agree(`A settle (${st}${ex > ex0 ? ', exempt' : ''})`, res, m, `holder ${holderOwner ? (holderOwner === t.owner ? 'own' : 'other') : 'none'} exists ${hExists} used ${used0} +${ex - ex0}`);
+  const tr0 = W.pool.treasury, wp0 = W.pool.witness;
+  const m = W.settleX(n.key.pub, t.modelId, { paid, exempt: ex, tin: ti, tout: to }, gen, hExists ? holderOwner.key : null);
+  if (!res.ok && st === 'retired' && !was) tally(X.stats, 'settle by a never-activated retired notary refused (FZ-12)');
+  if (!res.ok && st === 'retired' && was && W.slot > W.notary(n.key.pub).retiredSlot + MP.retireSettleSlots) tally(X.stats, 'retired settle past the window refused (A2-07)');
+  agree(`A settle (${st}${ex > ex0 ? ', exempt' : ''})`, res, m, `holder ${holderOwner ? (holderOwner === t.owner ? 'own' : 'other') : 'none'} exists ${hExists} used ${used0} +${ex - ex0} was_active ${was} retired ${W.notary(n.key.pub).retiredSlot} now ${W.slot}`);
   if (res.ok && m.ok) {
+    const ev = settledEvent(res.logs);
+    if (ev) {
+      check('A2-02 Settled event: exempt admitted / dropped = model', String(ev.exempt) === String(m.exempt) && String(ev.exemptDropped ?? ev.exempt_dropped) === String(m.dropped), () => `chain ${ev.exempt}/${ev.exemptDropped ?? ev.exempt_dropped}, model ${m.exempt}/${m.dropped}`);
+      check('S1 Settled event: calls and amount = model', String(ev.calls) === String(m.calls) && String(ev.amount) === String(m.delta), () => `chain ${ev.calls}/${ev.amount}, model ${m.calls}/${m.delta}`);
+    }
+    if (m.dropped > 0n) tally(X.stats, m.calls > 0n ? 'exempt dropped while paid calls settled (A2-02)' : 'exempt dropped');
+    if (st === 'retired') { tally(X.stats, 'retired settle within the window'); check('A2-07 a retired notary\'s witness share goes to the treasury', W.pool.witness === wp0 && W.pool.treasury - tr0 === m.split.treasury, 'model split'); }
     if (m.exempt > 0n) tally(X.stats, 'exempt calls settled');
     if (m.toBond > 0n) tally(X.stats, 'bond accrued from settle');
     const h = W.holders.get(t.owner.key);
     if (m.exempt > 0n) check('X1 exempt calls per owner per day ≤ exempt_quota', h.used <= BigInt(MP.exemptQuota), `${h.used}`);
   }
 }
+const evParser = new anchor.EventParser(PIDK, RAW);
+function settledEvent(logs) { try { for (const e of evParser.parseLogs(logs || [])) if (e.name === 'Settled' || e.name === 'settled') return e.data; } catch {} return null; }
+/** A2-04/A2-16 (when the build has it): the notary's signed cumulative reservation of the tab's deposit */
+async function reserve(X, t, n, want = null) {
+  const { W, R } = X; const mt = W.tabs.get(t.modelId), k = hx(n.key.pub);
+  const cur = mt.res?.get(k)?.reserved ?? 0n;
+  want ??= R.pick([cur + 1_000_000n, cur + 5_000_000n, cur + mt.balance, cur + R.big(1n, 30_000_000n), cur]);
+  const gen = big((await program.account.tab.fetch(t.addr, 'confirmed')).openedSlot);
+  const msg = C.reserveMsg(PID, DOMAIN, t.addr.toBuffer(), gen, want);
+  const ix = await program.methods.reserve(new BN(want.toString())).accountsPartial({ config: K.config, notary: K.notary(n.key.pub), tab: t.addr, instructions: IXS }).instruction();
+  const res = await act(`reserve (${W.notary(n.key.pub).status})`, [ed(n.key.pub, msg, C.sign(n.key, msg)), ix], [admin]);
+  W.slot = res.slot ?? W.slot;
+  const m = W.reserve(n.key.pub, t.modelId, want, gen);
+  agree(`A reserve (${W.notary(n.key.pub).status})`, res, m, `want ${want} cur ${cur} balance ${mt.balance}`);
+  if (R.bool(0.1)) { const other = C.keypair(R.bytes(32)); await probe('reserve signed by another key', [ed(other.pub, msg, C.sign(other, msg)), ix], [admin]); }
+}
+/** A2-05: permissionless free_meter of a faulted notary's slot, or of a retired one past retire_settle_slots */
+async function freeMeter(X, t, n) {
+  const { W } = X; const mn = W.notary(n.key.pub);
+  const ix = await program.methods.freeMeter().accountsPartial({ config: K.config, notary: K.notary(n.key.pub), tab: t.addr }).instruction();
+  const res = await act(`free_meter (${mn.status})`, [ix], [X.cranker]); W.slot = res.slot ?? W.slot;
+  const m = W.freeMeter(n.key.pub, t.modelId);
+  agree(`A free_meter (${mn.status})`, res, m, `retired ${mn.retiredSlot} now ${W.slot}`);
+  if (res.ok && m.ok) { tally(X.stats, `meter freed (${mn.status})`); const a = await program.account.tab.fetch(t.addr, 'confirmed'); check('A2-05 the freed slot is empty', !a.meters.some(x => x.notary === n.index + 1), 'meter still there'); }
+}
 async function tabLife(X) {
   const { W, R } = X;
-  const k = R.int(6);
+  const k = R.int(7);
   if (k === 0 || !openTabs(X).length) return openTab(X, R.pick(X.owners));
   const t = R.pick(openTabs(X)), mt = W.tabs.get(t.modelId);
+  if (k === 6) {   // free_meter: mostly a notary that holds a slot on this tab, in any state
+    const holders = X.notaries.filter(n => mt.meters.has(hx(n.key.pub)));
+    const n = R.bool(0.8) && holders.length ? R.pick(holders) : R.pick(X.notaries); if (!n) return;
+    return freeMeter(X, t, n);
+  }
   if (k === 1) {
     const amt = BigInt(R.pick([1_000_000, 50_000_000, 2_500_000_000]));
     const res = await act('top_up', [await program.methods.topUp(new BN(amt.toString())).accountsPartial({ owner: t.owner.kp.publicKey, config: K.config, tab: t.addr, systemProgram: SystemProgram.programId }).instruction()], [t.owner.kp]);
@@ -462,24 +540,26 @@ async function tabLife(X) {
     return;
   }
   const live = X.notaries.filter(n => W.notary(n.key.pub).status !== 'faulted' || R.bool(0.2));
-  await settle(X, t, R.bool(0.6) ? R.pick(X.busy) : R.pick(live.length ? live : X.notaries));
+  const retired = X.notaries.filter(n => W.notary(n.key.pub).status === 'retired');
+  await settle(X, t, R.bool(0.5) ? R.pick(X.busy) : R.bool(0.3) && retired.length ? R.pick(retired) : R.pick(live.length ? live : X.notaries));
 }
 async function holderLife(X) {
   const { W, R } = X;
   const k = R.int(8);
-  if (k <= 4) {   // refresh_exempt: the tab owner's token account (or someone else's, or a look-alike mint); the payer is a third party
+  if (k <= 4) {   // refresh_exempt: signed and paid by the tab owner (A2-02/03); a third party is refused; the owner's token account (or someone else's, or a look-alike mint)
     const t = R.pick(openTabs(X)); if (!t) return;
     const src = R.bool(0.75) ? t.owner : R.pick(X.owners), fake = R.bool(0.12);
     const acct = fake ? src.fata : src.ata;
     const bal = fake ? 5000n : (await conn.getTokenAccountBalance(src.ata, 'confirmed').then(x => BigInt(x.value.amount)).catch(() => 0n)) / WHOLE;
     const prevTab = W.holders.get(t.owner.key)?.tab;
-    const ix = await program.methods.refreshExempt().accountsPartial({ payer: X.cranker.publicKey, config: K.config, tab: t.addr, holder: K.holder(t.owner.kp.publicKey), tokenAccount: acct, systemProgram: SystemProgram.programId }).instruction();
-    const res = await act('refresh_exempt', [ix], [X.cranker]); W.slot = res.slot ?? W.slot;
-    const m = W.refreshExempt(t.modelId, { accountOwner: src.key, mintOk: !fake, whole: bal });
-    agree('A refresh_exempt (owner, root mint, ≥ holder_min whole tokens)', res, m, `owner ${src === t.owner} fake ${fake} whole ${bal}`);
+    const signer = R.bool(0.85) ? t.owner.kp : R.pick([X.cranker, R.pick(X.owners).kp]);
+    const ix = await program.methods.refreshExempt().accountsPartial({ payer: signer.publicKey, config: K.config, tab: t.addr, holder: K.holder(t.owner.kp.publicKey), tokenAccount: acct, systemProgram: SystemProgram.programId }).instruction();
+    const res = await act(`refresh_exempt (${signer === t.owner.kp ? 'owner' : 'third party'})`, [ix], [signer]); W.slot = res.slot ?? W.slot;
+    const m = W.refreshExempt(t.modelId, { accountOwner: src.key, mintOk: !fake, whole: bal, signer: signer === t.owner.kp ? t.owner.key : signer.publicKey.toBase58() });
+    agree('A refresh_exempt (signed by the tab owner, root mint, ≥ holder_min whole tokens)', res, m, `signer owner ${signer === t.owner.kp} account owner ${src === t.owner} fake ${fake} whole ${bal}`);
     if (res.ok && m.ok) {
-      if (m.fresh) (X.holderPayers ||= new Map()).set(t.owner.key, X.cranker.publicKey);
-      if (prevTab !== undefined && prevTab !== t.modelId) { tally(X.stats, 'exemption re-pointed by a third party'); note('refresh_exempt is permissionless: a third party re-points an owner\'s exemption to another of its tabs'); }
+      if (m.fresh) (X.holderPayers ||= new Map()).set(t.owner.key, signer.publicKey);
+      if (prevTab !== undefined && prevTab !== t.modelId) tally(X.stats, 'exemption re-pointed by its owner');
       // AP-13 (disclosed): owners exempt now that hold no bag of their own
       const exemptNow = X.owners.filter(o => { const h = W.holders.get(o.key); return h && h.until + MP.daySlots >= W.slot; });
       const bags = (await Promise.all(exemptNow.map(o => conn.getTokenAccountBalance(o.ata, 'confirmed').then(x => BigInt(x.value.amount) / WHOLE >= MP.holderMin).catch(() => false)))).filter(Boolean).length;
@@ -502,7 +582,7 @@ async function holderLife(X) {
   const res = await act('close_holder (owner)', [await program.methods.closeHolder().accountsPartial({ authority: o.kp.publicKey, config: K.config, holder: K.holder(o.kp.publicKey), payer }).instruction()], [o.kp]);
   W.slot = res.slot ?? W.slot; const m = W.closeHolder(o.key);
   agree('A close_holder by its owner', res, m);
-  if (res.ok && m.ok) { check('L1 close_holder returns the rent to its payer', (await lamports(payer)) - before === r0, 'payer delta'); X.holderPayers?.delete(o.key); }
+  if (res.ok && m.ok) { check('L1 close_holder returns the rent to its payer', (await lamports(payer)) - before + (payer.equals(o.kp.publicKey) ? res.fee : 0n) === r0, 'payer delta'); X.holderPayers?.delete(o.key); }
 }
 
 /* ------------------------------------------------------------------ faults on every notary state (Fidelity Fund never shrinks) */
@@ -514,15 +594,19 @@ async function faultLife(X) {
   const recBase = await lamports(recipient);
   const acc = { prover: admin.publicKey, recipient, config: K.config, notary: K.notary(n.key.pub), batchLog: n.log, fidelity: K.pool(2), instructions: IXS, epoch: null };
   const seq = mn.faultSeq !== null && R.bool(0.6) ? (mn.faultSeq > 0n ? mn.faultSeq - 1n : 0n) : mn.nextSeq + BigInt(R.int(3));
-  const h1 = C.headMsg(PID, n.key.pub, seq, 3, G.leafLike(R), 0n, 0n), h2 = C.headMsg(PID, n.key.pub, seq, 3, G.leafLike(R), 0n, 0n);
-  const H = m => ({ size: 3, root: [...m.subarray(92, 124)], firstAfterSlot: new BN(0), lastAfterSlot: new BN(0) });
+  const h1 = C.headMsg(PID, DOMAIN, n.key.pub, seq, 3, G.leafLike(R), 0n, 0n), h2 = C.headMsg(PID, DOMAIN, n.key.pub, seq, 3, G.leafLike(R), 0n, 0n);
+  const RA = C.HEAD_ROOT_AT, H = m => ({ size: 3, root: [...m.subarray(RA, RA + 32)], firstAfterSlot: new BN(0), lastAfterSlot: new BN(0) });
+  if (R.bool(0.3)) {   // A2-09: two conflicting heads signed for another cluster are no fault here
+    const d = R.bytes(32), x1 = C.headMsg(PID, d, n.key.pub, seq, 3, G.leafLike(R), 0n, 0n), x2 = C.headMsg(PID, d, n.key.pub, seq, 3, G.leafLike(R), 0n, 0n);
+    await probe(`F1 equivocation with heads signed for another cluster (${mn.status})`, [ed(n.key.pub, x1, C.sign(n.key, x1)), ed(n.key.pub, x2, C.sign(n.key, x2)), await program.methods.proveEquivocation(new BN(seq.toString()), H(x1), H(x2), null).accountsPartial(acc).instruction()], [admin]);
+  }
   // hostile first: one head twice is no fault (F1), whatever the state
   await probe(`F1 equivocation with one head twice (${mn.status})`, [ed(n.key.pub, h1, C.sign(n.key, h1)), ed(n.key.pub, h1, C.sign(n.key, h1)), await program.methods.proveEquivocation(new BN(seq.toString()), H(h1), H(h1), null).accountsPartial(acc).instruction()], [admin]);
   if (X.faults >= 4) return;
   const st = mn.status, fundBefore = await held(K.pool(2)), mFund = W.pool.fidelity;
   const ixs = [ed(n.key.pub, h1, C.sign(n.key, h1)), ed(n.key.pub, h2, C.sign(n.key, h2)), await program.methods.proveEquivocation(new BN(seq.toString()), H(h1), H(h2), null).accountsPartial(acc).instruction()];
   const res = await act(`prove_equivocation (${st})`, ixs, [admin]); W.slot = res.slot ?? W.slot;
-  const m = W.proveEquivocation(n.key.pub, { programId: PID, notary: n.key.pub, seq, size: 3, root: h1.subarray(92, 124) }, C.sign(n.key, h1), { programId: PID, notary: n.key.pub, seq, size: 3, root: h2.subarray(92, 124) }, C.sign(n.key, h2));
+  const m = W.proveEquivocation(n.key.pub, { programId: PID, notary: n.key.pub, seq, size: 3, root: h1.subarray(RA, RA + 32) }, C.sign(n.key, h1), { programId: PID, notary: n.key.pub, seq, size: 3, root: h2.subarray(RA, RA + 32) }, C.sign(n.key, h2));
   agree(`A prove_equivocation (${st})`, res, m, `seq ${seq} fault_seq ${mn.faultSeq}`);
   if (res.ok && m.ok) {
     X.faults = (X.faults || 0) + 1; tally(X.stats, `fault on a ${st} notary`);
@@ -536,7 +620,7 @@ async function faultLife(X) {
 /* ------------------------------------------------------------------ the example consumer: a bounty paid only for a sealed answer */
 const RESP = (salt, bytes) => sha256(Buffer.from('APOSTILLE-RESP-1'), salt, bytes);
 async function bountyLife(X) {
-  const { W, R } = X; if (!consumer) return;
+  const { W, R } = X; if (!consumer || !out.programs.consumer) return;
   const n = R.pick(X.notaries.filter(n => W.notary(n.key.pub).status === 'active')); if (!n) return;
   const creator = R.pick(X.owners), claimer = R.pick(X.owners);
   const ctab = R.pick(openTabs(X).filter(t => t.owner === claimer)) || R.pick(openTabs(X)); if (!ctab) return;
@@ -663,6 +747,15 @@ async function compareAll(X, where) {
     if (mt.closed) { check('L1 closed tab account is gone', h === null, `${where}: tab ${t.id} holds ${h}`); continue; }
     const a = await program.account.tab.fetch(t.addr, 'confirmed');
     check('L1 tab lamports = rent + deposit − settled (= model)', h === mt.balance && big(a.deposit) - big(a.settled) === mt.balance, () => `${where}: tab ${t.id} held ${h} model ${mt.balance}`);
+    // the meter slots: which notaries hold one, and each counter, = model (settle, reserve, free_meter)
+    const chainSlots = a.meters.filter(x => x.notary !== 0).map(x => x.notary).sort((p, q) => p - q);
+    const modelSlots = [...mt.meters.keys()].map(k => X.notaries.find(n => hx(n.key.pub) === k)?.index + 1).sort((p, q) => p - q);
+    check('R3 meter slots = model', JSON.stringify(chainSlots) === JSON.stringify(modelSlots), () => `${where}: tab ${t.id} chain ${chainSlots} model ${modelSlots}`);
+    for (const x of a.meters.filter(x => x.notary !== 0)) {
+      const n = X.notaries.find(n => n.index + 1 === x.notary); if (!n) continue; const k = hx(n.key.pub);
+      const ok = big(x.paid) === (mt.meters.get(k) ?? 0n) && big(x.exempt) === (mt.exempts?.get(k) ?? 0n) && (!HAS.reserve || (big(x.reserved) === (mt.res?.get(k)?.reserved ?? 0n) && big(x.charged) === (mt.res?.get(k)?.charged ?? 0n)));
+      check('S4 meter counters = model (paid, exempt' + (HAS.reserve ? ', reserved, charged' : '') + ')', ok, () => `${where}: tab ${t.id} notary ${x.notary}: chain ${x.paid}/${x.exempt}/${x.reserved}/${x.charged}`);
+    }
     check('S3 spent_today ≤ daily_cap', big(a.spentToday) <= big(a.dailyCap), `${where}`);
   }
   const pw = await held(K.pool(1)), pf = await held(K.pool(2)), pt = await held(K.pool(3));
@@ -670,6 +763,8 @@ async function compareAll(X, where) {
   check('L1 Fidelity Fund = model', pf === W.pool.fidelity, () => `${where}: chain ${pf} model ${W.pool.fidelity}`);
   check('L1 treasury = model', pt === W.pool.treasury, () => `${where}: chain ${pt} model ${W.pool.treasury}`);
   const owed = big((await program.account.pool.fetch(K.pool(1), 'confirmed')).owed);
+  const cfg = await program.account.config.fetch(K.config, 'confirmed');
+  check('A2-02 Config.calls_exempt = exempt calls admitted (dropped ones never counted)', big(cfg.counters.callsExempt) === (W.exemptAdmitted ?? 0n), () => `${where}: chain ${cfg.counters.callsExempt} model ${W.exemptAdmitted} (dropped ${W.exemptDropped})`);
   check('L3 witness pool owed = model earnings', owed === W.witnessAllocated, () => `${where}: owed ${owed} model ${W.witnessAllocated}`);
   for (const n of X.notaries) {
     const a = await program.account.notary.fetch(K.notary(n.key.pub), 'confirmed'), mn = W.notary(n.key.pub);
@@ -702,6 +797,14 @@ async function compareAll(X, where) {
     const a = await program.account.measurement.fetch(K.measurement(m.digest), 'confirmed');
     check('M measurement status = model', ['proposed', 'active', 'retired'][a.status] === W.measurements.get(hx(m.digest)).status, `${where}`);
   }
+  if (HAS.iface) for (const n of X.notaries) {   // NotaryStatus v1 (CONTRACT §3): the read-only notary_status return data = model
+    const r = await tx([await program.methods.notaryStatus().accountsPartial({ notary: K.notary(n.key.pub) }).instruction()], [admin], { simulate: true });
+    if (!check('I2 notary_status answers', r.ok && r.returnData?.programId === PIDK.toBase58(), r.err)) continue;
+    const raw = Buffer.from(r.returnData.data[0], 'base64');
+    check('I2 NotaryStatus v1: 79 bytes, version 1', raw.length === 79 && raw[0] === 1, `${raw.length} B v${raw[0]}`);
+    const d = C.readFixed(C.NOTARY_STATUS_V1, raw), md = W.notaryStatus(n.key.pub);
+    for (const [name] of C.NOTARY_STATUS_V1.fields) check(`I2 NotaryStatus ${name} = model`, String(d[name]) === String(md[name]), () => `${where}: ${name} chain ${d[name]} model ${md[name]} (${md.status})`);
+  }
   for (const msg of W.invariants()) bad('model invariant', `${where}: ${msg}`);
 }
 
@@ -733,7 +836,7 @@ async function scenarioGradeA(X) {
 async function scenarioRetiredProposed(X) {
   const { W, R } = X;
   const n = await proposeNotary(X, 0); if (!n.ok) return;
-  const res = await act('retire_notary', [await program.methods.retireNotary().accountsPartial({ admin: admin.publicKey, config: K.config, notary: K.notary(n.key.pub) }).instruction()], [admin]);
+  const res = await act('retire_notary', [await program.methods.retireNotary().accountsPartial({ admin: admin.publicKey, config: K.config, notary: K.notary(n.key.pub), witnessPool: K.pool(1), treasury: K.pool(3) }).instruction()], [admin]);
   W.slot = res.slot ?? W.slot; agree('A retire_notary (proposed)', res, W.retireNotary(n.key.pub));
   if (!openTabs(X).some(t => W.tabs.get(t.modelId).minGrade === 0 && W.tabs.get(t.modelId).balance >= MP.feePerCall)) await openTab(X, R.pick(X.owners), { minGrade: 0, dep: 40_000_000n, cap: 20_000_000n });
   const t = R.pick(openTabs(X).filter(t => W.tabs.get(t.modelId).minGrade === 0 && W.tabs.get(t.modelId).balance >= MP.feePerCall)); if (!t) { note('retired-from-proposed scenario: no tab to settle'); return; }
@@ -774,7 +877,8 @@ async function scenarioRevouch(X) {
 async function settleTo(X, t, n, m) {   // a settle with exact cumulative counts (no randomness), mirrored in the model
   const { W } = X;
   const a = await program.account.tab.fetch(t.addr, 'confirmed'), gen = big(a.openedSlot), mr = Buffer.alloc(32, 7);
-  const msg = C.settleMsg(PID, t.addr.toBuffer(), gen, m.paid, m.exempt, 0n, 0n, mr);
+  if (HAS.reserve && !m.noReserve && W.unspent(t.modelId, n.key.pub) < MP.maxSettle) await reserve(X, t, n, (W.tabs.get(t.modelId).res?.get(hx(n.key.pub))?.reserved ?? 0n) + (W.tabs.get(t.modelId).balance - [...(W.tabs.get(t.modelId).res?.values() ?? [])].reduce((a, r) => a + r.reserved - r.charged, 0n)));
+  const msg = C.settleMsg(PID, DOMAIN, t.addr.toBuffer(), gen, m.paid, m.exempt, 0n, 0n, mr);
   let b = program.methods.settle(new BN(m.paid.toString()), new BN(m.exempt.toString()), new BN(0), new BN(0), [...mr])
     .accountsPartial({ config: K.config, notary: K.notary(n.key.pub), tab: t.addr, witnessPool: K.pool(1), fidelity: K.pool(2), treasury: K.pool(3), instructions: IXS });
   if (m.exempt > 0n) b = b.remainingAccounts([{ pubkey: K.holder(t.owner.kp.publicKey), isSigner: false, isWritable: true }]);
@@ -783,6 +887,34 @@ async function settleTo(X, t, n, m) {   // a settle with exact cumulative counts
   const mm = W.settleX(n.key.pub, t.modelId, { paid: m.paid, exempt: m.exempt, tin: 0n, tout: 0n }, gen, m.exempt > 0n ? t.owner.key : null);
   agree(`A settle (${m.label})`, res, mm, `paid ${m.paid} exempt ${m.exempt}`);
   return res.ok && mm.ok ? mm : null;
+}
+/** A2-04/A2-16/A2-05/A2-07/A2-02 directed: two notaries share one tab, each only within its own reservation; a third reserves only what
+ *  is free; exempt calls without a holder are dropped while the paid part settles; a retired notary settles inside its window (witness
+ *  share to the treasury), not after it; free_meter after the window releases its unspent reservation, which another notary then takes. */
+async function scenarioReserve(X) {
+  const { W, R } = X;
+  const a = X.busy[0];
+  const b = await proposeNotary(X, 0); if (!b.ok) return;
+  await waitSlot(W.slot + MP.notaryDelay + 1); if (!(await activateNotary(X, b))) return;
+  const c = X.notaries.find(n => n !== a && n !== b && W.notary(n.key.pub).status === 'active' && W.notary(n.key.pub).grade >= 0) ?? null;
+  await openTab(X, R.pick(X.owners), { minGrade: 0, dep: 40_000_000n, cap: 40_000_000n });
+  const t = X.tabs.at(-1); if (!t || W.tabs.get(t.modelId).closed) return;
+  await reserve(X, t, a, 25_000_000n);
+  await reserve(X, t, b, 15_000_001n);            // one lamport more than is free: NoAllowance
+  await reserve(X, t, b, 15_000_000n);
+  if (c) await reserve(X, t, c, 1_000_000n);     // nothing free left: NoAllowance
+  await settleTo(X, t, a, { paid: 40n, exempt: 3n, label: 'A beyond its reservation (+3 exempt, no holder)', noReserve: true });   // 25 of 40, exempt dropped
+  await settleTo(X, t, b, { paid: 10n, exempt: 0n, label: 'B within its reservation', noReserve: true });
+  const before = await held(K.pool(3));
+  let res = await act('retire_notary', [await program.methods.retireNotary().accountsPartial({ admin: admin.publicKey, config: K.config, notary: K.notary(b.key.pub), witnessPool: K.pool(1), treasury: K.pool(3) }).instruction()], [admin]);
+  W.slot = res.slot ?? W.slot; agree('A retire_notary (reserve scenario)', res, W.retireNotary(b.key.pub));
+  await settleTo(X, t, b, { paid: 14n, exempt: 0n, label: 'B retired, inside retire_settle_slots', noReserve: true });
+  await freeMeter(X, t, b);                         // too early: NotaryState
+  await waitSlot(W.notary(b.key.pub).retiredSlot + MP.retireSettleSlots + 2);
+  await settleTo(X, t, b, { paid: 15n, exempt: 0n, label: 'B retired, after retire_settle_slots', noReserve: true });
+  await freeMeter(X, t, b);                         // releases B's last unspent million
+  if (c) await reserve(X, t, c, 1_000_000n);       // now free
+  tally(X.stats, 'reserve scenario done'); void before;
 }
 async function scenarioEcon(X) {
   const { W, R } = X; const n = X.busy[1], o = X.owners[3];
@@ -798,7 +930,7 @@ async function scenarioEcon(X) {
   if (res.ok) { check('L1 draw_ops pays exactly the amount', (await lamports(n.opsPayer.publicKey)) - before + res.fee === amt, 'ops delta'); tally(X.stats, 'ops drawn'); }
   await probe('draw_ops above the earnings', [await program.methods.drawOps(new BN((W.notary(n.key.pub).income + 1n).toString())).accountsPartial({ opsPayer: n.opsPayer.publicKey, config: K.config, notary: K.notary(n.key.pub) }).instruction()], [n.opsPayer]);
   await probe('draw_ops by another key', [await program.methods.drawOps(new BN(1)).accountsPartial({ opsPayer: X.cranker.publicKey, config: K.config, notary: K.notary(n.key.pub) }).instruction()], [X.cranker]);
-  res = await act('retire_notary', [await program.methods.retireNotary().accountsPartial({ admin: admin.publicKey, config: K.config, notary: K.notary(n.key.pub) }).instruction()], [admin]);
+  res = await act('retire_notary', [await program.methods.retireNotary().accountsPartial({ admin: admin.publicKey, config: K.config, notary: K.notary(n.key.pub), witnessPool: K.pool(1), treasury: K.pool(3) }).instruction()], [admin]);
   W.slot = res.slot ?? W.slot; agree('A retire_notary (busy)', res, W.retireNotary(n.key.pub));
   const wb = async label => {
     const b0 = await lamports(n.opsPayer.publicKey);
@@ -821,10 +953,10 @@ async function scenarioEcon(X) {
   if (!ta || !tc) { note('econ: AP-13 tabs not opened'); return; }
   const refresh = async (t, src) => {
     const bal = await conn.getTokenAccountBalance(src.ata, 'confirmed').then(x => BigInt(x.value.amount) / WHOLE).catch(() => 0n);
-    const r = await act('refresh_exempt', [await program.methods.refreshExempt().accountsPartial({ payer: X.cranker.publicKey, config: K.config, tab: t.addr, holder: K.holder(t.owner.kp.publicKey), tokenAccount: src.ata, systemProgram: SystemProgram.programId }).instruction()], [X.cranker]);
-    W.slot = r.slot ?? W.slot; const m2 = W.refreshExempt(t.modelId, { accountOwner: src.key, mintOk: true, whole: bal });
+    const r = await act('refresh_exempt (owner)', [await program.methods.refreshExempt().accountsPartial({ payer: t.owner.kp.publicKey, config: K.config, tab: t.addr, holder: K.holder(t.owner.kp.publicKey), tokenAccount: src.ata, systemProgram: SystemProgram.programId }).instruction()], [t.owner.kp]);
+    W.slot = r.slot ?? W.slot; const m2 = W.refreshExempt(t.modelId, { accountOwner: src.key, mintOk: true, whole: bal, signer: t.owner.key });
     agree('A refresh_exempt (AP-13 scenario)', r, m2, `whole ${bal}`);
-    if (r.ok && m2.ok && m2.fresh) (X.holderPayers ||= new Map()).set(t.owner.key, X.cranker.publicKey);
+    if (r.ok && m2.ok && m2.fresh) (X.holderPayers ||= new Map()).set(t.owner.key, t.owner.kp.publicKey);
     return r.ok;
   };
   const bag = await conn.getTokenAccountBalance(a.ata, 'confirmed').then(x => BigInt(x.value.amount)).catch(() => 0n);
@@ -852,11 +984,13 @@ async function walk(X, steps) {
     step = s;
     if (fs.existsSync('/Users/artem/Desktop/sol/_x/flagship3/STOP')) { note('STOP file: halting'); break; }
     const live = X.notaries.filter(n => W.notary(n.key.pub).status === 'active');
-    const k = R.int(20);
+    const k = R.int(24);
     try {
       if (s === Math.floor(steps / 3)) await scenarioRetiredProposed(X);
       if (s === Math.floor(steps / 2)) await scenarioGradeA(X);
-      if (k <= 2 && live.length) { const n = R.bool(0.6) && live.includes(X.notaries[0]) ? X.notaries[0] : R.pick(live); await postBatch(X, n); }
+      if (HAS.reserve && (s === Math.floor(steps / 5) || s === Math.floor(steps * 2 / 3))) await scenarioReserve(X);
+      if (k >= 20) { if (k <= 22) await tabLife(X); else { const n = R.pick(X.notaries.filter(n => n.batches.length)); if (n) { const b = R.pick(n.batches); await verifyOne(X, n, b, R.int(b.size)); } } }
+      else if (k <= 2 && live.length) { const n = R.bool(0.6) && live.includes(X.notaries[0]) ? X.notaries[0] : R.pick(live); await postBatch(X, n); }
       else if (k === 3) { const n = R.pick(X.notaries.filter(n => n.batches.length)); if (n) { const b = R.pick(n.batches.slice(-4)); const w = R.pick(X.wits); if (!b.cosigners.includes(hx(w.kp.publicKey.toBuffer()))) await cosign(X, n, b, w); } }
       else if (k <= 6) await tabLife(X);
       else if (k <= 8) await holderLife(X);
@@ -885,7 +1019,7 @@ async function windDown(X, { expectBlocked = false } = {}) {
   for (const o of X.owners) if (W.holders.has(o.key)) add(X.holderPayers?.get(o.key) ?? X.cranker.publicKey, await rentOf(K.holder(o.kp.publicKey)));
   for (const n of X.notaries) {
     const mn = W.notary(n.key.pub);
-    for (const e of mn.epochs.keys()) add(X.cranker.publicKey, await rentOf(K.epoch(n.key.pub, e)));
+    for (const e of mn.epochs.keys()) add(X.epochPayers?.get(`${hx(n.key.pub)}:${e}`) ?? X.cranker.publicKey, await rentOf(K.epoch(n.key.pub, e)));
     add(n.opsPayer.publicKey, mn.bond + mn.income);
     add(admin.publicKey, await rentOf(K.notary(n.key.pub)) + await rentOf(n.log));
   }
@@ -899,9 +1033,9 @@ async function windDown(X, { expectBlocked = false } = {}) {
   const o = X.owners[0];
   await probe('open_tab while closing', [await program.methods.openTab(new BN(999_999), new BN(5_000_000), [...Buffer.alloc(32)], new BN(5_000_000), 0).accountsPartial({ owner: o.kp.publicKey, config: K.config, tab: K.tab(o.kp.publicKey, 999_999), systemProgram: SystemProgram.programId }).instruction()], [o.kp]);
   const nk = Keypair.fromSeed(R.bytes(32)); await airdrop(nk.publicKey, 1);
-  await probe('register_witness while closing', [await program.methods.registerWitness(nk.publicKey, new BN(20_000_000)).accountsPartial({ key: nk.publicKey, config: K.config, witness: K.witness(nk.publicKey), systemProgram: SystemProgram.programId }).instruction()], [nk]);
+  await probe('register_witness while closing', [await program.methods.registerWitness(nk.publicKey, new BN(20_000_000)).accountsPartial({ key: nk.publicKey, ownerAccount: nk.publicKey, config: K.config, witness: K.witness(nk.publicKey), systemProgram: SystemProgram.programId }).instruction()], [nk]);
   const live = X.notaries.find(n => W.notary(n.key.pub).status === 'active');
-  if (live) { const mn = W.notary(live.key.pub), root = G.leafLike(R), hm = C.headMsg(PID, live.key.pub, mn.nextSeq, 1, root, 0n, 0n);
+  if (live) { const mn = W.notary(live.key.pub), root = G.leafLike(R), hm = C.headMsg(PID, DOMAIN, live.key.pub, mn.nextSeq, 1, root, 0n, 0n);
     await probe('post_batch while closing', [ed(live.key.pub, hm, C.sign(live.key, hm)), await program.methods.postBatch(new BN(mn.nextSeq.toString()), [...root], 1, new BN(0), new BN(0)).accountsPartial({ payer: admin.publicKey, config: K.config, notary: K.notary(live.key.pub), batchLog: live.log, instructions: IXS }).instruction()], [admin]); }
   await probe('close_config before everything is closed', [await program.methods.closeConfig().accountsPartial({ admin: admin.publicKey, config: K.config, witnessPool: K.pool(1), fidelity: K.pool(2), treasury: K.pool(3), dev: X.dev }).instruction()], [admin]);
   // one run of the product script (local RPC, no service keys, the program itself kept for the next world)
@@ -956,6 +1090,9 @@ async function snapshotState(X) {
 }
 console.log(`drive2 ${MODE} seed ${SEED} · program ${PIDK.toBase58()} · snapshot ${snapshot?.binary?.sha256?.slice(0, 12)} · consumer ${!!consumer} treasury ${!!treasuryP} resolver ${!!resolverP}`);
 await airdrop(admin.publicKey, 500);
+DOMAIN = Buffer.from(anchor.utils.bytes.bs58.decode(await conn.getGenesisHash()));
+await waitSlot((await slotNow()) + 20);   // a fresh validator: let blockhashes move first
+if (consumer && !consumer.idl.instructions.some(i => i.name === 'claim')) { note('consumer bounty skipped: its API is submit / contest / finish since 225f007 (A2-12 revised), not driven in round 3'); out.programs.consumer = false; }
 for (const [p, name] of [[consumer, 'consumer'], [treasuryP, 'treasury'], [resolverP, 'resolver']]) if (p && !(await conn.getAccountInfo(p.programId))?.executable) { note(`${name} is not loaded on this validator: its steps are skipped`); if (name === 'consumer') out.programs.consumer = false; }
 if (MODE === 'walk') {
   const X = await initWorld(R0, `walk-${SEED}`); X.worldNo = 0;
@@ -988,27 +1125,89 @@ if (MODE === 'walk') {
   await compareAll(X, 'end');
   out.worlds.push({ tag: X.tag, steps: 20, state: await snapshotState(X), windDown: await windDown(X) });
 } else if (MODE === 'hostile') {
-  // witnesses anyone can register (key signs, bond ≥ witness_bond) whose owner cannot be paid: its own witness PDA, the witness pool, a
-  // sysvar, the Apostille program id; plus a control witness owned by a fresh wallet. Then the one-run wind-down from that state.
-  const kinds = [['its own witness PDA', kp => K.witness(kp.publicKey)], ['the witness pool', () => K.pool(1)], ['the Clock sysvar', () => new PublicKey('SysvarC1ock11111111111111111111111111111111')],
-    ['the Apostille program id', () => PIDK], ['a fresh wallet (control)', () => Keypair.generate().publicKey]];
+  // (1) FZ-11: witness owners that are not wallets are refused at registration (own witness PDA, the witness pool, a sysvar, the program
+  // id, a token account); a wallet is the control. (2) Recipients that turn hostile AFTER they were accepted as wallets: a witness owner,
+  // a tab owner (also its holder record's payer) and an epoch's payer each become an executable program (an upgradeable deploy at that
+  // address: anyone holding the key can do it), one witness owner is reassigned to another program, one gets data allocated. Then the
+  // one-run wind-down from that state: CONTRACT (LAUNCH "Closing", SPEC §14.11) says every account closes and every lamport goes back.
   const R = rng(`drive2:hostile:${SEED}`);
   const X = await initWorld(R, 'hostile'); X.worldNo = 0;
   await walk(X, 15);
-  const hostile = [];
-  for (const [name, f] of kinds) { const kp = Keypair.fromSeed(R.bytes(32)), owner = f(kp); const ok = await registerWitness(X, { bond: 10_000_000n, owner, kp }); hostile.push({ name, kp, owner, registered: ok }); }
-  const wd = await windDown(X, { expectBlocked: true });
   const per = [];
-  for (const h of hostile) {
-    const exists = !!(await conn.getAccountInfo(K.witness(h.kp.publicKey), 'confirmed'));
-    let sim = null;
-    if (exists) sim = await tx([await program.methods.closeWitness().accountsPartial({ authority: admin.publicKey, config: K.config, witness: K.witness(h.kp.publicKey), owner: h.owner, witnessPool: K.pool(1) }).instruction()], [admin], { simulate: true });
-    per.push({ owner: h.name, registered: h.registered, closedByRun: !exists, closeWitness: exists ? (sim.ok ? 'would pass' : sim.err) : 'closed' });
-    if (h.name.includes('control')) check('Z control: a witness owned by a wallet closes', !exists || sim.ok, sim?.err);
-    else if (h.registered && exists && !sim.ok) finding('FZ-11', `register_witness(owner = ${h.name}) by any key with witness_bond: close_witness refuses it even while closing (${sim.err}), so close_config stays StillLive and the one-run wind-down cannot finish (run rc ${wd.rc}, ${wd.accountsLeft} program accounts left)`);
+  const kinds = [['own witness PDA', kp => K.witness(kp.publicKey)], ['witness pool', () => K.pool(1)], ['Clock sysvar', () => new PublicKey('SysvarC1ock11111111111111111111111111111111')],
+    ['program id', () => PIDK], ['a token account', () => X.owners[0].ata], ['wallet (control)', () => Keypair.generate().publicKey]];
+  for (const [name, f] of kinds) {
+    const kp = Keypair.fromSeed(R.bytes(32)), owner = f(kp);
+    const ok = await registerWitness(X, { bond: 10_000_000n, owner, kp, ownerKind: name.startsWith('wallet') ? 'wallet' : name });
+    per.push({ owner: name, registered: ok });
   }
+  const dir = path.join(S, 'hostile-keys'); fs.mkdirSync(dir, { recursive: true });
+  const keyfile = (kp, name) => { const f = path.join(dir, `${name}.json`); fs.writeFileSync(f, JSON.stringify([...kp.secretKey])); return f; };
+  const payerFile = keyfile(X.cranker, 'payer');
+  const deploy = (kp, name) => {   // an upgradeable program deployed AT this key's address (the key holder can always do this)
+    const r = spawnSync('solana', ['program', 'deploy', '--url', RPC, '--keypair', payerFile, '--program-id', keyfile(kp, name), path.join(S, 'so/consumer.so')], { encoding: 'utf8', timeout: 300_000 });
+    return { rc: r.status, out: ((r.stdout || '') + (r.stderr || '')).trim().split('\n').slice(-2).join(' | ').slice(0, 300) };
+  };
+  const drain = async kp => { const bal = await lamports(kp.publicKey); if (bal > 5000n) { const t = new Transaction().add(SystemProgram.transfer({ fromPubkey: kp.publicKey, toPubkey: X.cranker.publicKey, lamports: Number(bal - 5000n) })); t.feePayer = kp.publicKey; t.recentBlockhash = (await conn.getLatestBlockhash('confirmed')).blockhash; t.sign(kp); await conn.confirmTransaction(await conn.sendRawTransaction(t.serialize()), 'confirmed'); } };
+  const sysTx = async (ixs, signers) => { const t = new Transaction().add(...ixs); t.feePayer = signers[0].publicKey; t.recentBlockhash = (await conn.getLatestBlockhash('confirmed')).blockhash; t.sign(...signers); return conn.confirmTransaction(await conn.sendRawTransaction(t.serialize()), 'confirmed'); };
+  const late = [];
+  // a: a witness owned by a wallet that later becomes an executable program
+  { const m = Keypair.fromSeed(R.bytes(32)), kp = Keypair.fromSeed(R.bytes(32));
+    if (await registerWitness(X, { bond: 10_000_000n, owner: m.publicKey, kp })) { const d = deploy(m, 'witness-owner-exec'); late.push({ what: 'witness owner made executable (program deployed at it)', kind: 'witness', kp, addr: m.publicKey, deploy: d }); } }
+  // b: a witness owner reassigned to another program (still not executable)
+  { const m = Keypair.fromSeed(R.bytes(32)), kp = Keypair.fromSeed(R.bytes(32));
+    if (await registerWitness(X, { bond: 10_000_000n, owner: m.publicKey, kp })) { await airdrop(m.publicKey, 0.01); await sysTx([SystemProgram.assign({ accountPubkey: m.publicKey, programId: spl.TOKEN_PROGRAM_ID })], [m]).catch(e => note('assign failed: ' + e.message)); late.push({ what: 'witness owner reassigned to the Token program', kind: 'witness', kp, addr: m.publicKey }); } }
+  // c: a witness owner with data allocated (system-owned, not empty)
+  { const m = Keypair.fromSeed(R.bytes(32)), kp = Keypair.fromSeed(R.bytes(32));
+    if (await registerWitness(X, { bond: 10_000_000n, owner: m.publicKey, kp })) { await airdrop(m.publicKey, 0.01); await sysTx([SystemProgram.allocate({ accountPubkey: m.publicKey, space: 64 })], [m]).catch(e => note('allocate failed: ' + e.message)); late.push({ what: 'witness owner with 64 bytes of data allocated', kind: 'witness', kp, addr: m.publicKey }); } }
+  // d: a tab owner (it pays its holder record too) that later becomes an executable program
+  { const kp = Keypair.fromSeed(R.bytes(32)); await airdrop(kp.publicKey, 3);
+    const ata = (await spl.getOrCreateAssociatedTokenAccount(conn, admin, X.mint, kp.publicKey, false, 'confirmed')).address;
+    await spl.mintTo(conn, admin, X.mint, ata, admin, 2000n * WHOLE, [], { commitment: 'confirmed' });
+    const o = { kp, ata, fata: ata, key: kp.publicKey.toBase58() }; X.owners.push(o);
+    await openTab(X, o, { minGrade: 0, dep: 50_000_000n, cap: 50_000_000n });
+    const t = X.tabs.at(-1);
+    if (t?.owner === o) {
+      const r = await act('refresh_exempt (owner)', [await program.methods.refreshExempt().accountsPartial({ payer: kp.publicKey, config: K.config, tab: t.addr, holder: K.holder(kp.publicKey), tokenAccount: ata, systemProgram: SystemProgram.programId }).instruction()], [kp]);
+      X.W.slot = r.slot ?? X.W.slot; const m = X.W.refreshExempt(t.modelId, { accountOwner: o.key, mintOk: true, whole: 2000n, signer: o.key }); agree('A refresh_exempt (hostile tab owner)', r, m);
+      if (r.ok && m.ok) (X.holderPayers ||= new Map()).set(o.key, kp.publicKey);
+      await drain(kp); const d = deploy(kp, 'tab-owner-exec');
+      late.push({ what: 'tab owner (and holder payer) made executable', kind: 'tab', tab: t, addr: kp.publicKey, deploy: d });
+    } }
+  // e: an epoch folded by a key that later becomes an executable program
+  { const n = X.notaries.find(n => X.W.notary(n.key.pub).status === 'active');
+    if (n) {
+      const E = BigInt(MP.epochBatches), mn = X.W.notary(n.key.pub);
+      for (let i = 0; mn.nextSeq < (BigInt(mn.epochs.size) + 1n) * E && i < 40; i++) if (!(await postBatch(X, n))) await waitSlot(X.W.slot + MP.batchSlots);   // A2-18 spacing
+      const e = BigInt(mn.epochs.size), last = mn.batches.get(e * E + E - 1n);
+      if (last) {
+        const ek = Keypair.fromSeed(R.bytes(32)); await airdrop(ek.publicKey, 1);
+        await waitSlot(Number(last.slot) + MP.cosignWindow + 2);
+        const res = await act('fold_epoch (hostile payer)', [await program.methods.foldEpoch(new BN(e.toString())).accountsPartial({ payer: ek.publicKey, config: K.config, notary: K.notary(n.key.pub), batchLog: n.log, epoch: K.epoch(n.key.pub, e), systemProgram: SystemProgram.programId }).instruction()], [ek]);
+        X.W.slot = res.slot ?? X.W.slot; agree('A fold_epoch', res, X.W.foldEpoch(n.key.pub, e));
+        if (res.ok) { (X.epochPayers ||= new Map()).set(`${hx(n.key.pub)}:${e}`, ek.publicKey); await drain(ek); const d = deploy(ek, 'epoch-payer-exec'); late.push({ what: 'epoch payer made executable', kind: 'epoch', addr: ek.publicKey, notary: n, e, deploy: d }); }
+      }
+    } }
+  for (const l of late) { const i = await conn.getAccountInfo(l.addr, 'confirmed'); l.state = i ? `${i.executable ? 'executable ' : ''}owner ${i.owner.toBase58().slice(0, 8)} data ${i.data.length}` : 'no account'; }
+  const wd = await windDown(X, { expectBlocked: true });
+  for (const l of late) {
+    const target = l.kind === 'witness' ? K.witness(l.kp.publicKey) : l.kind === 'tab' ? l.tab.addr : K.epoch(l.notary.key.pub, l.e);
+    const exists = !!(await conn.getAccountInfo(target, 'confirmed'));
+    let sim = null;
+    if (exists) {
+      const ix = l.kind === 'witness' ? await program.methods.closeWitness().accountsPartial({ authority: admin.publicKey, config: K.config, witness: target, owner: l.addr, witnessPool: K.pool(1) }).instruction()
+        : l.kind === 'tab' ? await program.methods.closeTab().accountsPartial({ config: K.config, tab: target, owner: l.addr }).instruction()
+        : await program.methods.closeEpoch().accountsPartial({ admin: admin.publicKey, config: K.config, epoch: target, payer: l.addr }).instruction();
+      sim = await tx([ix], [admin], { simulate: true });
+    }
+    per.push({ owner: l.what, state: l.state, deploy: l.deploy?.rc ?? null, closedByRun: !exists, close: exists ? (sim.ok ? 'would pass' : sim.err) : 'closed' });
+    if (exists) finding('hostile-recipient', `${l.what} (${l.state}): the one-run wind-down cannot close the ${l.kind} it is paid from (${sim?.ok ? 'simulated close passes' : sim?.err}); run rc ${wd.rc}, ${wd.accountsLeft} program accounts left, close_config StillLive`);
+  }
+  const holderLeft = [...X.owners].filter(o => X.W.holders.has(o.key)).length;
   const ccSim = await tx([await program.methods.closeConfig().accountsPartial({ admin: admin.publicKey, config: K.config, witnessPool: K.pool(1), fidelity: K.pool(2), treasury: K.pool(3), dev: X.dev }).instruction()], [admin], { simulate: true });
-  out.worlds.push({ tag: X.tag, hostile: per, windDown: { rc: wd.rc, accountsLeft: wd.accountsLeft, tail: wd.tail }, closeConfigAfter: ccSim.ok ? 'ok' : ccSim.err });
+  const left = await conn.getProgramAccounts(PIDK, { dataSlice: { offset: 0, length: 0 }, commitment: 'confirmed' });
+  if (!late.length || left.length === 0) { check('Z hostile recipients: the run still closes everything', wd.rc === 0 && left.length === 0, `rc ${wd.rc}, ${left.length} left`); }
+  out.worlds.push({ tag: X.tag, hostile: per, windDown: { rc: wd.rc, accountsLeft: left.length, tail: wd.tail }, holdersInModel: holderLeft, closeConfigAfter: ccSim.ok ? 'ok' : ccSim.err });
   console.log(JSON.stringify(out.worlds.at(-1), null, 1));
 }
 out.finished = new Date().toISOString();

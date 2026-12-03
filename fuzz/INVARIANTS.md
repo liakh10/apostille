@@ -151,6 +151,11 @@ Findings are `FZ-NN` in `reports/fuzz.md`. Known open ones are listed in `props.
   program deployed at its address, reassigned, data allocated) must still not block the one-run wind-down (Z1). **W5** (FZ-14) a witness
   registered after a notary's proposal never vouches for it.
 
+- **I1** (CONTRACT §3 stable interface, bb32e86) `verify` return data is VerifyResult v2: 401 bytes, version 2, every field at its CONTRACT
+  offset = the model (incl. notary_index/status/fault_seq, witness_budget, signers_n + signers [u32;16]); **I2** `notary_status` returns
+  NotaryStatus v1 (79 bytes) = the model (status, fault seq/slot/kind, next_seq, activated/retired slots). vectors.json → `interface`
+  offsets = the CONTRACT text. OPEN(25): fault_kind is the first proof's kind.
+
 ## Open points the model had to choose (OPEN(n) in `fuzz/model/*`)
 6 empty batches (refused) · 13/19 a batch posted after issue_slot + max_merge_slots counts as late (model; untested on chain) ·
 15/16 transport fields and assembled shapes (now CONTRACT §4) · 18 `draw_ops` per-day cap not modelled · 20 a retired notary

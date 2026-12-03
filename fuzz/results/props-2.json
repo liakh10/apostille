@@ -1,7 +1,7 @@
 {
  "seed": "2",
  "scale": 1,
- "started": "2026-12-03T14:42:55.756Z",
+ "started": "2026-12-03T15:55:32.861Z",
  "plan": {
   "static": {
    "cases": 1,
@@ -9,43 +9,43 @@
   },
   "codec": {
    "cases": 10000,
-   "ms": 5791
+   "ms": 5384
   },
   "merkle": {
    "cases": 8000,
-   "ms": 191237
+   "ms": 128608
   },
   "consistency": {
    "cases": 2500,
-   "ms": 12846
+   "ms": 9495
   },
   "epoch": {
    "cases": 1200,
-   "ms": 5863
+   "ms": 5744
   },
   "faults": {
    "cases": 6000,
-   "ms": 60879
+   "ms": 61536
   },
   "walk": {
    "cases": 5000,
-   "ms": 20300
+   "ms": 20374
   },
   "life": {
    "cases": 5000,
-   "ms": 23803
+   "ms": 22287
   },
   "token": {
    "cases": 800,
-   "ms": 2215
+   "ms": 1987
   },
   "canon": {
    "cases": 10000,
-   "ms": 3702
+   "ms": 2999
   },
   "stream": {
    "cases": 7000,
-   "ms": 35776
+   "ms": 36953
   }
  },
  "cases": 55501,
@@ -1379,6 +1379,6 @@
   "cosign: CosignTooEarly": 12,
   "cosign: CosignEntryGone": 4
  },
- "ms": 362418,
+ "ms": 295374,
  "known": {}
 }

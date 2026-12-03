@@ -374,7 +374,7 @@ async function sEpoch(R) {
     const viaE = W.verifyEpoch(r, p, rec, eproof);
     check('V1 honest receipt verifies (epoch)', viaE.ok, viaE.err);
     if (ring?.ok && viaE.ok) {
-      const strip = d => JSON.stringify({ ...d, signers: undefined, signers_bond: undefined }); // known only while the cosign ring holds the batch (CONTRACT §2)
+      const strip = d => JSON.stringify({ ...d, signers: undefined, signers_bond: undefined, signers_fixed: undefined, signers_n: undefined, signers_known: undefined, witness_budget: undefined, via_epoch: undefined }); // known only while the cosign ring holds the batch (CONTRACT §3)
       const same = strip(ring.data) === strip(viaE.data);
       if (mode === 'batch2') check('E1 epoch proof = batch proof', same, () => JSON.stringify({ ring: ring.data, epoch: viaE.data }));
       else if (!same) observe(`E1 broken under the superseded epoch leaf '${mode}'`);
