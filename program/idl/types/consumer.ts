@@ -937,6 +937,20 @@ export type Consumer = {
           {
             "name": "tokensOut",
             "type": "u64"
+          },
+          {
+            "name": "reserved",
+            "docs": [
+              "A2-04/A2-16: lamports of the deposit this notary reserved (cumulative, `reserve`); it settles at most `reserved - charged`"
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "charged",
+            "docs": [
+              "lamports this notary settled from the tab"
+            ],
+            "type": "u64"
           }
         ]
       }

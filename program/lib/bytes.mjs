@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 
 export const TAGS = {
   leaf: 'APOSTILLE-1', promise: 'APOSTILLE-PROMISE-2', head: 'APOSTILLE-HEAD-2', notary: 'APOSTILLE-NOTARY-1',
-  tab: 'APOSTILLE-TAB-1', cosign: 'APOSTILLE-COSIGN-2', batch: 'APOSTILLE-BATCH-2', settle: 'APOSTILLE-SETTLE-2',
+  tab: 'APOSTILLE-TAB-1', cosign: 'APOSTILLE-COSIGN-2', batch: 'APOSTILLE-BATCH-2', settle: 'APOSTILLE-SETTLE-2', reserve: 'APOSTILLE-RESERVE-1',
 };
 export const MODEL_MAX = 64;
 export const RECEIPT_FIXED = 277;
@@ -93,6 +93,8 @@ export const promiseMsg = (programId, domain, notary, seq, index, leaf, issueSlo
 /** 172 bytes: tag || program_id || domain || notary || u64 seq || u32 size || root || u64 first_after_slot || u64 last_after_slot */
 export const headMsg = (programId, domain, notary, seq, size, root, firstAfter, lastAfter) => Buffer.concat([Buffer.from(TAGS.head), pk(programId, 'program'), h32(domain, 'domain'), pk(notary, 'notary'), u64(seq), u32(size), h32(root, 'root'), u64(firstAfter), u64(lastAfter)]);
 /** 186 bytes: tag || program_id || domain || tab || u64 generation (tab.opened_slot) || u64 paid || u64 exempt || u64 tokens_in || u64 tokens_out || meter_root */
+/** 131 bytes: tag || program_id || domain || tab || u64 generation || u64 reserved (the notary's cumulative reservation, A2-04) */
+export const reserveMsg = (programId, domain, tab, generation, reserved) => Buffer.concat([Buffer.from(TAGS.reserve), pk(programId, 'program'), h32(domain, 'domain'), pk(tab, 'tab'), u64(generation), u64(reserved)]);
 export const settleMsg = (programId, domain, tab, generation, paid, exempt, tokensIn, tokensOut, meterRoot) => Buffer.concat([Buffer.from(TAGS.settle), pk(programId, 'program'), h32(domain, 'domain'), pk(tab, 'tab'), u64(generation), u64(paid), u64(exempt), u64(tokensIn), u64(tokensOut), h32(meterRoot, 'meter_root')]);
 /** sha256(0x00 || "APOSTILLE-BATCH-2" || u64 seq || u32 size || root || u64 posted_slot || u8 cosigns || signers_hash) */
 export const batchLeaf = (seq, size, root, postedSlot, cosigns, signersHash) => sha256(u8(0), TAGS.batch, u64(seq), u32(size), h32(root, 'root'), u64(postedSlot), u8(cosigns), h32(signersHash, 'signers_hash'));

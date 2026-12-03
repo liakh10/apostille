@@ -2409,6 +2409,101 @@ export type Apostille = {
       "args": []
     },
     {
+      "name": "reserve",
+      "docs": [
+        "A2-04/A2-16: a notary reserves part of a tab's deposit for the calls it admits (its signed cumulative reservation, the Ed25519",
+        "instruction right before this one, submitted by any payer): only from the deposit no other notary holds. A settle never moves",
+        "more than the notary's unspent reservation, so each notary admits calls only up to what is reserved for it."
+      ],
+      "discriminator": [
+        92,
+        99,
+        244,
+        209,
+        28,
+        65,
+        213,
+        157
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "notary",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110,
+                  111,
+                  116,
+                  97,
+                  114,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "notary"
+              }
+            ]
+          }
+        },
+        {
+          "name": "tab",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  97,
+                  98
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tab.owner",
+                "account": "tab"
+              },
+              {
+                "kind": "account",
+                "path": "tab.id",
+                "account": "tab"
+              }
+            ]
+          }
+        },
+        {
+          "name": "instructions"
+        }
+      ],
+      "args": [
+        {
+          "name": "reserved",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "retireMeasurement",
       "discriminator": [
         117,
@@ -3658,6 +3753,19 @@ export type Apostille = {
       ]
     },
     {
+      "name": "reserved",
+      "discriminator": [
+        113,
+        14,
+        94,
+        126,
+        13,
+        203,
+        14,
+        65
+      ]
+    },
+    {
       "name": "settled",
       "discriminator": [
         232,
@@ -4013,6 +4121,16 @@ export type Apostille = {
     },
     {
       "code": 6060,
+      "name": "noAllowance",
+      "msg": "not enough unreserved deposit for this reservation"
+    },
+    {
+      "code": 6061,
+      "name": "freeBatchTooSoon",
+      "msg": "a batch with no witness budget sooner than batch_slots / 2 after the previous one"
+    },
+    {
+      "code": 6062,
       "name": "wrongRecipient",
       "msg": "wrong recipient"
     }
@@ -4712,6 +4830,20 @@ export type Apostille = {
           {
             "name": "tokensOut",
             "type": "u64"
+          },
+          {
+            "name": "reserved",
+            "docs": [
+              "A2-04/A2-16: lamports of the deposit this notary reserved (cumulative, `reserve`); it settles at most `reserved - charged`"
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "charged",
+            "docs": [
+              "lamports this notary settled from the tab"
+            ],
+            "type": "u64"
           }
         ]
       }
@@ -4811,6 +4943,13 @@ export type Apostille = {
           },
           {
             "name": "lastPostSlot",
+            "type": "u64"
+          },
+          {
+            "name": "lastFreePostSlot",
+            "docs": [
+              "A2-18: the slot of the last batch posted with a zero witness budget"
+            ],
             "type": "u64"
           },
           {
@@ -5282,6 +5421,30 @@ export type Apostille = {
       }
     },
     {
+      "name": "reserved",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tab",
+            "type": "pubkey"
+          },
+          {
+            "name": "notary",
+            "type": "pubkey"
+          },
+          {
+            "name": "reserved",
+            "type": "u64"
+          },
+          {
+            "name": "added",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
       "name": "settled",
       "type": {
         "kind": "struct",
@@ -5567,6 +5730,13 @@ export type Apostille = {
           {
             "name": "witnessed",
             "type": "bool"
+          },
+          {
+            "name": "witnessBudget",
+            "docs": [
+              "A2-18: the batch's witness budget (lamports, from its cosign entry; 0 when unknown or nothing was settled before it)"
+            ],
+            "type": "u64"
           },
           {
             "name": "signersHash",

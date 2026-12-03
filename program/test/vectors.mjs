@@ -105,6 +105,7 @@ const v = {
   fee_splits: splits,
   notary_report_data: { program_id: PROGRAM.toBase58(), notary: notary.public_hex, report_data: hex(A.notaryReportData(PROGRAM, notary.k.publicKey)) },
   tab: { address_b58: tabAddr.toBase58(), seeds: '"tab" || owner || id u64 LE (id 0 here)', session_key_hash: hex(A.sha256(session.k.publicKey)) },
+  reserve: (() => { const m = A.reserveMsg(PROGRAM, DOMAIN, tabAddr, 401_000_000, 6_000_000); return { tab_b58: tabAddr.toBase58(), generation: 401_000_000, reserved: 6_000_000, msg: hex(m), length: m.length, sig: hex(notary.k.sign(m)) }; })(),
   settle: (() => { const mr = A.sha256('meter leaves'); const m = A.settleMsg(PROGRAM, DOMAIN, tabAddr, 401_000_000, 120, 7, 51_000, 9_300, mr); return { tab_b58: tabAddr.toBase58(), generation: 401_000_000, paid_calls: 120, exempt_calls: 7, tokens_in: 51_000, tokens_out: 9_300, meter_root: hex(mr), msg: hex(m), length: m.length, sig: hex(notary.k.sign(m)) }; })(),
   model_hash: { model: 'claude-haiku-5-5-20261015', sha256: hex(A.sha256(Buffer.from('claude-haiku-5-5-20261015'))) },
 };

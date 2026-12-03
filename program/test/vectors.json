@@ -48,6 +48,11 @@
    "ascii": "APOSTILLE-SETTLE-2",
    "hex": "41504f5354494c4c452d534554544c452d32",
    "length": 18
+  },
+  "reserve": {
+   "ascii": "APOSTILLE-RESERVE-1",
+   "hex": "41504f5354494c4c452d524553455256452d31",
+   "length": 19
   }
  },
  "keys": {
@@ -935,6 +940,14 @@
   "address_b58": "6dPNQppNZnVfuBFMLeXKZXJGC1KmWgUBdsbCwknGfaDq",
   "seeds": "\"tab\" || owner || id u64 LE (id 0 here)",
   "session_key_hash": "9de9299f92a43aa9c1051088d3adc88654cd99bf04a386cbede4016fbe9d56f3"
+ },
+ "reserve": {
+  "tab_b58": "6dPNQppNZnVfuBFMLeXKZXJGC1KmWgUBdsbCwknGfaDq",
+  "generation": 401000000,
+  "reserved": 6000000,
+  "msg": "41504f5354494c4c452d524553455256452d3122512bab00bee88272c9d81ce160c633bed177df0f4bed0da9cc5a8a615ba28445296998a6f8e2a784db5d9f95e18fc23f70441a1039446801089879b08c7ef0539ca2faba195e5ce3d28ec38eb8ff3a8b09d0fa8a80c3802e0a72ac34ed524c40c6e61700000000808d5b0000000000",
+  "length": 131,
+  "sig": "a6616f198bfa1f306a5da1753047568d071b514794cc5970fd090047e7519797a3061b26493c31a15c3842608698d143b5c7edf0da34f11efd57e2334cb94a01"
  },
  "settle": {
   "tab_b58": "6dPNQppNZnVfuBFMLeXKZXJGC1KmWgUBdsbCwknGfaDq",
