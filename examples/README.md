@@ -20,7 +20,10 @@ Grade B lab notary from the verifier part's DrillKit, batches posted by its batc
   inside the window (a real `prove_omission`) is voided at finalize and reopens, while the first question, answered from a batch
   before the fault seq, becomes final;
 - the SDK on the program's real return data: `decodeVerifyResult` (version 2), `decodeNotaryStatus` (version 1) and `verifyOnChain`
-  before and after the fault.
+  before and after the fault;
+- the SDK's tab builders and its own sender on the real program: open a tab, the notary's signed `reserve` sent by a third-party
+  payer (`reserveInstructions` + `payerSender`), a forged signature refused, top up, a second reservation, no reservation on a
+  closing tab.
 
 Both programs read `verify`'s return data as the stable interface asks: program id checked, `version == 2` checked, the 401-byte
 prefix decoded (a later version only appends fields).
