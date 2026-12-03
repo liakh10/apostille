@@ -50,6 +50,37 @@ regression tests (each replays its round-1 attack and asserts the fix): `audit2/
   take the owner only.
 
 
+## Round 4 (origin/main, 2026-12-03)
+Builds: program bc4a570 (quick build 19:00, newer than every program source), gateway be13dfd, verifier cfcb29d, sdk fca0f9c, examples
+d60c7a1. Tests moved to the new rules (reservations in quarter steps, the daily cap taken at `reserve`, published-only resolver):
+`audit2/test/chain.mjs` **44/44 twice** (`chain-result.txt`; own validator on 50899, started with fewer than 3 running, released
+between the runs) and `audit2/test/gateway.test.mjs` **9/9 twice**.
+
+| id | round 3 | status after round 4 | evidence |
+|---|---|---|---|
+| A2-19 | High | **fixed** (the cap is taken at `reserve`; a settle inside a reservation ignores a cap lowered later) | the same attack: 30 paid calls, `set_tab(daily_cap = one call)` + `request_close`: the settler charges all 30 (round 3: 1); a further reservation after the cap is lowered: OverDailyCap |
+| A2-20 | Medium | **fixed** | a stranger contests with the claimer's own receipt, the claimer's submit opens it, the bounty pays the claimer |
+| A2-21 | Low | **fixed** (order `(after_slot, leaf)`, `cancel` after `deadline_slots`) | the earlier NO of a notary with a higher seq of its own replaces the later YES of another notary; a bounty nobody showed a receipt for is cancelled after the deadline, not before, and not once a receipt is shown. Info: receipts of one slot reading are ordered by leaf hash |
+| A2-22 | Medium | **fixed for completed calls; residual open (Medium, example)** | only published receipts count, anyone contests with an earlier one and opens it from the Register text: question 1 freezes as the earliest NO. Residual below |
+| A2-11 | Low (reopened) | **fixed** (wait = min(batch_slots, max_merge_slots) / 2) | under batch_slots 60 against max_merge 12 the budget-less batch waits 6 slots and posts; the notary stays active |
+| A2-16 residual | Low | **fixed** (step = a quarter of the free deposit; FZ-17 caps a notary at 500 calls unspent) | a 20-call tab is served by two notaries through the SDK flow, 10 + 10, 20 settled; a 40-call tab: 10 and 7 calls reserved |
+| A2-23 | Low | **fixed** (a full batch never waits; gateway backpressure) | chain: a full budget-less batch posts at once; scaled model: 149 of 150 full batches posted, max lag 12 slots (round 3: 641) |
+| A2-24 | Low | **fixed** (status re-read every 3 s) | 4 s after a fault the notary's gateway answers 503 `notary_inactive` |
+| A2-04, A2-17 | fixed | still fixed | the race of two raw 600,000 reservations on 1,000,000: NoAllowance; replay, rollback, other generation, other signer, closing tab refused; the settler counts exempt calls |
+| A2-18 | Info residual | unchanged | one settled call (7,500 lamports of witness share) before a batch still lifts the wait: 2 batches in 4 slots |
+
+**A2-22 residual (Medium, resolver example): a caller that cuts its own stream still picks its sample.** `eligible` drops every receipt
+with the `upstream_error` flag. The gateway sets that flag on any incomplete answer, and a stream is incomplete when the caller goes
+away. A caller streams its published call, reads the first tokens, and drops the connection on an unwanted answer: that receipt
+(published, model string present) no longer counts, nobody can contest with it, and the caller's next sample decides.
+Proof: `gateway.test.mjs` (a dropped stream is sealed with flags 39: streamed, salted, published, upstream_error, model_reported set)
+and chain (question 2: contest with the cut NO is refused NotPublished, `finalize` freezes YES). Fix: let `contest` (and `submit`)
+take a published receipt with `upstream_error` when its model hash meets the policy: a provider-side error carries no model string and
+fails the policy anyway, a cut answer then blocks the question until it is opened (as "unclear").
+
+Open after round 4: **no High; Medium: the A2-22 residual (example program)**; Info: A2-18 dust budget, A2-21 tie order inside one
+slot reading, A2-12 residual, A2-13 (disclosed). Program, gateway, verifier and bounty: every finding of rounds 1-3 is fixed.
+
 ## Round 3 (frozen interface, 2026-12-03)
 Builds: program bb32e86 (quick build 12-03 17:09, newer than every program source), gateway 0698675, sdk 5de078d/4e5ecc7, verifier 8c62250,
 examples (resolver) 5de078d. Tests: `audit2/test/chain.mjs` (reserve flow through the gateway's own Meter and the log's Settler, the

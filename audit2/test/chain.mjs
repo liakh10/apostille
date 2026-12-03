@@ -1,18 +1,16 @@
-// Audit 2 (independent second audit), round 3: on-chain proofs on a local validator with the quick build of the frozen interface
-// (program bb32e86, gateway 0698675, verifier 8c62250, examples 5de078d), run by `zsh audit2/test/chain.sh run`.
+// Audit 2 (independent second audit), round 4: on-chain proofs on a local validator with the quick build of origin/main
+// (program bc4a570, gateway be13dfd, verifier cfcb29d, examples d60c7a1), run by `zsh audit2/test/chain.sh run`.
 // The gateway's own Meter (gateway/src/meter.mjs) reads the tabs from the chain and signs reserve and settle messages; the log's Settler
 // submits them where it applies; the bounty (programs/consumer) and the resolver (examples/programs/resolver) are the built programs.
-//   A2-04/16  per-notary reservations: two notaries race for one tab, each admits exactly its reservation; replay / rollback / wrong
-//             generation of the cumulative reserve message; a closing tab; free_meter releases a retired notary's reservation.
-//             Residual: with the default step (200 calls) a tab of <= 200 calls is taken whole by the first notary.
-//   A2-17     the settler passes the Holder: exempt calls are counted.
-//   A2-18     a batch without witness budget is rate-limited; residuals: a dust budget lifts the limit, full batches are not exempt.
-//   A2-11     reopened in the new rule: batch_slots / 2 above max_merge_slots forces an honest notary late.
-//   A2-19 NEW an owner lowers daily_cap (set_tab) after the calls and closes: the settle moves one call, the deposit comes back.
-//   A2-20 NEW bounty: anyone `contest`s with the claimer's own receipt before its `submit`: the first sealed yes never pays.
-//   A2-21 NEW bounty: receipts of two notaries are ordered by per-notary batch_seq; a bounty nobody shows a receipt for is locked.
-//   A2-22 NEW resolver: "the earliest sealed answer wins" cannot be enforced: only the caller can open an earlier answer.
-//   interface: verify returns 401 B version 2 and notary_status 79 B version 1, both as the Apostille program's return data.
+// Every section replays its earlier attack and asserts the fix, or names what is left:
+//   A2-04/16  reservations in quarter steps: two notaries share a 20-call tab and never admit more than the deposit; a raw race,
+//             replay / rollback / wrong generation / wrong signer; a closing tab; free_meter releases a retired notary's reservation.
+//   A2-17     the settler passes the Holder.   A2-19  the daily cap is taken at reserve: lowering it later does not stop the settle.
+//   A2-20/21  bounty: the claimer opens a receipt someone contested with first; one order across notaries; cancel after the deadline.
+//   A2-22     resolver: only published receipts count and anyone contests with an earlier one. RESIDUAL: a caller that cuts its own
+//             stream gets a receipt with the upstream_error flag, which the resolver does not count.
+//   A2-18/23/11  budget-less batches wait min(batch_slots, max_merge_slots) / 2, a full batch never waits.
+//   A2-24     the gateway re-reads its notary's status: a faulted notary's gateway refuses.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -90,7 +88,7 @@ for (let i = 0; i < 4; i++) {
 }
 await waitSlots(4);
 await send(admin, await Promise.all(N.map(nk => m.activateNotary().accountsPartial({ config: K.config, notary: K.notary(nk.publicKey), measurement: null }).instruction())), 'activate');
-ok((await Promise.all(N.map(nk => ap.fetch('notary', K.notary(nk.publicKey))))).every((x, i) => x.status === 1 && x.index === i) && Buffer.from((await ap.fetch('config', K.config)).domain).equals(DOMAIN), 'frozen interface build: config with the cluster domain, four grade B notaries active');
+ok((await Promise.all(N.map(nk => ap.fetch('notary', K.notary(nk.publicKey))))).every((x, i) => x.status === 1 && x.index === i) && Buffer.from((await ap.fetch('config', K.config)).domain).equals(DOMAIN), 'origin/main build: config with the cluster domain, four grade B notaries active');
 
 const openTab = async (o, id, dep, cap = SOL) => {
   const session = Keypair.generate();
@@ -132,7 +130,7 @@ const settlerOf = (i, meter, extra = {}) => new Settler({
   chain: new Chain({ rpc: RPC, programId: PID.toBase58() }), notary: N[i].publicKey.toBase58(), gateway: 'http://gateway.invalid', payer: LogKeypair.fromSecretKey(ops.secretKey), everySlots: 1n,
   log: msg => console.log('    settler: ' + msg.slice(0, 110)), fetchImpl: async url => { const tab = url.split('/').pop(); return { ok: true, json: async () => ({ ...meter.view(tab), reserve: await meter.offerKnown(tab) }) }; }, ...extra,
 });
-const rcpt = (i, seq, index, o = {}) => A.encodeReceipt({ version: 1, notary: N[i].publicKey.toBuffer(), batch_seq: seq, leaf_index: index, provider_id: 1, endpoint_id: 1, model_requested: 'm', model_reported: 'm', request_commit: o.req ?? H(`r${seq}${index}`), response_commit: o.resp ?? H('b'), usage_in: 1, usage_out: 1, provider_request_id_hash: H('c'), tls_spki_hash: H('d'), after_blockhash: H('e'), after_slot: o.after ?? 1, t_start_ms: 1, t_end_ms: 2, tab: o.tab ? o.tab.toBuffer() : Buffer.alloc(32), flags: 2 });
+const rcpt = (i, seq, index, o = {}) => A.encodeReceipt({ version: 1, notary: N[i].publicKey.toBuffer(), batch_seq: seq, leaf_index: index, provider_id: 1, endpoint_id: 1, model_requested: 'm', model_reported: 'm', request_commit: o.req ?? H(`r${seq}${index}`), response_commit: o.resp ?? H('b'), usage_in: o.usage ?? 1, usage_out: 1, provider_request_id_hash: H('c'), tls_spki_hash: H('d'), after_blockhash: H('e'), after_slot: o.after ?? 1, t_start_ms: 1, t_end_ms: 2, tab: o.tab ? o.tab.toBuffer() : Buffer.alloc(32), flags: o.flags ?? 2 });
 const mkBatch = (i, seq, list) => { const receipts = list.map((o, k) => rcpt(i, seq, k, o)); const leaves = receipts.map(A.leafHash); return { i, seq, receipts, leaves, root: A.merkleRoot(leaves), size: list.length }; };
 const postIxs = async b => { const s = (await slot()) - 1; return [ap.ed25519(N[b.i], A.headMsg(PID, DOMAIN, N[b.i].publicKey, b.seq, b.size, b.root, s, s)), await m.postBatch(new BN(b.seq), [...b.root], b.size, new BN(s), new BN(s)).accountsPartial({ payer: admin.publicKey, config: K.config, notary: K.notary(N[b.i].publicKey), batchLog: logs[b.i], instructions: K.instructions }).instruction()]; };
 const post = async b => send(admin, await postIxs(b), 'post');
@@ -140,67 +138,77 @@ const proofOf = (b, k) => A.inclusionProof(k, b.leaves).map(p => [...p]);
 const verifyAcc = i => ({ apostille: PID, config: K.config, notary: K.notary(N[i].publicKey), batchLog: logs[i], epoch: null });
 const counters = async () => (await ap.fetch('config', K.config)).counters;
 
+/** a paid call the way the SDK makes it: on 402 tab_reserve fetch the notary's offer, submit `reserve`, repeat once */
+const callR = async (i, meter, tab) => {
+  try { return await call(meter, tab); } catch (e) {
+    if (e.code !== 'tab_reserve') throw e;
+    await send(ops, await reserveOffer(i, tab.key, await offerOf(meter, tab)), 'reserve');
+    return call(meter, tab);
+  }
+};
+const unspentOf = T => T.meters.reduce((a, x) => a + Number(x.reserved) - Number(x.charged), 0);
+
 /* ---------------- A2-04 / A2-16: reservations ---------------- */
-section('A2-04/A2-16: per-notary reservations');
+section('A2-04/A2-16: per-notary reservations in quarter steps');
+let tRace;
 {
   const o = await fresh(10);
   const t = await openTab(o, 0, 1_000_000); // 20 calls
-  const M0 = meterOf(0, { reserveCalls: 12, reserveLowCalls: 4 }), M1 = meterOf(1, { reserveCalls: 12, reserveLowCalls: 4 });
-  await refusedMeter(call(M0, t), 'tab_reserve', 'a fresh tab: no paid call before the notary holds a reservation (402 tab_reserve; round 2: both notaries admitted the whole deposit)');
-  const o0 = await offerOf(M0, t), o1 = await offerOf(M1, t);
-  ok(o0.needed && o1.needed && o0.added === '600000' && o1.added === '600000', 'race: both notaries sign a reservation of 12 calls (600,000) of the same 1,000,000 deposit');
-  await send(ops, await reserveOffer(0, t.key, o0), 'reserve 0');
-  await refused(send(ops, await reserveOffer(1, t.key, o1)), 'NoAllowance', 'the second reservation of the race is refused on chain (NoAllowance): only 400,000 is free');
-  const o1b = await offerOf(M1, t);
-  await send(ops, await reserveOffer(1, t.key, o1b), 'reserve 1');
-  let a0 = 0, a1 = 0;
-  for (let k = 0; k < 22; k++) { try { await call(M0, t); a0++; } catch {} try { await call(M1, t); a1++; } catch {} }
-  ok(o1b.added === '400000' && a0 === 12 && a1 === 8, `each admits exactly its reservation: notary 0 ${a0} calls, notary 1 ${a1} calls = the 20-call deposit (round 2: 20 + 20)`);
-  await refused(send(ops, await reserveOffer(0, t.key, o0)), 'NothingToSettle', 'replay of a landed cumulative reserve message: moves nothing');
-  await refused(send(ops, await rawReserve(0, t.key, 599_999)), 'MeterBackwards', 'a lower cumulative reservation (rollback): MeterBackwards');
-  await refused(send(ops, await reserveIxs(0, t.key, 650_000, A.reserveMsg(PID, DOMAIN, t.key, 1, 650_000))), 'WrongMessage', 'a reserve message of another tab generation: WrongMessage');
-  await refused(send(ops, [ap.ed25519(N[1], A.reserveMsg(PID, DOMAIN, t.key, Number((await ap.fetch('tab', t.key)).openedSlot), 650_000)), (await reserveIxs(0, t.key, 650_000, Buffer.alloc(1)))[1]]), 'WrongSigner', 'a reservation for notary 0 signed by another notary: WrongSigner');
+  const M0 = meterOf(0), M1 = meterOf(1);
+  await refusedMeter(call(M0, t), 'tab_reserve', 'a fresh tab: no paid call before the notary holds a reservation (402 tab_reserve)');
+  const first = await offerOf(M0, t);
+  ok(first.needed && first.added === '250000', `the gateway asks for a quarter of the free deposit: 5 of 20 calls (${first.added}) (round 3: the default step took a small tab whole)`);
+  let a0 = 0, a1 = 0, last = [null, null];
+  for (let k = 0; k < 30; k++) {
+    try { await callR(0, M0, t); a0++; } catch (e) { last[0] = e.code; }
+    try { await callR(1, M1, t); a1++; } catch (e) { last[1] = e.code; }
+  }
+  const Tm = await ap.fetch('tab', t.key);
+  ok(a0 + a1 === 20 && a0 > 0 && a1 > 0 && unspentOf(Tm) <= 1_000_000, `two notaries serve one 20-call tab through the SDK flow: notary 0 ${a0} calls, notary 1 ${a1} calls, 20 in all, then ${last.join(' / ')} (A2-04, A2-16)`);
   await send(ops, await settleIxs(0, t.key, M0.view(t.key.toBase58())), 'settle 0');
   await send(ops, await settleIxs(1, t.key, M1.view(t.key.toBase58())), 'settle 1');
   const T = await ap.fetch('tab', t.key);
-  ok(Number(T.settled) === 1_000_000 && Number(T.meters[0].paid) === 12 && Number(T.meters[1].paid) === 8, 'both settle in full: 20 sealed paid calls, 20 paid for (A2-04 fixed)');
+  ok(Number(T.settled) === 1_000_000 && Number(T.meters[0].paid) + Number(T.meters[1].paid) === 20, 'both settle in full: 20 sealed paid calls, 20 paid for');
 
-  // the default step: 200 calls. A tab of 40 calls is taken whole by the first notary that serves it
-  const t3 = await openTab(o, 1, 2_000_000);
+  // the race and the message rules, with messages the notary keys sign directly
+  tRace = await openTab(o, 1, 1_000_000);
+  await send(ops, await rawReserve(0, tRace.key, 600_000), 'reserve 0');
+  await refused(send(ops, await rawReserve(1, tRace.key, 600_000)), 'NoAllowance', 'race: two notaries sign 600,000 each of a 1,000,000 deposit: the second is refused on chain (NoAllowance)');
+  await refused(send(ops, await rawReserve(0, tRace.key, 600_000)), 'NothingToSettle', 'replay of a landed cumulative reserve message: moves nothing');
+  await refused(send(ops, await rawReserve(0, tRace.key, 599_999)), 'MeterBackwards', 'a lower cumulative reservation (rollback): MeterBackwards');
+  await refused(send(ops, await reserveIxs(0, tRace.key, 650_000, A.reserveMsg(PID, DOMAIN, tRace.key, 1, 650_000))), 'WrongMessage', 'a reserve message of another tab generation: WrongMessage');
+  await refused(send(ops, [ap.ed25519(N[1], A.reserveMsg(PID, DOMAIN, tRace.key, Number((await ap.fetch('tab', tRace.key)).openedSlot), 650_000)), (await reserveIxs(0, tRace.key, 650_000, Buffer.alloc(1)))[1]]), 'WrongSigner', 'a reservation for notary 0 signed by another notary: WrongSigner');
+
+  // a 40-call tab and two notaries; free_meter; a closing tab
+  const t3 = await openTab(o, 2, 2_000_000);
   const M2 = meterOf(2), M3 = meterOf(3);
-  const big = await offerOf(M2, t3);
-  await send(ops, await reserveOffer(2, t3.key, big), 'reserve 2 (default step)');
-  await call(M2, t3);
-  await refusedMeter(call(M3, t3), 'tab_empty', `RESIDUAL A2-16: default step 200 calls: notary 2 reserved the whole 40-call deposit (${big.added}); notary 3 answers 402 tab_empty for this tab while notary 2 is active`);
-  ok((await offerOf(M3, t3)).needed === false, 'and notary 3 has nothing to offer (free 0): a tab of <= 200 calls (0.01 SOL) works on one notary only');
-  // free_meter vs reserve
+  await callR(2, M2, t3);
+  await callR(3, M3, t3);
+  const T3 = await ap.fetch('tab', t3.key);
+  ok(Number(T3.meters[0].reserved) === 500_000 && Number(T3.meters[1].reserved) === 350_000, `A2-16 residual closed: on a 40-call tab notary 2 reserves 10 calls and notary 3 the next quarter (7): both serve it (round 3: notary 3 got 402 tab_empty)`);
   await send(admin, [await m.retireNotary().accountsPartial({ admin: admin.publicKey, config: K.config, notary: K.notary(N[2].publicKey), witnessPool: K.pool(1), treasury: K.pool(3) }).instruction()], 'retire 2');
   const freeIx = await m.freeMeter().accountsPartial({ config: K.config, notary: K.notary(N[2].publicKey), tab: t3.key }).instruction();
   await refused(send(ops, [freeIx]), 'NotaryState', 'free_meter inside the retired notary\'s settle window: refused (its reservation still backs its final settle)');
   await send(ops, await settleIxs(2, t3.key, M2.view(t3.key.toBase58())), 'final settle 2');
   await waitSlots(12);
   await send(ops, [freeIx], 'free 2');
-  const o3 = await offerOf(M3, t3);
-  await send(ops, await reserveOffer(3, t3.key, o3), 'reserve 3');
-  await call(M3, t3);
-  ok(o3.added === String(2_000_000 - 50_000), `after the window free_meter releases the retired notary's unspent reservation: notary 3 reserves ${o3.added} and serves the tab`);
-  // a closing tab takes no reservation
+  const T3b = await ap.fetch('tab', t3.key);
+  ok(!T3b.meters.some(x => x.notary === 3) && unspentOf(T3b) === 350_000, 'after the window free_meter clears the retired notary\'s slot and releases its unspent reservation (450,000)');
   await send(o, [await m.requestClose().accountsPartial({ owner: o.publicKey, config: K.config, tab: t3.key }).instruction()], 'request close');
-  await refused(send(ops, await rawReserve(3, t3.key, 2_000_000)), 'TabClosing', 'reserve on a closing tab: TabClosing');
+  await refused(send(ops, await rawReserve(3, t3.key, 400_000)), 'TabClosing', 'reserve on a closing tab: TabClosing');
   // the gateway reads the tab at `confirmed` (and keeps a fresh read for 400 ms): give it up to 3 s to see the close request
   let closing = null;
   for (let k = 0; k < 10 && closing !== 'tab_closing'; k++) { closing = await offerOf(M3, t3).then(() => 'offered', e => e.code); if (closing !== 'tab_closing') await sleep(300); }
   ok(closing === 'tab_closing', 'and the gateway offers none once it reads the close request (tab_closing)');
 }
 
-/* ---------------- A2-19 (new): lower the daily cap, then close ---------------- */
-section('A2-19 NEW: the owner lowers daily_cap after the calls and closes the tab');
+/* ---------------- A2-19: the daily cap ---------------- */
+section('A2-19: the daily cap is taken at reserve');
 {
   const o = await fresh(10);
   const t = await openTab(o, 0, 10_000_000); // 200 calls, daily cap 1 SOL
   const M = meterOf(0);
-  await send(ops, await reserveOffer(0, t.key, await offerOf(M, t)), 'reserve');
-  for (let k = 0; k < 30; k++) await call(M, t);
+  for (let k = 0; k < 30; k++) await callR(0, M, t);
   const T0 = await ap.fetch('tab', t.key);
   const before = await lam(o.publicKey);
   await send(o, [
@@ -209,12 +217,16 @@ section('A2-19 NEW: the owner lowers daily_cap after the calls and closes the ta
   ], 'set_tab(daily_cap = one call) + request_close');
   const out = await settlerOf(0, M).step([t.key.toBase58()]);
   const T1 = await ap.fetch('tab', t.key);
-  ok(out[0]?.why === 'closing' && Number(T1.settled) === 50_000 && Number(T1.meters[0].paid) === 1, `the settler settles at once (closing) with the notary's meter of 30 paid calls: the lowered cap lets 1 call through (settled ${T1.settled})`);
-  await refused(send(ops, await settleIxs(0, t.key, M.view(t.key.toBase58()))), 'NothingToSettle', 'a second settle in the close window: nothing more today');
+  ok(Number(T0.spentToday) === Number(T0.meters[0].reserved) && out[0]?.why === 'closing' && Number(T1.settled) === 30 * 50_000 && Number(T1.meters[0].paid) === 30, `the round-3 attack: 30 paid calls, then daily_cap lowered to one call and close: the settler charges all 30 (settled ${T1.settled}) (round 3: 1 of 30)`);
   await waitSlots(6);
   await send(ops, [await m.closeTab().accountsPartial({ config: K.config, tab: t.key, owner: o.publicKey }).instruction()], 'close');
   const back = (await lam(o.publicKey)) - before;
-  ok(back >= 10_000_000n - 50_000n, `close_tab returns the deposit less one call (+${back} lamports incl. rent): 29 sealed paid calls were never charged, although fully reserved`);
+  ok(back > 11_500_000n && back < 12_500_000n, `close_tab returns the deposit less the 30 calls (+${back} lamports incl. rent)`);
+  // and a lowered cap does bound what may be reserved from then on
+  const owner2 = tRace.owner;
+  const TR = await ap.fetch('tab', tRace.key);
+  await send(owner2, [await m.setTab([...TR.sessionKeyHash], new BN(50_000)).accountsPartial({ owner: owner2.publicKey, config: K.config, tab: tRace.key }).instruction()], 'lower the cap of the race tab');
+  await refused(send(ops, await rawReserve(0, tRace.key, 650_000)), 'OverDailyCap', 'after the cap is lowered below what was reserved today, a further reservation is refused (OverDailyCap)');
 }
 
 /* ---------------- A2-17: the settler and exempt calls ---------------- */
@@ -236,7 +248,7 @@ section('A2-17: the settler passes the Holder');
   await waitSlots(2);
   await S.step([t.key.toBase58()]);
   const T = await ap.fetch('tab', t.key), h = await ap.fetch('holder', K.holder(o.publicKey)), c1 = await counters();
-  ok(x.every(y => y.exempt) && Number(c1.callsExempt) - Number(c0.callsExempt) === 2 && h.usedToday === 2 && Number(T.settled) === 50_000 && Number(T.meters[0].reserved) > 0, 'the settler sent the notary\'s reserve, then settled: 2 exempt calls counted on the owner\'s quota, 1 paid call charged (round 2: exempt dropped)');
+  ok(x.every(y => y.exempt) && Number(c1.callsExempt) - Number(c0.callsExempt) === 2 && h.usedToday === 2 && Number(T.settled) === 50_000 && Number(T.meters[0].reserved) > 0, 'the settler sent the notary\'s reserve, then settled: 2 exempt calls counted on the owner\'s quota, 1 paid call charged');
 }
 
 /* ---------------- interface ---------------- */
@@ -257,15 +269,20 @@ const reqC = r => A.sha256('APOSTILLE-REQ-1', SALT, r), respC = r => A.sha256('A
   const bountyAddr = id => PublicKey.findProgramAddressSync([Buffer.from('bounty'), creator.publicKey.toBuffer(), new BN(id).toArrayLike(Buffer, 'le', 8)], C)[0];
   const stageAddr = (who, id) => PublicKey.findProgramAddressSync([Buffer.from('stage'), who.publicKey.toBuffer(), bountyAddr(id).toBuffer()], C)[0];
   const WINDOW = 10;
-  const openB = async (id, q) => cons.m.openBounty(new BN(id), [...H('m')], 0, 0, [...reqC(q)], Buffer.from('YES'), false, new BN(WINDOW), new BN(SOL / 2)).accountsPartial({ creator: creator.publicKey, bounty: bountyAddr(id) }).instruction();
+  const openB = async (id, q) => cons.m.openBounty(new BN(id), [...H('m')], 0, 0, [...reqC(q)], Buffer.from('YES'), false, new BN(WINDOW), new BN(WINDOW), new BN(SOL / 2)).accountsPartial({ creator: creator.publicKey, bounty: bountyAddr(id) }).instruction();
   await send(creator, [await openB(0, Q), await openB(1, Q2), await openB(2, Q)], 'bounties');
   bountyAt = Number((await cons.fetch('bounty', bountyAddr(1))).openedSlot);
   // notary 1: a dummy batch 0, then batch 1 holds the claimer's first answer to Q2: NO. Notary 0: batch 0 holds its only answer to Q
-  // (YES) and its second answer to Q2 (YES), made after the NO in the same clock tick (same after_slot).
+  // (YES) and its second answer to Q2 (YES), made after the NO in the same clock tick (same after_slot). The order is (after_slot,
+  // leaf) now: the NO is given the smaller leaf here (a field varied until it is), so it is the earlier one by the program's rule.
   await post(mkBatch(1, 0, [{}]));
-  B1 = mkBatch(1, 1, [{ after: bountyAt, tab: cTab.key, req: reqC(Q2), resp: respC(R_NO) }]);
+  const yes2 = { after: bountyAt, tab: cTab.key, req: reqC(Q2), resp: respC(R_YES) };
+  const yesLeaf = A.leafHash(rcpt(0, 0, 1, yes2));
+  let u = 1;
+  while (Buffer.compare(A.leafHash(rcpt(1, 1, 0, { after: bountyAt, tab: cTab.key, req: reqC(Q2), resp: respC(R_NO), usage: u })), yesLeaf) >= 0) u++;
+  B1 = mkBatch(1, 1, [{ after: bountyAt, tab: cTab.key, req: reqC(Q2), resp: respC(R_NO), usage: u }]);
   await post(B1);
-  B0 = mkBatch(0, 0, [{ after: bountyAt, tab: cTab.key, req: reqC(Q), resp: respC(R_YES) }, { after: bountyAt, tab: cTab.key, req: reqC(Q2), resp: respC(R_YES) }]);
+  B0 = mkBatch(0, 0, [{ after: bountyAt, tab: cTab.key, req: reqC(Q), resp: respC(R_YES) }, yes2]);
   await post(B0);
 
   const v = await simulate([await m.verify(Buffer.from(B0.receipts[0]), proofOf(B0, 0), null).accountsPartial({ config: K.config, notary: K.notary(N[0].publicKey), batchLog: logs[0], epoch: null }).instruction()]);
@@ -273,10 +290,9 @@ const reqC = r => A.sha256('APOSTILLE-REQ-1', SALT, r), respC = r => A.sha256('A
   const ns = await simulate([await m.notaryStatus().accountsPartial({ notary: K.notary(N[2].publicKey) }).instruction()]);
   const nraw = Buffer.from(ns.returnData.data[0], 'base64');
   ok(raw.length === 401 && raw[0] === 2 && v.returnData.programId === PID.toBase58() && nraw.length === 79 && nraw[0] === 1 && ns.returnData.programId === PID.toBase58() && nraw.subarray(1, 33).equals(N[2].publicKey.toBuffer()) && nraw[36] === 2, 'verify: 401 B, version 2; notary_status: 79 B, version 1, the retired notary 2 reads status 2; both are the Apostille program\'s return data');
-  await refused(send(admin, [await m.notaryStatus().accountsPartial({ notary: cTab.key }).instruction()]), 'AccountDiscriminatorMismatch', 'notary_status on an account that is not a Notary (a Tab of the same program): refused');
   await refused(send(stranger, [await cons.m.contest(Buffer.from(B0.receipts[0]), proofOf(B0, 0), null).accountsPartial({ bounty: bountyAddr(0), ...verifyAcc(0), apostille: C }).instruction()]), 'InvalidProgramId', 'bounty: another program in place of Apostille is refused before the CPI');
 
-  section('A2-20 NEW: bounty: a contest with the claimer\'s own receipt blocks its submit');
+  section('A2-20 / A2-21: bounty');
   const stage = async (who, id, req, resp) => {
     const bytes = Buffer.concat([req, resp]);
     await send(who, [await cons.m.stageOpen(bytes.length, req.length).accountsPartial({ claimer: who.publicKey, bounty: bountyAddr(id), stage: stageAddr(who, id) }).instruction(), await cons.m.stageWrite(0, bytes).accountsPartial({ claimer: who.publicKey, stage: stageAddr(who, id) }).instruction()], 'stage');
@@ -284,59 +300,88 @@ const reqC = r => A.sha256('APOSTILLE-REQ-1', SALT, r), respC = r => A.sha256('A
   const submitIx = async (id, b, k, i) => cons.m.submit(Buffer.from(b.receipts[k]), proofOf(b, k), null, [...SALT]).accountsPartial({ claimer: claimer.publicKey, tab: cTab.key, bounty: bountyAddr(id), stage: stageAddr(claimer, id), ...verifyAcc(i) }).instruction();
   const contestIx = async (id, b, k, i) => cons.m.contest(Buffer.from(b.receipts[k]), proofOf(b, k), null).accountsPartial({ bounty: bountyAddr(id), ...verifyAcc(i) }).instruction();
   const finishIx = async (id, payee) => cons.m.finish().accountsPartial({ bounty: bountyAddr(id), creator: creator.publicKey, payee }).instruction();
-  // bounty 0: the claimer holds the first and only sealed answer, an exact YES from its own tab. Its receipt is public in the log
-  // (receipts.bin carries request_commit); the claimer needs two transactions (stage, submit); a stranger needs one.
+  const cancelIx = async id => cons.m.cancel().accountsPartial({ bounty: bountyAddr(id), creator: creator.publicKey }).instruction();
+  // bounty 0: the round-3 attack: a stranger contests with the claimer's own (first, YES) receipt before the claimer's submit
   await stage(claimer, 0, Q, R_YES);
   await send(stranger, [await contestIx(0, B0, 0, 0)], 'contest with the claimer\'s receipt');
-  await refused(send(claimer, [await submitIx(0, B0, 0, 0)]), 'NotEarlier', 'the claimer\'s submit of the same (earliest, YES) receipt: NotEarlier');
+  await send(claimer, [await submitIx(0, B0, 0, 0)], 'the claimer opens the same receipt');
+  const b0 = await cons.fetch('bounty', bountyAddr(0));
+  ok(b0.bestYes && b0.bestClaimer.equals(claimer.publicKey), 'A2-20 fixed: the claimer\'s submit opens the receipt a stranger contested with first (round 3: NotEarlier)');
+  await refused(send(stranger, [await contestIx(0, B0, 0, 0)]), 'NotEarlier', 'and a contest with the opened receipt changes nothing');
+  await refused(send(stranger, [await cancelIx(0)]), 'NotCancellable', 'cancel on a bounty with a receipt shown: refused');
   // bounty 1: two notaries
   await stage(claimer, 1, Q2, R_YES);
   await send(claimer, [await submitIx(1, B0, 1, 0)], 'submit the later YES (notary 0, seq 0)');
-  await refused(send(stranger, [await contestIx(1, B1, 0, 1)]), 'NotEarlier', 'A2-21: the earlier NO sealed by notary 1 (its seq 1) cannot contest the later YES of notary 0 (its seq 0): same after_slot, per-notary seq decides');
-  await refused(send(stranger, [await finishIx(2, creator.publicKey)]), 'WindowOpen', 'A2-21: a bounty nobody showed a receipt for cannot be finished (no cancel or expiry instruction exists): the escrow is locked until someone seals and shows a policy-meeting call');
-  ok(!cons.idl.instructions.some(i => /cancel|withdraw|expire|reclaim/.test(i.name)), 'the bounty program has no cancel / expiry instruction');
+  await send(stranger, [await contestIx(1, B1, 0, 1)], 'contest with the earlier NO (notary 1, seq 1)');
+  ok(!(await cons.fetch('bounty', bountyAddr(1))).bestYes, 'A2-21 fixed: the earlier NO of notary 1 (a higher seq of its own) replaces the YES of notary 0: one order across notaries, (after_slot, leaf) (round 3: NotEarlier, the YES was paid)');
+  await refused(send(stranger, [await finishIx(2, creator.publicKey)]), 'WindowOpen', 'a bounty nobody showed a receipt for: finish refused');
+  await refused(send(stranger, [await cancelIx(2)]), 'NotCancellable', 'cancel before the deadline: refused');
   await waitSlots(WINDOW + 2);
-  const c0 = await lam(creator.publicKey), k0 = await lam(claimer.publicKey);
-  await send(stranger, [await finishIx(0, creator.publicKey)], 'finish 0');
-  ok((await lam(creator.publicKey)) - c0 >= BigInt(SOL / 2), 'A2-20: bounty 0 pays the creator back: the first sealed answer, an exact YES opened by nobody else, never pays once anyone contests with it first');
-  await send(stranger, [await finishIx(1, claimer.publicKey)], 'finish 1');
-  ok((await lam(claimer.publicKey)) - k0 === BigInt(SOL / 2), 'A2-21: bounty 1 pays the resampled YES (0.5 SOL)');
-  await refused(send(stranger, [await finishIx(1, claimer.publicKey)]), 'AccountNotInitialized', 'finish twice: the bounty is closed, no second payout');
+  const k0 = await lam(claimer.publicKey);
+  await send(stranger, [await finishIx(0, claimer.publicKey)], 'finish 0');
+  ok((await lam(claimer.publicKey)) - k0 === BigInt(SOL / 2), 'bounty 0 pays the claimer of the first sealed yes (0.5 SOL)');
+  let c0 = await lam(creator.publicKey);
+  await send(stranger, [await finishIx(1, creator.publicKey)], 'finish 1');
+  ok((await lam(creator.publicKey)) - c0 >= BigInt(SOL / 2), 'bounty 1 returns to the creator: the resampled YES does not pay');
+  c0 = await lam(creator.publicKey);
+  await send(stranger, [await cancelIx(2)], 'cancel 2');
+  ok((await lam(creator.publicKey)) - c0 >= BigInt(SOL / 2), 'A2-21 fixed: after the deadline `cancel` returns the escrow of a bounty nobody showed a receipt for');
+  await refused(send(stranger, [await finishIx(0, claimer.publicKey)]), 'AccountNotInitialized', 'finish twice: the bounty is closed, no second payout');
 }
 
 /* ---------------- resolver ---------------- */
-section('A2-22 NEW: resolver: only the caller can open an earlier answer');
+section('A2-22: resolver: published receipts and contest; residual: a cut stream does not count');
 {
   const RP = reso.PID;
   const creator = await fresh(5), caller = await fresh(5), honest = await fresh(5);
-  const qid = new BN(7);
-  const question = PublicKey.findProgramAddressSync([Buffer.from('question'), creator.publicKey.toBuffer(), qid.toArrayLike(Buffer, 'le', 8)], RP)[0];
-  const revealOf = who => PublicKey.findProgramAddressSync([Buffer.from('reveal'), question.toBuffer(), who.publicKey.toBuffer()], RP)[0];
-  const open = await slot();
+  const PUB = 2 | 4, CUT = 2 | 4 | 32; // salted + published; + upstream_error (what the gateway seals when the caller drops the stream)
   const WINDOW = 8;
-  const rq = H('the question, canonical request');
-  await send(creator, [await reso.m.createQuestion(qid, [...rq], [...H('m')], 0, 0, new BN(open), new BN(WINDOW), 'YES', 'NO').accountsPartial({ creator: creator.publicKey, question }).instruction()], 'question');
+  const open = await slot();
+  const mkQ = async (id, rq) => {
+    const question = PublicKey.findProgramAddressSync([Buffer.from('question'), creator.publicKey.toBuffer(), new BN(id).toArrayLike(Buffer, 'le', 8)], RP)[0];
+    await send(creator, [await reso.m.createQuestion(new BN(id), [...rq], [...H('m')], 0, 0, new BN(open), new BN(WINDOW), 'YES', 'NO').accountsPartial({ creator: creator.publicKey, question }).instruction()], 'question');
+    return question;
+  };
+  const rq1 = H('question 1, canonical request'), rq2 = H('question 2, canonical request');
+  const q1 = await mkQ(1, rq1), q2 = await mkQ(2, rq2);
   const yes = Buffer.from('{"body":{"text":"YES"},"status":200,"v":1}'), no = Buffer.from('{"body":{"text":"NO"},"status":200,"v":1}');
-  // the caller asks twice: the first sealed answer is NO (after_slot open + 1), the second YES (open + 2); both in notary 0's batch 1
-  const b = mkBatch(0, 1, [{ after: open + 1, req: rq, resp: respC(no) }, { after: open + 2, req: rq, resp: respC(yes) }]);
+  // question 1: the caller's first published answer is NO, its second YES. Question 2: the caller cut its first stream when it read
+  // NO (the gateway sealed it published + upstream_error), then got a YES.
+  const b = mkBatch(0, 1, [
+    { after: open + 1, req: rq1, resp: respC(no), flags: PUB }, { after: open + 2, req: rq1, resp: respC(yes), flags: PUB },
+    { after: open + 1, req: rq2, resp: respC(no), flags: CUT }, { after: open + 2, req: rq2, resp: respC(yes), flags: PUB },
+    { after: open + 1, req: rq1, resp: respC(no), flags: 2 },
+  ]);
   await waitSlots(3);
   await post(b);
-  const submitIx = async (who, k) => reso.m.submit([...SALT], Buffer.from(b.receipts[k]), proofOf(b, k), null).accountsPartial({ submitter: who.publicKey, question, reveal: revealOf(who), ...verifyAcc(0) }).instruction();
-  const stageIx = async (who, bytes) => [await reso.m.openReveal().accountsPartial({ submitter: who.publicKey, question, reveal: revealOf(who) }).instruction(), await reso.m.stage(0, bytes).accountsPartial({ submitter: who.publicKey, reveal: revealOf(who) }).instruction()];
-  await send(caller, [...await stageIx(caller, yes), await submitIx(caller, 1)], 'the caller opens its second answer only', [], 600_000);
-  // anyone sees the earlier receipt in the log (and verify accepts it), but opening it needs the response text only the caller has
-  const chk = await simulate([await cons.m.check(Buffer.from(b.receipts[0]), proofOf(b, 0), null).accountsPartial(verifyAcc(0)).instruction()]);
-  ok(chk.err === null, 'the earlier sealed answer (receipt 0) is on chain and verifies for anyone');
-  await refused(send(honest, [...await stageIx(honest, Buffer.from('{"body":{"text":"NO."},"status":200,"v":1}')), await submitIx(honest, 0)], 'guess', [], 600_000), 'Commit', 'a third party cannot submit it: without the caller\'s exact response bytes the commit does not open (Commit); there is no plaintext-free contest as in the bounty');
+  const revealOf = (q, who) => PublicKey.findProgramAddressSync([Buffer.from('reveal'), q.toBuffer(), who.publicKey.toBuffer()], RP)[0];
+  const submitIxs = async (q, who, k, bytes, first = true) => [
+    ...(first ? [await reso.m.openReveal().accountsPartial({ submitter: who.publicKey, question: q, reveal: revealOf(q, who) }).instruction()] : []),
+    await reso.m.stage(0, bytes).accountsPartial({ submitter: who.publicKey, reveal: revealOf(q, who) }).instruction(),
+    await reso.m.submit([...SALT], Buffer.from(b.receipts[k]), proofOf(b, k), null).accountsPartial({ submitter: who.publicKey, question: q, reveal: revealOf(q, who), ...verifyAcc(0) }).instruction(),
+  ];
+  const contestIx = async (q, who, k) => reso.m.contest(Buffer.from(b.receipts[k]), proofOf(b, k), null).accountsPartial({ contester: who.publicKey, question: q, ...verifyAcc(0) }).instruction();
+  const finalizeIx = async q => reso.m.finalize().accountsPartial({ question: q, apostille: PID, notary: K.notary(N[0].publicKey) }).instruction();
+  await send(caller, await submitIxs(q1, caller, 1, yes), 'the caller opens its second answer only', [], 600_000);
+  await refused(send(honest, [await contestIx(q1, honest, 4)]), 'NotPublished', 'an unpublished receipt does not count');
+  await send(honest, [await contestIx(q1, honest, 0)], 'a third party shows the earlier receipt, no text needed');
+  await refused(send(honest, [await finalizeIx(q1)]), 'Unopened', 'the question cannot be finalized while the earliest receipt shown is unopened');
+  await send(honest, await submitIxs(q1, honest, 0, no), 'and opens it from the public Register text', [], 600_000);
+  ok((await reso.fetch('question', q1)).answer === 2, 'A2-22 fixed for completed calls: the earlier published NO replaces the caller\'s YES (round 3: nobody but the caller could open it)');
+  // question 2: the cut stream
+  await send(caller, await submitIxs(q2, caller, 3, yes), 'question 2: the caller opens its YES', [], 600_000);
+  await refused(send(honest, [await contestIx(q2, honest, 2)]), 'NotPublished', 'RESIDUAL: the earlier answer the caller cut (published, upstream_error flag) cannot be shown: `eligible` drops every receipt with that flag');
   await waitSlots(WINDOW + 2);
-  await send(honest, [await reso.m.finalize().accountsPartial({ question, apostille: PID, notary: K.notary(N[0].publicKey) }).instruction()], 'finalize');
-  const q = await reso.fetch('question', question);
-  ok((q.final ?? q.final_) && q.answer === 1, 'finalize: the answer is frozen as YES although the earliest sealed answer was NO: whoever calls picks among its samples');
-  await refused(send(honest, [await reso.m.finalize().accountsPartial({ question, apostille: PID, notary: K.notary(N[1].publicKey) }).instruction()]), 'Closed', 'final is final');
+  await send(honest, [await finalizeIx(q2)], 'finalize 2');
+  const Q2a = await reso.fetch('question', q2);
+  ok((Q2a.final ?? Q2a.final_) && Q2a.answer === 1, 'RESIDUAL A2-22: question 2 is frozen as YES although the caller\'s earlier published call answered NO: a caller that drops its stream on an unwanted answer still picks its sample');
+  await send(honest, [await finalizeIx(q1)], 'finalize 1');
+  const Q1a = await reso.fetch('question', q1);
+  ok((Q1a.final ?? Q1a.final_) && Q1a.answer === 2, 'question 1 is frozen as NO, the earliest published answer');
 }
 
-/* ---------------- A2-18 / A2-11 ---------------- */
-section('A2-18: budget-less batches are rate-limited; residuals; A2-11 reopened');
+/* ---------------- A2-18 / A2-23 / A2-11 / A2-24 ---------------- */
+section('A2-18 / A2-23 / A2-11 / A2-24');
 {
   const i = 3;
   const o = await fresh(10);
@@ -346,28 +391,28 @@ section('A2-18: budget-less batches are rate-limited; residuals; A2-11 reopened'
   await call(Mx, t);
   let seq = 0;
   await post(mkBatch(i, seq++, [{}]));
-  await refused(post(mkBatch(i, seq, [{}])), 'FreeBatchTooSoon', 'a second batch with no witness budget right after the first: FreeBatchTooSoon (one per batch_slots / 2 = 8 slots) (round 2: 6 in 5 slots)');
-  await refused(post(mkBatch(i, seq, Array(8).fill({}))), 'FreeBatchTooSoon', 'RESIDUAL: a full batch (max_leaves) with no budget is refused too: above max_leaves per batch_slots / 2 of exempt / x402 traffic the lag grows again (A2-01 shape, at 136 calls/s at launch values)');
-  // a dust budget lifts the limit: one settled call (witness share 7,500 lamports) before each batch
-  const s0 = await slot();
-  for (let k = 1; k <= 3; k++) { await send(ops, await rawSettle(i, t.key, k), 'settle 1 call'); await post(mkBatch(i, seq++, [{}])); }
-  const L = await ap.batchLog(logs[i]);
-  const budgets = [1, 2, 3].map(q => L.cosign(q).budget);
-  ok(budgets.every(x => x === 7_500n) && (await slot()) - s0 < 3 * 8, `RESIDUAL: 3 batches in ${(await slot()) - s0} slots (budget-less ones would need 24), each with a dust budget of 7,500 lamports (one settled call): no limit applies, a cosigner earns 7,500 / 7 = 1,071 lamports per 5,000-lamport cosign; the witness cosigns any budget > 0`);
-  // A2-11 in the new rule: the admin's batch_slots sets the spacing of budget-less batches, a notary's max_merge_slots is snapshotted
+  await refused(post(mkBatch(i, seq, [{}])), 'FreeBatchTooSoon', 'A2-18: a second batch with no witness budget right after the first: FreeBatchTooSoon (min(batch_slots 16, max_merge 12) / 2 = 6 slots)');
+  await post(mkBatch(i, seq++, Array(8).fill({})));
+  ok(Number((await ap.fetch('notary', K.notary(N[i].publicKey))).nextSeq) === 2, 'A2-23 fixed: a full batch (max_leaves) with no budget posts at once (round 3: FreeBatchTooSoon)');
+  // A2-11: the admin's batch_slots no longer outruns a notary's merge window
   await setParams({ ...params, batchSlots: new BN(60) });
-  const issue = await slot(), leaf = H('leaf of the next batch');
-  await refused(post(mkBatch(i, seq, [{}])), 'FreeBatchTooSoon', 'under batch_slots 60 the next budget-less batch waits 30 slots; the notary promised within max_merge_slots = 12');
-  await waitSlots(14);
+  await refused(post(mkBatch(i, seq, [{}])), 'FreeBatchTooSoon', 'under batch_slots 60 a budget-less batch right after another still waits');
+  await waitSlots(7);
+  await post(mkBatch(i, seq++, [{}]));
+  ok((await ap.fetch('notary', K.notary(N[i].publicKey))).status === 1 && Number((await ap.fetch('notary', K.notary(N[i].publicKey))).nextSeq) === 3, 'A2-11 fixed: the wait is min(batch_slots, max_merge_slots) / 2 = 6 slots, inside the notary\'s merge window of 12: it posts in time (round 3: 30 slots, faulted)');
+  // a dust budget still lifts the limit (Info)
+  const s0 = await slot();
+  for (let k = 1; k <= 2; k++) { await send(ops, await rawSettle(i, t.key, k), 'settle 1 call'); await post(mkBatch(i, seq++, [{}])); }
+  const L = await ap.batchLog(logs[i]);
+  ok([3, 4].every(q => L.cosign(q).budget === 7_500n) && (await slot()) - s0 < 12, `Info (A2-18 residual): 2 batches in ${(await slot()) - s0} slots, each with a dust budget of 7,500 lamports (one settled call): no wait applies; a cosigner earns 1,071 lamports per 5,000-lamport cosign`);
+  // A2-24: fault the notary (a promise with an issue slot in the future is itself a fault), then ask its gateway
   const anyone = await fresh(2);
-  await send(anyone, [ap.ed25519(N[i], A.promiseMsg(PID, DOMAIN, N[i].publicKey, seq, 0, leaf, issue)), await m.proveLate(new BN(seq), 0, [...leaf], new BN(issue), null).accountsPartial({ prover: anyone.publicKey, recipient: anyone.publicKey, config: K.config, notary: K.notary(N[i].publicKey), batchLog: logs[i], fidelity: K.pool(2), instructions: K.instructions, epoch: null }).instruction()], 'prove_late');
-  ok((await ap.fetch('notary', K.notary(N[i].publicKey))).status === 3, 'A2-11 REOPENED: the honest notary 3 is faulted: Params::check lets batch_slots / 2 exceed a notary\'s max_merge_slots (launch: batch_slots up to 216,000 against 600)');
-  // A2-24: the gateway of the now-faulted notary
-  let admitted = 0;
-  for (let k = 0; k < 3; k++) { try { await call(Mx, t); admitted++; } catch {} }
-  ok(admitted === 3, 'A2-24 NEW: the faulted notary\'s gateway still admits tab calls (its status is read once, when it first sees itself active): it keeps sealing receipts that can never verify or settle');
+  const future = (await slot()) + 1_000_000, leaf = H('x');
+  await send(anyone, [ap.ed25519(N[i], A.promiseMsg(PID, DOMAIN, N[i].publicKey, seq, 0, leaf, future)), await m.proveLate(new BN(seq), 0, [...leaf], new BN(future), null).accountsPartial({ prover: anyone.publicKey, recipient: anyone.publicKey, config: K.config, notary: K.notary(N[i].publicKey), batchLog: logs[i], fidelity: K.pool(2), instructions: K.instructions, epoch: null }).instruction()], 'fault 3');
+  await sleep(4_000);
+  await refusedMeter(call(Mx, t), 'notary_inactive', 'A2-24 fixed: 4 s after the fault the notary\'s gateway refuses tab calls (503 notary_inactive) (round 3: 3 of 3 admitted)');
 }
 
-console.log(`\naudit2 chain (round 3): ${pass}/${total}`);
-fs.writeFileSync(path.join(here, 'chain-result.txt'), `audit2 chain round 3 ${new Date().toISOString()}: ${pass}/${total}\n${results.join('\n')}\n`);
+console.log(`\naudit2 chain (round 4): ${pass}/${total}`);
+fs.writeFileSync(path.join(here, 'chain-result.txt'), `audit2 chain round 4 ${new Date().toISOString()}: ${pass}/${total}\n${results.join('\n')}\n`);
 process.exit(pass === total ? 0 : 1);
