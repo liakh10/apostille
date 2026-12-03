@@ -1,4 +1,4 @@
-audit2 chain round 2 2026-12-02T12:10:11.176Z: 30/30
+audit2 chain round 2 2026-12-02T12:16:36.541Z: 30/30
 
 setup
 ok   init_config(domain): Config.domain = this cluster's genesis hash

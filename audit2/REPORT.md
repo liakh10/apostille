@@ -3,14 +3,15 @@ Date 2026-12-02. Scope: program/programs/apostille/src (+ example consumer), gat
 Tests: audit2/test/gateway.test.mjs (7/7), audit2/test/chain.mjs + chain.sh (26/26, own ports 50899/51900/50000/50100-50300), chain-result.txt. No mainnet, no ~/keys, no model calls.
 
 ## Round 2 (re-verification of the fixes, 2026-12-02)
-Builds: program c9fa9d5 (canon e50e888; quick build 13:39, newer than every program source), gateway 8f14951, sdk b74ec46, log settler
-c1d73d1. The log/ package's cluster-domain sync is still uncommitted in the verifier's working tree: the batcher-dependent proofs (A2-01,
-A2-08, R2-02) ran against that tree, the only one that reads domain heads. Tests rewritten as regression tests (each replays its
-round-1 attack and asserts the fix): `audit2/test/gateway.test.mjs` 7/7 x2, `audit2/test/chain.mjs` 30/30 x2 (`chain-result.txt`).
+Builds: program c9fa9d5 (canon e50e888; quick build 13:39, newer than every program source), gateway 8f14951, sdk b74ec46, log/witness/
+indexer 88dc279 (cluster domain, batcher without spacing, settler on the 186 B message) + 5f8293c, all committed (HEAD dbc2d92). Tests are
+regression tests (each replays its round-1 attack and asserts the fix): `audit2/test/gateway.test.mjs` **7/7 x2** and
+`audit2/test/chain.mjs` **30/30 x2** (`chain-result.txt`), rerun on that committed HEAD after the verifier's commit; own validator
+(ports 50899/51900/50000/50100-50300), stopped after each run.
 
 | id | round-1 severity | status after the fixes | evidence (round 2) |
 |---|---|---|---|
-| A2-01 | High | **fixed** (program: no on-chain spacing; batcher: posts at the next step) — the batcher half is in the verifier's uncommitted tree; committed c1d73d1 still waits `last_post_slot + batch_slots` (`dueSlot`), which keeps the lag growth off chain | 133 batches / 20,000 slots, lag 152 flat (round 1: 602 at batch 90) |
+| A2-01 | High | **fixed** (program c9fa9d5: no on-chain spacing; batcher 88dc279: no spacing wait, posts at the next step, lag ALERT kept) | 133 batches / 20,000 slots, lag 152 flat (round 1: 602 at batch 90) |
 | A2-02 | High | **fixed** (owner-signed `refresh_exempt`; exempt never blocks paid) | stranger refused NotTabOwner; owner re-points, settle charges the 10 paid calls, 2 exempt dropped |
 | A2-03 | Medium | **fixed** (exempt clamped to today's quota, rest dropped) | 3 paid charged, 2 exempt counted, 2 dropped |
 | A2-04 | Medium | **partially fixed, residual open (Medium)**: the gateway refuses a tab once another notary's meter is on chain, but before the first settle the tab's meters are empty and every notary admits the whole deposit; the settler settles daily or at 2,000 calls | fresh tab: notaries 2 and 3 admit 20 + 20 on a 20-call deposit, 20 paid; after the settle notary 3 refuses (tab_other_notary) |
