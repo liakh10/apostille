@@ -2213,6 +2213,9 @@ export type Apostille = {
           "signer": true
         },
         {
+          "name": "ownerAccount"
+        },
+        {
           "name": "config",
           "writable": true,
           "pda": {

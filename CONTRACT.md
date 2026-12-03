@@ -90,6 +90,9 @@ The IDL is the list (args, accounts, errors, events). Rules that are not visible
   verify. On every proof the notary's bond and unwithdrawn ops earnings move into the Fidelity Fund, then the bounty
   `min(fault_cap, fund_before·fault_bps, forfeited)` is paid from the fund: the fund never shrinks on a fault; a notary with nothing to
   forfeit yields no bounty.
+- **Witnesses** (FZ-11, FZ-14): a witness's owner must be a wallet (system account); a witness registered after a notary's proposal
+  cannot vouch for it. Disclosed: a vouch counts as given; a witness that leaves later still counts in the quorum it helped reach.
+- **Activation** (FZ-12): settle and draw_ops need a notary that was activated (retired straight from proposed it never was).
 - **Fidelity Fund:** it pays every proven fault while the program runs (the bounty rule above). Nothing else is promised about it.
 - **Retired notaries** (A2-07): settle only within retire_settle_slots (9,000) after retire_notary; their witness share (and the
   accrual unassigned at retirement) goes to the treasury. `free_meter` (permissionless) frees a tab's meter slot of a faulted notary, or
@@ -259,3 +262,9 @@ Changes:
 - 2026-12-02 · program · audit2: A2-09 domain in promise/head/settle (tags -2, 167/172/186 B), init_config(domain); A2-01/A2-11 no on-chain
   batch spacing; A2-02/03 exempt never blocks paid, clamped quota, owner-signed refresh_exempt; A2-05 free_meter; A2-07 retired settle
   window + witness share to treasury; A2-12 example consumer: temperature 0 + exact verdict field; A2-13 disclosed.
+- 2026-12-02 · program · A2-12 revised (Claude 5.5 refuses `temperature`): the example bounty pays only the FIRST sealed answer of its
+  request_commit (earliest by after_slot, seq, index; `submit` opens a receipt, `contest` shows an earlier one without plaintext,
+  `finish` after the challenge window); `"temperature":0` only when the bounty's flag asks for it (off by default).
+- 2026-12-02 · program · fuzz round 2: FZ-11 owner_account (system-owned) in register_witness; FZ-12 activated notaries only settle /
+  draw; FZ-14 vouch only by witnesses registered before the proposal; departed witnesses' vouches disclosed; FZ-15 wind-down exits non-zero
+  while program accounts remain or the config cannot be read.

@@ -76,33 +76,22 @@ export type Consumer = {
       ]
     },
     {
-      "name": "claim",
+      "name": "contest",
       "docs": [
-        "Pays the escrow to `claimer` when the sealed answer meets the policy and its staged response (with the revealed `salt`)",
-        "carries the verdict; the bounty's rent goes back to its creator, the stage's to the claimer."
+        "Anyone shows an earlier receipt of the same question (receipt and proof, no plaintext): it becomes the deciding receipt, unopened,",
+        "so it never pays."
       ],
       "discriminator": [
-        62,
-        198,
-        214,
-        193,
-        213,
-        159,
-        108,
-        210
+        218,
+        11,
+        35,
+        94,
+        201,
+        156,
+        120,
+        251
       ],
       "accounts": [
-        {
-          "name": "claimer",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "tab",
-          "docs": [
-            "The Apostille tab the sealed call was paid from (its owner must be the claimer)."
-          ]
-        },
         {
           "name": "bounty",
           "writable": true,
@@ -121,7 +110,8 @@ export type Consumer = {
               },
               {
                 "kind": "account",
-                "path": "creator"
+                "path": "bounty.creator",
+                "account": "bounty"
               },
               {
                 "kind": "account",
@@ -130,39 +120,6 @@ export type Consumer = {
               }
             ]
           }
-        },
-        {
-          "name": "stage",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  115,
-                  116,
-                  97,
-                  103,
-                  101
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "claimer"
-              },
-              {
-                "kind": "account",
-                "path": "bounty"
-              }
-            ]
-          }
-        },
-        {
-          "name": "creator",
-          "writable": true,
-          "relations": [
-            "bounty"
-          ]
         },
         {
           "name": "apostille",
@@ -207,22 +164,73 @@ export type Consumer = {
               }
             }
           }
-        },
-        {
-          "name": "salt",
-          "type": {
-            "array": [
-              "u8",
-              32
-            ]
-          }
         }
       ]
     },
     {
+      "name": "finish",
+      "docs": [
+        "After the window: the escrow to the claimer if the earliest receipt is an opened yes, else back to the creator. The bounty's",
+        "rent goes back to the creator."
+      ],
+      "discriminator": [
+        67,
+        74,
+        170,
+        132,
+        125,
+        233,
+        182,
+        37
+      ],
+      "accounts": [
+        {
+          "name": "bounty",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  117,
+                  110,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator"
+              },
+              {
+                "kind": "account",
+                "path": "bounty.id",
+                "account": "bounty"
+              }
+            ]
+          }
+        },
+        {
+          "name": "creator",
+          "writable": true,
+          "relations": [
+            "bounty"
+          ]
+        },
+        {
+          "name": "payee",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "openBounty",
       "docs": [
-        "`verdict`: the bytes the answer must contain (1..=32, e.g. `VERDICT: YES`), matched in the canonical response."
+        "`verdict`: the exact first text field of a paying answer (1..=32 bytes, e.g. `YES`). `window_slots`: the challenge window, counted",
+        "from the first receipt shown (set it above the notary's merge window so earlier calls are on chain in time)."
       ],
       "discriminator": [
         70,
@@ -308,6 +316,14 @@ export type Consumer = {
           "type": "bytes"
         },
         {
+          "name": "requireTemperatureZero",
+          "type": "bool"
+        },
+        {
+          "name": "windowSlots",
+          "type": "u64"
+        },
+        {
           "name": "lamports",
           "type": "u64"
         }
@@ -316,7 +332,7 @@ export type Consumer = {
     {
       "name": "stageOpen",
       "docs": [
-        "A staging account for the canonical request and response of the call (request first; its rent comes back at claim)."
+        "A staging account for the canonical request and response of the call (request first; its rent comes back at submit)."
       ],
       "discriminator": [
         41,
@@ -411,6 +427,144 @@ export type Consumer = {
           "type": "bytes"
         }
       ]
+    },
+    {
+      "name": "submit",
+      "docs": [
+        "The claimer (signer, its own tab paid the call) opens a receipt of the bounty's question: staged request and response with the",
+        "revealed salt. It becomes the deciding receipt if it is the earliest shown so far; its verdict is read now."
+      ],
+      "discriminator": [
+        88,
+        166,
+        102,
+        181,
+        162,
+        127,
+        170,
+        48
+      ],
+      "accounts": [
+        {
+          "name": "claimer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "tab",
+          "docs": [
+            "The Apostille tab the sealed call was paid from (its owner must be the claimer)."
+          ]
+        },
+        {
+          "name": "bounty",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  117,
+                  110,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bounty.creator",
+                "account": "bounty"
+              },
+              {
+                "kind": "account",
+                "path": "bounty.id",
+                "account": "bounty"
+              }
+            ]
+          }
+        },
+        {
+          "name": "stage",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  103,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "claimer"
+              },
+              {
+                "kind": "account",
+                "path": "bounty"
+              }
+            ]
+          }
+        },
+        {
+          "name": "apostille",
+          "address": "3JxefZgJaz6XTuzcZ9qvBQbBnBDTVWsebvtgANr9cuym"
+        },
+        {
+          "name": "config"
+        },
+        {
+          "name": "notary"
+        },
+        {
+          "name": "batchLog"
+        },
+        {
+          "name": "epoch",
+          "optional": true
+        }
+      ],
+      "args": [
+        {
+          "name": "receipt",
+          "type": "bytes"
+        },
+        {
+          "name": "proof",
+          "type": {
+            "vec": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        },
+        {
+          "name": "epochProof",
+          "type": {
+            "option": {
+              "defined": {
+                "name": "epochProof"
+              }
+            }
+          }
+        },
+        {
+          "name": "salt",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
     }
   ],
   "accounts": [
@@ -454,6 +608,32 @@ export type Consumer = {
         82,
         102
       ]
+    },
+    {
+      "name": "finished",
+      "discriminator": [
+        234,
+        21,
+        140,
+        41,
+        107,
+        28,
+        68,
+        157
+      ]
+    },
+    {
+      "name": "shown",
+      "discriminator": [
+        79,
+        213,
+        44,
+        56,
+        169,
+        167,
+        22,
+        7
+      ]
     }
   ],
   "errors": [
@@ -486,6 +666,26 @@ export type Consumer = {
       "code": 6005,
       "name": "badStage",
       "msg": "stage size or write out of range"
+    },
+    {
+      "code": 6006,
+      "name": "windowOver",
+      "msg": "the challenge window is over"
+    },
+    {
+      "code": 6007,
+      "name": "windowOpen",
+      "msg": "the challenge window is still open"
+    },
+    {
+      "code": 6008,
+      "name": "notEarlier",
+      "msg": "not earlier than the receipt already shown"
+    },
+    {
+      "code": 6009,
+      "name": "beforeBounty",
+      "msg": "the receipt is older than the bounty"
     }
   ],
   "types": [
@@ -542,8 +742,55 @@ export type Consumer = {
             "type": "u8"
           },
           {
+            "name": "requireTemperatureZero",
+            "type": "bool"
+          },
+          {
+            "name": "windowSlots",
+            "type": "u64"
+          },
+          {
+            "name": "openedSlot",
+            "type": "u64"
+          },
+          {
             "name": "lamports",
             "type": "u64"
+          },
+          {
+            "name": "shown",
+            "docs": [
+              "the deciding (earliest) receipt shown so far"
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "firstShownSlot",
+            "type": "u64"
+          },
+          {
+            "name": "bestAfterSlot",
+            "type": "u64"
+          },
+          {
+            "name": "bestSeq",
+            "type": "u64"
+          },
+          {
+            "name": "bestIndex",
+            "type": "u32"
+          },
+          {
+            "name": "bestNotary",
+            "type": "pubkey"
+          },
+          {
+            "name": "bestYes",
+            "type": "bool"
+          },
+          {
+            "name": "bestClaimer",
+            "type": "pubkey"
           },
           {
             "name": "bump",
@@ -637,6 +884,30 @@ export type Consumer = {
       }
     },
     {
+      "name": "finished",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "bounty",
+            "type": "pubkey"
+          },
+          {
+            "name": "paidTo",
+            "type": "pubkey"
+          },
+          {
+            "name": "yes",
+            "type": "bool"
+          },
+          {
+            "name": "lamports",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
       "name": "meter",
       "docs": [
         "A notary's cumulative meter on a tab (CONTRACT §8): settles carry cumulative counts, so a replay moves nothing."
@@ -666,6 +937,43 @@ export type Consumer = {
           {
             "name": "tokensOut",
             "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "shown",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "leaf",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "afterSlot",
+            "type": "u64"
+          },
+          {
+            "name": "batchSeq",
+            "type": "u64"
+          },
+          {
+            "name": "leafIndex",
+            "type": "u32"
+          },
+          {
+            "name": "opened",
+            "type": "bool"
+          },
+          {
+            "name": "yes",
+            "type": "bool"
           }
         ]
       }

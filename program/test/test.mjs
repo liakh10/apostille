@@ -70,8 +70,10 @@ ok(cfg.params.epochBatches === 4 && Number(cfg.params.maxMergeSlots) === 8, 'set
 section('witnesses');
 const w = [await fresh(5), await fresh(5), await fresh(5)];
 const wOwner = w.map(() => Keypair.generate().publicKey);
-const regIx = async (k, owner, bond) => m.registerWitness(owner, new BN(bond)).accountsPartial({ key: k.publicKey, config: K.config, witness: K.witness(k.publicKey) }).instruction();
+const regIx = async (k, owner, bond) => m.registerWitness(owner, new BN(bond)).accountsPartial({ key: k.publicKey, ownerAccount: owner, config: K.config, witness: K.witness(k.publicKey) }).instruction();
 await refused(send(w[0], [await regIx(w[0], wOwner[0], SOL / 20)], 'low bond'), 'BadDeposit', 'register_witness: bond at least witness_bond (0.1 SOL)');
+await refused(send(w[0], [await regIx(w[0], K.config, SOL / 10)], 'pda owner'), 'WrongRecipient', 'register_witness: the owner must be a wallet (system account), not a program account (FZ-11)');
+await refused(send(w[0], [await regIx(w[0], K.witness(w[0].publicKey), SOL / 10)], 'self owner'), 'WrongRecipient', 'register_witness: not its own witness account either (FZ-11)');
 for (let i = 0; i < 3; i++) await send(w[i], [await regIx(w[i], wOwner[i], SOL / 10)], 'reg ' + i);
 const W = await Promise.all(w.map(k => ap.fetch('witness', K.witness(k.publicKey))));
 ok(W.every((x, i) => x && x.index === i && Number(x.bond) === SOL / 10 && x.owner.equals(wOwner[i])), 'three witnesses: indexes 0..2, bond 0.1 SOL held in the account');
@@ -403,40 +405,72 @@ ok(!L.find(9) && L.find(12), 'batches 5..11 left the ring');
 /* ---------------- the consumer's bounty ---------------- */
 section('consumer bounty');
 {
+  // claude-haiku-5-5 refuses `temperature` (400): the questions carry none; the first sealed answer decides (A2-12)
+  const Q = Buffer.from('{"body":{"max_tokens":5,"messages":[{"content":"Does the claim hold? Answer VERDICT: YES or VERDICT: NO","role":"user"}],"model":"claude-haiku-5-5"},"v":1}');
+  const Q2 = Buffer.from('{"body":{"max_tokens":5,"messages":[{"content":"Is the invoice paid? Answer VERDICT: YES or VERDICT: NO","role":"user"}],"model":"claude-haiku-5-5"},"v":1}');
   const creator = await fresh(5);
-  const modelHash = [...H(Buffer.from('claude-haiku-5-5-20261015'))], task = [...reqCommit(REQ)], verdict = [...Buffer.from('VERDICT: YES')];
+  const modelHash = [...H(Buffer.from('claude-haiku-5-5-20261015'))], verdict = Buffer.from('VERDICT: YES');
   const bountyAddr = id => PublicKey.findProgramAddressSync([Buffer.from('bounty'), creator.publicKey.toBuffer(), new BN(id).toArrayLike(Buffer, 'le', 8)], C)[0];
   const stageAddr = (who, id) => PublicKey.findProgramAddressSync([Buffer.from('stage'), who.publicKey.toBuffer(), bountyAddr(id).toBuffer()], C)[0];
-  const openB = async (id, mh, rc) => cons.m.openBounty(new BN(id), mh, 0, 0, rc, Buffer.from(verdict), new BN(SOL / 2)).accountsPartial({ creator: creator.publicKey, bounty: bountyAddr(id) }).instruction();
-  await send(creator, [await openB(0, modelHash, task)], 'bounty 0');
-  await send(creator, [await openB(1, [...H('gpt-6')], task)], 'bounty 1');
-  await send(creator, [await openB(2, modelHash, [...H('another question')])], 'bounty 2');
-  const b = batches.get(`${nB.publicKey.toBase58()}/27`);
+  const WINDOW = 12;
+  const openB = async (id, mh, q, temp0 = false) => cons.m.openBounty(new BN(id), mh, 0, 0, [...reqCommit(q)], verdict, temp0, new BN(WINDOW), new BN(SOL / 2)).accountsPartial({ creator: creator.publicKey, bounty: bountyAddr(id) }).instruction();
+  await send(creator, [await openB(0, modelHash, Q)], 'bounty 0');
+  await send(creator, [await openB(1, modelHash, Q2)], 'bounty 1');
+  await send(creator, [await openB(2, modelHash, Q, true)], 'bounty 2');
+  await send(creator, [await openB(3, [...H('gpt-6')], Q)], 'bounty 3');
+  // the claimer's calls, sealed in batch 28: a "no" first, then a resampled "yes"; and one call of the second question
+  const CALLS = [[Q, RESP_NO], [Q, RESP_YES], [Q2, RESP_YES]];
+  const sa = Math.max(...await Promise.all([0, 1, 2, 3].map(async id => Number((await cons.fetch('bounty', bountyAddr(id))).openedSlot)))); // after every bounty opened
+  const b = mkBatch(nB.publicKey, 28, 3, i => ({ after: sa, tab: tab0, fields: { request_commit: reqCommit(CALLS[i][0]), response_commit: respCommit(CALLS[i][1]) } }));
+  await post(nB, logB, 28, b);
   const stage = async (who, id, [req, resp]) => {
     const bytes = Buffer.concat([req, resp]);
     await send(who, [await cons.m.stageOpen(bytes.length, req.length).accountsPartial({ claimer: who.publicKey, bounty: bountyAddr(id), stage: stageAddr(who, id) }).instruction()], 'stage open');
     for (let o = 0; o < bytes.length; o += 600) await send(who, [await cons.m.stageWrite(o, bytes.subarray(o, o + 600)).accountsPartial({ claimer: who.publicKey, stage: stageAddr(who, id) }).instruction()], 'stage write');
   };
-  const claimIx = async (id, claimer, i, salt, apostille = PID) => cons.m.claim(Buffer.from(b.receipts[i]), proofOf(b, i).map(p => [...p]), null, [...salt]).accountsPartial({ claimer: claimer.publicKey, tab: tab0, bounty: bountyAddr(id), stage: stageAddr(claimer, id), creator: creator.publicKey, apostille, config: K.config, notary: K.notary(nB.publicKey), batchLog: logB, epoch: null }).instruction();
-  for (const id of [0, 1, 2]) await stage(owner, id, CALLS27[0]);
-  await refused(send(owner, [await claimIx(1, owner, 0, SALT)], 'policy'), 'Policy', 'consumer: a sealed answer from another model does not pay');
-  await refused(send(owner, [await claimIx(2, owner, 0, SALT)], 'task'), 'Policy', 'consumer: a sealed answer to another question (request_commit) does not pay');
-  await refused(send(owner, [await claimIx(0, owner, 0, H('wrong salt'))], 'salt'), 'WrongResponse', 'consumer: the staged response must open the receipt\'s response commit (salt revealed)');
-  await refused(send(owner, [await claimIx(0, owner, 1, SALT)], 'no'), 'WrongResponse', 'consumer: a receipt whose response is "no" does not open with the staged "yes"');
-  await send(creator, [await openB(4, modelHash, [...reqCommit(REQ_HOT)])], 'bounty 4');
-  await stage(owner, 4, CALLS27[2]);
-  await refused(send(owner, [await claimIx(4, owner, 2, SALT)], 'hot'), 'Policy', 'consumer: a call without temperature 0 does not pay (no resampling until a yes, A2-12)');
+  const verifyAcc = (apostille = PID) => ({ apostille, config: K.config, notary: K.notary(nB.publicKey), batchLog: logB, epoch: null });
+  const submitIx = async (id, claimer, i, salt = SALT, apostille = PID) => cons.m.submit(Buffer.from(b.receipts[i]), proofOf(b, i).map(p => [...p]), null, [...salt]).accountsPartial({ claimer: claimer.publicKey, tab: tab0, bounty: bountyAddr(id), stage: stageAddr(claimer, id), ...verifyAcc(apostille) }).instruction();
+  const contestIx = async (id, i) => cons.m.contest(Buffer.from(b.receipts[i]), proofOf(b, i).map(p => [...p]), null).accountsPartial({ bounty: bountyAddr(id), ...verifyAcc() }).instruction();
+  const finishIx = async (id, payee) => cons.m.finish().accountsPartial({ bounty: bountyAddr(id), creator: creator.publicKey, payee }).instruction();
+  await stage(owner, 3, CALLS[1]);
+  await refused(send(owner, [await submitIx(3, owner, 1)], 'model'), 'Policy', 'consumer: a sealed answer from another model does not count');
+  await stage(owner, 2, CALLS[1]);
+  await refused(send(owner, [await submitIx(2, owner, 1)], 'temp'), 'Policy', 'consumer: with the temperature flag on, a call without "temperature":0 does not count (flag off by default: Claude 5.5 refuses temperature)');
+  await stage(owner, 0, CALLS[1]);
+  await refused(send(owner, [await submitIx(0, owner, 1, H('wrong salt'))], 'salt'), 'WrongResponse', 'consumer: the staged request and response must open the receipt\'s commits (salt revealed)');
+  await refused(send(owner, [await submitIx(0, owner, 1, SALT, Keypair.generate().publicKey)], 'spoof'), 'InvalidProgramId', 'consumer: a fake Apostille program id is refused by the CPI account check');
   const owner3 = await fresh(5);
-  await stage(owner3, 0, CALLS27[0]);
-  await refused(send(owner3, [await claimIx(0, owner3, 0, SALT)], 'steal'), 'NotClaimersTab', 'consumer: a receipt seen in flight cannot be claimed by someone else: the call was not paid from their tab (AP-31)');
-  await refused(send(owner, [await claimIx(0, owner, 0, SALT, Keypair.generate().publicKey)], 'spoof'), 'InvalidProgramId', 'consumer: a fake Apostille program id is refused by the CPI account check');
-  // AP-34: the sealed "no": stage it under a fresh bounty and claim with the receipt that commits to it
-  await send(creator, [await openB(3, modelHash, task)], 'bounty 3');
-  await stage(owner, 3, CALLS27[1]);
-  await refused(send(owner, [await claimIx(3, owner, 1, SALT)], 'verdict'), 'NoVerdict', 'consumer: "I will not say VERDICT: YES; VERDICT: NO" does not pay: the text field must be exactly the verdict (AP-34, A2-12)');
+  await stage(owner3, 1, CALLS[2]);
+  await refused(send(owner3, [await submitIx(1, owner3, 2)], 'steal'), 'NotClaimersTab', 'consumer: a receipt seen in flight cannot be opened by someone else: the call was not paid from their tab (AP-31)');
+  // bounty 0: the resampled yes is shown first, then anyone shows the earlier "no" of the same question
+  await send(owner, [await submitIx(0, owner, 1)], 'submit yes');
+  let B0 = await cons.fetch('bounty', bountyAddr(0));
+  ok(B0.shown && B0.bestYes && B0.bestIndex === 1 && B0.bestClaimer.equals(owner.publicKey), 'consumer: the claimer opens its sealed yes (no temperature, claude-haiku-5-5): it decides for now');
+  await send(other, [await contestIx(0, 0)], 'contest');
+  B0 = await cons.fetch('bounty', bountyAddr(0));
+  ok(B0.bestIndex === 0 && !B0.bestYes, 'consumer: anyone shows the earlier sealed answer of the same question (receipt and proof, no plaintext): the first answer decides, unopened it never pays (A2-12)');
+  await refused(send(other, [await contestIx(0, 1)], 'later'), 'NotEarlier', 'consumer: a later receipt does not replace the earliest');
+  await refused(send(other, [await finishIx(0, creator.publicKey)], 'early'), 'WindowOpen', 'consumer: finish waits for the challenge window');
+  // bounty 1: one honest call, a yes
+  await stage(owner, 1, CALLS[2]);
+  await send(owner, [await submitIx(1, owner, 2)], 'submit q2');
+  await waitSlots(WINDOW + 2);
+  await refused(send(other, [await finishIx(0, owner.publicKey)], 'payee'), 'Policy', 'consumer: the escrow goes only to the decided payee');
+  const c0 = await lam(creator.publicKey);
+  await send(other, [await finishIx(0, creator.publicKey)], 'finish 0');
+  ok((await lam(creator.publicKey)) - c0 > BigInt(SOL / 2) && !(await conn.getAccountInfo(bountyAddr(0))), 'consumer: resampling until a yes does not pay: the escrow (and rent) back to the creator');
   const o0 = await lam(owner.publicKey);
-  await send(owner, [await claimIx(0, owner, 0, SALT)], 'claim');
-  ok((await lam(owner.publicKey)) - o0 > BigInt(SOL / 2) - 10_000n && !(await conn.getAccountInfo(bountyAddr(0))) && !(await conn.getAccountInfo(stageAddr(owner, 0))), 'consumer: the sealed "VERDICT: YES" from the claimer\'s own tab pays 0.5 SOL by CPI verify; bounty and stage close');
+  await send(other, [await finishIx(1, owner.publicKey)], 'finish 1');
+  ok((await lam(owner.publicKey)) - o0 === BigInt(SOL / 2) && !(await conn.getAccountInfo(bountyAddr(1))), 'consumer: the first sealed answer, an exact "VERDICT: YES" from the claimer\'s own tab, pays 0.5 SOL by CPI verify (no temperature needed)');
+  // a negated verdict is not the verdict field
+  await send(creator, [await openB(4, modelHash, Q)], 'bounty 4');
+  const sb = Number((await cons.fetch('bounty', bountyAddr(4))).openedSlot);
+  const b29 = mkBatch(nB.publicKey, 29, 1, () => ({ after: sb, tab: tab0, fields: { request_commit: reqCommit(Q), response_commit: respCommit(RESP_NO) } }));
+  await post(nB, logB, 29, b29);
+  await stage(owner, 4, [Q, RESP_NO]);
+  await send(owner, [await cons.m.submit(Buffer.from(b29.receipts[0]), proofOf(b29, 0).map(p => [...p]), null, [...SALT]).accountsPartial({ claimer: owner.publicKey, tab: tab0, bounty: bountyAddr(4), stage: stageAddr(owner, 4), ...verifyAcc() }).instruction()], 'submit no');
+  ok(!(await cons.fetch('bounty', bountyAddr(4))).bestYes, 'consumer: "I will not say VERDICT: YES; VERDICT: NO" is not the verdict field: it decides as a no (AP-34)');
+  await refused(send(owner, [await contestIx(0, 0)], 'closed'), 'AccountNotInitialized', 'consumer: a finished bounty takes nothing more');
 }
 
 /* ---------------- the vectors on chain ---------------- */
@@ -578,6 +612,15 @@ section('leave and retire');
   const before = await lam(wOwner[2]);
   await send(w[2], [await closeW(w[2], w[2].publicKey, wOwner[2])], 'close w2');
   ok((await lam(wOwner[2])) - before > BigInt(SOL / 10) && !(await conn.getAccountInfo(K.witness(w[2].publicKey))), 'close_witness: bond + rent back to the owner after the unbond window');
+  const wLate = await fresh(2);
+  await send(wLate, [await regIx(wLate, Keypair.generate().publicKey, SOL / 10)], 'late witness');
+  await refused(send(wLate, [await vouchIx(wLate, nP.publicKey)], 'late vouch'), 'NotEligible', 'a witness registered after the proposal cannot vouch for it (FZ-14: a key that left and came back votes once)');
+  // FZ-12: a notary retired straight from proposed never settles or draws
+  const nZ = Keypair.generate();
+  await propose(nZ.publicKey, 0, other.publicKey);
+  await send(admin, [await m.retireNotary().accountsPartial({ admin: admin.publicKey, config: K.config, notary: K.notary(nZ.publicKey), witnessPool: K.pool(1), treasury: K.pool(3) }).instruction()], 'retire Z');
+  await refused(send(other, await settleIxs(nZ, tab2, await gen(tab2), 1, 0, 0, 0), 'Z settle'), 'NotaryState', 'a notary retired before it was ever activated settles nothing (FZ-12)');
+  await refused(send(other, [await m.drawOps(new BN(1)).accountsPartial({ opsPayer: other.publicKey, config: K.config, notary: K.notary(nZ.publicKey) }).instruction()], 'Z draw'), 'NotaryState', 'and draws nothing (FZ-12)');
   await send(admin, [await m.retireNotary().accountsPartial({ admin: admin.publicKey, config: K.config, notary: K.notary(nA.publicKey), witnessPool: K.pool(1), treasury: K.pool(3) }).instruction()], 'retire A');
   const wb = async () => m.withdrawBond().accountsPartial({ opsPayer: opsA.publicKey, config: K.config, notary: K.notary(nA.publicKey) }).instruction();
   await refused(send(opsA, [await wb()], 'early'), 'TooEarly', 'withdraw_bond: not before unbond_slots after retiring');

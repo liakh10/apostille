@@ -2207,6 +2207,9 @@
           "signer": true
         },
         {
+          "name": "owner_account"
+        },
+        {
           "name": "config",
           "writable": true,
           "pda": {

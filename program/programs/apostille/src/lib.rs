@@ -268,6 +268,8 @@ pub mod apostille {
         require!(n.status == N_PROPOSED, E::NotaryState);
         require!(w.leave_at == 0 && w.bond >= p.vouch_min_bond, E::NotEligible);
         require!(w.genesis || slot >= w.registered_slot + p.vouch_age, E::NotEligible);
+        // FZ-14: a witness registered after the proposal cannot vouch for it (a key that left and registered again votes once)
+        require!(w.registered_slot < n.proposed_slot, E::NotEligible);
         require!(!n.vouchers[..n.vouch_n as usize].contains(&w.index), E::AlreadyVouched);
         require!((n.vouch_n as usize) < VOUCH_SLOTS, E::VouchesFull);
         let at = n.vouch_n as usize;
@@ -329,7 +331,7 @@ pub mod apostille {
     /// The notary's ops payer draws its ops earnings (not the bond), unless the notary is faulted.
     pub fn draw_ops(ctx: Context<NotaryPayer>, amount: u64) -> Result<()> {
         let n = &mut ctx.accounts.notary;
-        require!(n.status == N_ACTIVE || n.status == N_RETIRED, E::NotaryState);
+        require!((n.status == N_ACTIVE || n.status == N_RETIRED) && n.activated_slot != 0, E::NotaryState);
         require!(amount > 0 && amount <= n.ops_earned, E::NothingToMove);
         n.ops_earned -= amount;
         ext::shift(&n.to_account_info(), &ctx.accounts.ops_payer.to_account_info(), amount)?;
@@ -782,7 +784,8 @@ pub mod apostille {
         let n = &ctx.accounts.notary;
         let p = ctx.accounts.config.params;
         let retired = n.status == N_RETIRED;
-        require!(n.status == N_ACTIVE || (retired && slot <= n.retired_slot + p.retire_settle_slots), E::NotaryState);
+        // FZ-12: only a notary that was activated (a retired-from-proposed one never passed the notice or the quorum)
+        require!(n.activated_slot != 0 && (n.status == N_ACTIVE || (retired && slot <= n.retired_slot + p.retire_settle_slots)), E::NotaryState);
         let t = &mut ctx.accounts.tab;
         require!(n.grade >= t.min_grade, E::BadGrade);
         let tab_key = t.key();
@@ -1161,9 +1164,13 @@ pub struct WitnessKey<'info> {
 }
 
 #[derive(Accounts)]
+#[instruction(owner: Pubkey)]
 pub struct RegisterWitness<'info> {
     #[account(mut)]
     pub key: Signer<'info>,
+    /// CHECK: FZ-11: the owner must be a system account (a wallet), so its earnings, bond and rent can always be paid out
+    #[account(address = owner @ E::WrongRecipient, owner = system_program::ID @ E::WrongRecipient)]
+    pub owner_account: UncheckedAccount<'info>,
     #[account(mut, seeds = [CONFIG_SEED], bump = config.bump)]
     pub config: Box<Account<'info, Config>>,
     #[account(init, payer = key, space = 8 + Witness::INIT_SPACE, seeds = [WITNESS_SEED, key.key().as_ref()], bump)]

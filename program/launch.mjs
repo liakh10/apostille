@@ -240,7 +240,7 @@ for (const wv of WITNESSES) {
     if (DRY) { console.log(`  witness ${wv.name}: would get ${sol(need)} SOL and register (bond ${sol(bond)})`); continue; }
     if (have < need) await send([SystemProgram.transfer({ fromPubkey: dev, toPubkey: wv.pub, lamports: need - have })], `witness ${wv.name}: ${sol(need - have)} SOL for its bond and rent`, { units: 1000 });
     const wk = loadKey(keyFile(wv.name));
-    await makeSender(conn, wk.publicKey, { local: LOCAL, signer: wk })([await m.registerWitness(dev, new BN(bond.toString())).accountsPartial({ key: wk.publicKey, config: K.config, witness: K.witness(wk.publicKey) }).instruction()], `witness ${wv.name} registered (bond ${sol(bond)} SOL, owner = the dev)`, { units: 60_000 });
+    await makeSender(conn, wk.publicKey, { local: LOCAL, signer: wk })([await m.registerWitness(dev, new BN(bond.toString())).accountsPartial({ key: wk.publicKey, ownerAccount: dev, config: K.config, witness: K.witness(wk.publicKey) }).instruction()], `witness ${wv.name} registered (bond ${sol(bond)} SOL, owner = the dev)`, { units: 60_000 });
     W = await ap.fetch('witness', K.witness(wv.pub));
   }
   if (W && !W.genesis && !DRY && c.genesisRequired) await send([await m.setGenesisWitness().accountsPartial({ admin: dev, config: K.config, witness: K.witness(wv.pub) }).instruction()], `witness ${wv.name}: genesis`, { units: 40_000 });

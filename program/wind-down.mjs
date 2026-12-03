@@ -37,7 +37,13 @@ const run = async (ixs, label, units = 400_000) => { try { return await send(ixs
 // this is an operator script, not product code: it lists the program's accounts by type (getProgramAccounts with the discriminator)
 const all = async kind => { try { return await ap.program.account[kind].all(); } catch (e) { console.log(`  could not list ${kind} accounts (${String(e.message).slice(0, 80)}): run again with an RPC that serves getProgramAccounts`); process.exit(1); } };
 
-let c = await ap.fetch('config', K.config);
+// FZ-15: "no config account" and "could not read it" are different: only the first means closed
+let c = null;
+{
+  let info;
+  try { info = await conn.getAccountInfo(K.config, 'confirmed'); } catch (e) { console.log(`  could not read the config (${String(e.message).slice(0, 120)}): stopped, nothing sent\n`); process.exit(1); }
+  if (info) { try { c = ap.program.coder.accounts.decode('config', info.data); } catch (e) { console.log(`  the config does not decode with this IDL (${String(e.message).slice(0, 120)}): stopped\n`); process.exit(1); } }
+}
 if (!c) console.log('  no config: the program state is already closed');
 else {
   if (!c.admin.equals(dev)) { console.log(`  the admin is ${c.admin.toBase58()}, not this wallet: stopped\n`); process.exit(1); }
@@ -74,7 +80,8 @@ else {
 }
 if (!DRY) {
   const left = await conn.getProgramAccounts(PID, { dataSlice: { offset: 0, length: 0 } }).catch(() => null);
-  console.log(left === null ? '  (this RPC does not list program accounts: the counters in the config were zero at close_config)' : left.length ? `  WARNING: the program still owns ${left.length} account(s)` : '  the program owns no account');
+  if (left && left.length) { console.log(`  STOPPED: the program still owns ${left.length} account(s); the program is not closed. Run again (or look at them) before closing it.\n`); process.exit(2); }
+  console.log(left === null ? '  (this RPC does not list program accounts: the counters in the config were zero at close_config)' : '  the program owns no account');
 }
 
 /* 6: our service keys send what they hold to the dev */
