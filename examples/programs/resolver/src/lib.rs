@@ -8,21 +8,26 @@
 //! The program CPIs `apostille::verify`, checks the return data came from Apostille, checks the request commit is the question's, the
 //! policy, and that the staged response matches `response_commit`; the answer is the marker found in it (exactly one of the two).
 //! The rule that makes the result deterministic: **the earliest sealed answer wins** (smallest `after_slot`, then smallest leaf). Any
-//! earlier one submitted inside the challenge window replaces the current one. After the window, `finalize` freezes it, and other
-//! programs read `Question.answer` and `Question.final_`.
+//! earlier one submitted inside the challenge window replaces the current one. After the window, `finalize` asks Apostille for the
+//! notary's status (`notary_status`, the second read-only instruction of the stable interface): a fault proven in the meantime at or
+//! before the answer's batch voids the receipt, the answer is dropped and the question reopens; otherwise the answer is frozen, and
+//! other programs read `Question.answer` and `Question.final_`.
 //!
 //! What this proves: the named model, through a provider's API, answered this exact request this way, first after `open_slot`. It
 //! does not prove which weights ran, nor that the answer is true: the consumer chooses the model and the question.
 
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program::program::get_return_data;
-use apostille::state::{EpochProof, VerifyResult};
+use apostille::state::{EpochProof, NotaryStatus, VerifyResult, NOTARY_STATUS_VERSION, VERIFY_RESULT_VERSION};
 
 declare_id!("6QiJVHFmW7pUwc7Bqv4h8Fe9ZYTCGXcnHmxH1WgtLCfN");
 
 pub const TAG_RESP: &[u8] = b"APOSTILLE-RESP-1";
 pub const RESPONSE_MAX: usize = 2048;
 pub const MARKER_MAX: usize = 32;
+/// Lengths of the stable interface structs (program/test/vectors.json `interface`).
+pub const VERIFY_RESULT_LEN: usize = 401;
+pub const NOTARY_STATUS_LEN: usize = 79;
 
 pub const ANSWER_NONE: u8 = 0;
 pub const ANSWER_A: u8 = 1;
@@ -52,6 +57,8 @@ pub enum ResolverError {
     TooLong,
     #[msg("markers must be 1 to 32 bytes and differ")]
     Markers,
+    #[msg("the notary account is not the recorded answer's notary")]
+    WrongNotary,
 }
 
 fn verify_cpi<'info>(
@@ -70,7 +77,19 @@ fn verify_cpi<'info>(
     apostille::cpi::verify(ctx, receipt, proof, epoch_proof)?;
     let (program, data) = get_return_data().ok_or(ResolverError::NoReturn)?;
     require_keys_eq!(program, apostille::ID, ResolverError::NoReturn);
-    VerifyResult::try_from_slice(&data).map_err(|_| error!(ResolverError::NoReturn))
+    // the stable external interface (CONTRACT §3): check the version first; a later version only appends fields, so read the prefix
+    require!(data.len() >= VERIFY_RESULT_LEN && data[0] == VERIFY_RESULT_VERSION, ResolverError::NoReturn);
+    VerifyResult::deserialize(&mut &data[..]).map_err(|_| error!(ResolverError::NoReturn))
+}
+
+/// CPI the read-only `apostille::notary_status` and read NotaryStatus version 1 from the return data (program id checked). This is
+/// how another program asks "is this notary faulted, and from which batch": never by reading the Notary account's offsets.
+fn notary_status_cpi<'info>(apostille: &AccountInfo<'info>, notary: &AccountInfo<'info>) -> Result<NotaryStatus> {
+    apostille::cpi::notary_status(CpiContext::new(apostille.key(), apostille::cpi::accounts::NotaryView { notary: notary.clone() }))?;
+    let (program, data) = get_return_data().ok_or(ResolverError::NoReturn)?;
+    require_keys_eq!(program, apostille::ID, ResolverError::NoReturn);
+    require!(data.len() >= NOTARY_STATUS_LEN && data[0] == NOTARY_STATUS_VERSION, ResolverError::NoReturn);
+    NotaryStatus::deserialize(&mut &data[..]).map_err(|_| error!(ResolverError::NoReturn))
 }
 
 pub fn contains(hay: &[u8], needle: &[u8]) -> bool {
@@ -184,11 +203,27 @@ pub mod resolver {
         Ok(())
     }
 
-    /// Permissionless, after the challenge window: freeze the answer.
+    /// Permissionless, after the challenge window: freeze the answer. The window is time for a fault to be proven, so the notary is
+    /// asked again through `notary_status`: if it was faulted at or before the answer's batch (`batch_seq >= fault_seq`), the receipt
+    /// is void, the recorded answer is dropped and the question reopens for a new first answer.
     pub fn finalize(ctx: Context<Finalize>) -> Result<()> {
+        let a = &ctx.accounts;
+        require!(!a.question.final_, ResolverError::Closed);
+        require!(a.question.answer != ANSWER_NONE, ResolverError::StillOpen);
+        require!(Clock::get()?.slot > a.question.first_submit_slot.saturating_add(a.question.challenge_slots), ResolverError::StillOpen);
+        let s = notary_status_cpi(&a.apostille.to_account_info(), &a.notary)?;
+        require_keys_eq!(s.notary, a.question.notary, ResolverError::WrongNotary);
         let q = &mut ctx.accounts.question;
-        require!(q.answer != ANSWER_NONE, ResolverError::StillOpen);
-        require!(Clock::get()?.slot > q.first_submit_slot.saturating_add(q.challenge_slots), ResolverError::StillOpen);
+        if s.faulted && q.batch_seq >= s.fault_seq {
+            emit!(Voided { question: q.key(), leaf: q.leaf, batch_seq: q.batch_seq, fault_seq: s.fault_seq });
+            q.answer = ANSWER_NONE;
+            q.after_slot = 0;
+            q.leaf = [0; 32];
+            q.batch_seq = 0;
+            q.notary = Pubkey::default();
+            q.first_submit_slot = 0;
+            return Ok(());
+        }
         q.final_ = true;
         emit!(Finalized { question: q.key(), answer: q.answer, leaf: q.leaf });
         Ok(())
@@ -254,6 +289,14 @@ pub struct Finalized {
     pub leaf: [u8; 32],
 }
 
+#[event]
+pub struct Voided {
+    pub question: Pubkey,
+    pub leaf: [u8; 32],
+    pub batch_seq: u64,
+    pub fault_seq: u64,
+}
+
 #[derive(Accounts)]
 #[instruction(id: u64)]
 pub struct CreateQuestion<'info> {
@@ -303,6 +346,9 @@ pub struct Submit<'info> {
 pub struct Finalize<'info> {
     #[account(mut)]
     pub question: Account<'info, Question>,
+    pub apostille: Program<'info, apostille::program::Apostille>,
+    /// CHECK: the Notary PDA of the recorded answer's notary (checked by apostille::notary_status; its key is compared in the handler)
+    pub notary: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]

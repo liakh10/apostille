@@ -6,17 +6,24 @@ data, never from the receipt it was handed.
 
 | example | where | what it does |
 |---|---|---|
-| bounty | `program/programs/consumer` (program part) | escrow paid once to whoever brings a sealed answer from the required model (optionally to a fixed question) |
+| bounty | `program/programs/consumer` (program part) | escrow for a fixed question: the earliest sealed answer decides (submit, contest, finish after a challenge window); it pays the claimer whose own tab paid the call, only if that first answer is the expected verdict |
 | agent treasury | `examples/programs/treasury` | an agent spends only when the named model, asked the exact request fixed in the proposal (`request_commit`, required), wrote `APPROVE <spend_id> <recipient> <lamports>` after the spend was filed; the response is staged on chain and checked against `response_commit` |
-| question resolver | `examples/programs/resolver` | a fixed request (known `request_commit`, caller-chosen salt) answered after `open_slot`; the earliest sealed answer wins, challenge window, then final |
+| question resolver | `examples/programs/resolver` | a fixed request (known `request_commit`, caller-chosen salt) answered after `open_slot`; the earliest sealed answer wins; at `finalize`, after the challenge window, the program asks `apostille::notary_status` by CPI: a notary faulted at or before the answer's batch voids it and the question reopens, otherwise the answer is final |
 
 Build: `anchor build` here (depends on `../program/programs/apostille` with the `cpi` feature). Unit tests: `cargo test`.
 On chain: `zsh test/chain.sh start && node test/e2e.mjs; zsh test/chain.sh stop` (devx ports 46899…, the program's quick build, a
-Grade B lab notary from the verifier part's DrillKit, batches posted by its batcher). 22 steps: the treasury pays once on the sealed
-approval and refuses a 10x amount, an answer to another request, a decision sealed before the proposal, another model, the wrong recipient, a response that does not
-match the commit, and a replay; the resolver records a later YES, refuses another request, an ambiguous answer and one sealed before the
-question opened, lets an earlier NO replace it, refuses a later one, finalizes only after the challenge window. Program ids
-are localnet ids from `target/deploy/*-keypair.json`; a real deployment makes its own.
+Grade B lab notary from the verifier part's DrillKit, batches posted by its batcher). The run covers:
+- treasury: pays once on the sealed approval; refuses a 10x amount, an answer to another request, a decision sealed before the
+  proposal, another model, the wrong recipient, a response that does not match the commit, and a replay;
+- resolver: records a later YES, refuses another request, an ambiguous answer and one sealed before the question opened, lets an
+  earlier NO replace it, refuses a later one, finalizes only after the challenge window; a second question whose notary is faulted
+  inside the window (a real `prove_omission`) is voided at finalize and reopens, while the first question, answered from a batch
+  before the fault seq, becomes final;
+- the SDK on the program's real return data: `decodeVerifyResult` (version 2), `decodeNotaryStatus` (version 1) and `verifyOnChain`
+  before and after the fault.
+
+Both programs read `verify`'s return data as the stable interface asks: program id checked, `version == 2` checked, the 401-byte
+prefix decoded (a later version only appends fields).
 
 What a sealed answer proves: the named model, through a provider's API endpoint, returned exactly this response to exactly this
 request in this slot window. It does not prove which weights ran, nor that the answer is true.

@@ -17,12 +17,14 @@
 
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program::program::get_return_data;
-use apostille::state::{EpochProof, VerifyResult};
+use apostille::state::{EpochProof, VerifyResult, VERIFY_RESULT_VERSION};
 
 declare_id!("D88NkEpXCKaVCVQE8CwYdA7ozjbEQs5mwcJoGtvL6Wgy");
 
 pub const TAG_RESP: &[u8] = b"APOSTILLE-RESP-1";
 pub const RESPONSE_MAX: usize = 2048;
+/// VerifyResult version 2 is 401 bytes (program/test/vectors.json `interface`).
+pub const VERIFY_RESULT_LEN: usize = 401;
 
 #[error_code]
 pub enum TreasuryError {
@@ -65,7 +67,9 @@ fn verify_cpi<'info>(
     apostille::cpi::verify(ctx, receipt, proof, epoch_proof)?;
     let (program, data) = get_return_data().ok_or(TreasuryError::NoReturn)?;
     require_keys_eq!(program, apostille::ID, TreasuryError::NoReturn);
-    VerifyResult::try_from_slice(&data).map_err(|_| error!(TreasuryError::NoReturn))
+    // the stable external interface (CONTRACT §3): check the version first; a later version only appends fields, so read the prefix
+    require!(data.len() >= VERIFY_RESULT_LEN && data[0] == VERIFY_RESULT_VERSION, TreasuryError::NoReturn);
+    VerifyResult::deserialize(&mut &data[..]).map_err(|_| error!(TreasuryError::NoReturn))
 }
 
 /// The needle appears as a whole phrase: not glued to letters or digits on either side ("APPROVE 1 x 5" is not inside "… 50").
