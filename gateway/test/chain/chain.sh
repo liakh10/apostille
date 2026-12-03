@@ -35,7 +35,9 @@ if busy; then echo "ports $base/$faucet/$gossip in use by something else: not st
 so=$here/../../../program/target/quick/apostille.so
 id=$(solana-keygen pubkey $here/../../../program/target/deploy/apostille-keypair.json)
 args=(--reset --quiet --ledger $run/ledger --limit-ledger-size 5000000 --rpc-port $base --faucet-port $faucet --gossip-port $gossip --dynamic-port-range 42100-42300)
-[[ -f $so ]] && args+=(--bpf-program $id $so)
+# upgradeable, with a throwaway authority in the scratch dir, so init_config's ProgramData check runs as on mainnet (tabs.chain.mjs)
+[[ -f $run/authority.json ]] || solana-keygen new --no-bip39-passphrase -s -o $run/authority.json >/dev/null
+[[ -f $so ]] && args+=(--upgradeable-program $id $so $run/authority.json)
 nohup solana-test-validator $args > $run/validator.log 2>&1 &
 echo $! > $pidfile
 for i in {1..240}; do

@@ -19,7 +19,7 @@
     "live": "node test/live/live.mjs --latency 5",
     "bench": "node test/bench.mjs",
     "enclave": "cd ../enclave && ./build.sh",
-    "test:chain": "zsh test/chain/chain.sh start && node test/chain/x402.chain.mjs; s=$?; zsh test/chain/chain.sh stop; exit $s"
+    "test:chain": "zsh test/chain/chain.sh start && node test/chain/x402.chain.mjs && node test/chain/tabs.chain.mjs; s=$?; zsh test/chain/chain.sh stop; exit $s"
   },
   "dependencies": {}
 }
