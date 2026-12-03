@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { frontMatter, render, esc, inline } from './md.mjs';
 import { shell } from './layout.mjs';
+import { publishFinding, filterMarkdown } from './publish-filter.mjs';
 import { stampSVG } from '../ui/stamp.js';
 import { faviconSVG } from '../ui/mark.js';
 
@@ -104,19 +105,20 @@ for (const d of docs) {
   emit('changelog.html', shell({ nav: '', canonical: '/changelog', body: `<div class="doc">${docAside('', [])}<article class="prose">${r.html}</article></div>` }, site));
 }
 {
-  // /reports: rendered from the repo at build time (lead's decision 2026-12-02), each page links its source on GitHub.
+  // /reports: rendered from the repo at build time (lead's decision 2026-12-02).
   //   audit/findings.json      → /reports/audit   every AP-NN finding with its severity and status, Low and open ones included
+  //   audit2/REPORT.md         → /reports/audit2  the independent second audit
   //   fuzz/reports/*.md        → /reports/<name>  the fuzz runs
   //   <part>/reports/*.md, reports/*.md          part test reports, when a part publishes one
+  // Every source passes site/publish-filter.mjs first (owner's rule 2026-12-03: the site does not talk about closing the program),
+  // so the pages carry no link to the full source files.
   // Ranges like S1–S3 print with a hyphen (house rule: no long dashes in site copy); the source files are not touched.
-  const dashFix = t => String(t).replace(/(\w)\s?[–—]\s?(\w)/g, '$1-$2');
+  const dashFix = t => String(t).replace(/(\w)[–—](\w)/g, '$1-$2').replace(/\s+[–—]\s+/g, '; ').replace(/[–—]/g, '-');
   const items = [];
-  const SRC = p => `${REPO}${p}`;
-  const srcLine = p => `<p class="report-src">Source: <a href="${SRC(p)}" rel="noopener" target="_blank">${esc(p)}</a> in the public repository. This page is rebuilt from it on every deploy.</p>`;
 
   if (exists('audit/findings.json')) {
     const reg = JSON.parse(read('audit/findings.json'));
-    const F = reg.findings || [];
+    const F = (reg.findings || []).map(publishFinding).filter(Boolean);
     const SEV = ['Critical', 'High', 'Medium', 'Low', 'Info'];
     const STATUS = {
       open: 'not fixed yet',
@@ -142,10 +144,10 @@ for (const d of docs) {
     }).join('');
     const scale = reg.severity_scale ? `<div class="table"><table><thead><tr><th>Severity</th><th>Means</th></tr></thead><tbody>${Object.entries(reg.severity_scale).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${il(v)}</td></tr>`).join('')}</tbody></table></div>` : '';
     const statusTable = `<div class="table"><table><thead><tr><th>Status</th><th>Means</th></tr></thead><tbody>${Object.entries(STATUS).map(([k, v]) => `<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join('')}</tbody></table></div>`;
-    const summary = `${F.length} findings over ${Number(reg.round) + 1} rounds: ${sevLine}; ${stLine}`;
+    const summary = `${F.length} findings: ${sevLine}; ${stLine}`;
     const body = `<h1 id="audit-findings">Audit findings</h1>`
       + `<p>Every finding the audit has raised against the program, the gateway, the SDK, the log and the examples, with its severity, the parts that own the fix and the test that proves it. Low and open ones included. Round ${esc(reg.round)}, updated ${esc(reg.updated || '')}.</p>`
-      + `<p class="report-sum">${esc(summary)}</p>${srcLine('audit/findings.json')}`
+      + `<p class="report-sum">${esc(summary)}</p>`
       + `<h2 id="findings">Findings</h2><div class="table"><table class="findings"><thead><tr><th>Id</th><th>Severity</th><th>Status</th><th>Round</th><th>Finding</th><th>Owner</th></tr></thead><tbody>${rows}</tbody></table></div>`
       + `<h2 id="scale">Severity and status</h2>${scale}${statusTable}`
       + `<h2 id="in-full">Every finding in full</h2>${full}`;
@@ -161,12 +163,13 @@ for (const d of docs) {
     if (!exists(dir)) continue;
     for (const f of fs.readdirSync(path.join(ROOT, dir)).filter(f => f.endsWith('.md')).sort()) mdSources.push({ dir, f, slug: part === 'fuzz' ? f.replace(/\.md$/, '') : `${part}-${f.replace(/\.md$/, '')}` });
   }
+  if (exists('audit2/REPORT.md')) mdSources.push({ dir: 'audit2', f: 'REPORT.md', slug: 'audit2' });
   if (exists('reports')) for (const f of fs.readdirSync(path.join(ROOT, 'reports')).filter(f => f.endsWith('.md')).sort()) mdSources.push({ dir: 'reports', f, slug: f.replace(/\.md$/, '') });
   for (const { dir, f, slug } of mdSources) {
     const { meta, body } = frontMatter(read(`${dir}/${f}`));
-    const r = render(dashFix(body), { link: linker(dir), origin: site.origin });
+    const r = render(dashFix(filterMarkdown(body).md), { link: () => '', origin: site.origin });
     route(`/reports/${slug}`);
-    const html = r.html.replace(/(<\/h1>)/, `$1${srcLine(`${dir}/${f}`)}`);
+    const html = r.html.replace(/<a href="">([\s\S]*?)<\/a>/g, '$1');   // no links into the source files
     emit(`reports/${slug}.html`, shell({ nav: '', canonical: `/reports/${slug}`, description: meta.summary || `${r.title || slug}: Apostille report.`, body: `<div class="doc">${docAside('', r.outline)}<article class="prose report">${html}</article></div>` }, site));
     items.push({ slug, title: meta.title || r.title || slug, summary: meta.summary || '' });
   }
@@ -174,7 +177,7 @@ for (const d of docs) {
     ? `<ul class="report-list">${items.map(i => `<li><a href="/reports/${i.slug}">${esc(i.title)}</a>${i.summary ? `<span>${esc(i.summary)}</span>` : ''}</li>`).join('')}</ul>`
     : '<p class="mute">The first audit and fuzz reports are published here as they land.</p>';
   route('/reports');
-  emit('reports.html', shell({ nav: '', canonical: '/reports', description: 'Apostille reports: audit findings and fuzz runs, rendered from the public repository.', body: `<div class="doc">${docAside('', [])}<article class="prose"><h1>Reports</h1><p>Audit findings and fuzz runs, rendered from the public repository on every deploy. Every finding has an id, a severity, a fix owner and a test that proves it.</p>${list}</article></div>` }, site));
+  emit('reports.html', shell({ nav: '', canonical: '/reports', description: 'Apostille reports: audit findings, the second audit and the fuzz runs.', body: `<div class="doc">${docAside('', [])}<article class="prose"><h1>Reports</h1><p>Audit findings, the independent second audit and the fuzz runs. Every finding has an id, a severity, a fix owner and a test that proves it.</p>${list}</article></div>` }, site));
 }
 
 /* ------------------------------------------------------------------ static assets */

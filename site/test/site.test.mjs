@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { normalize, stampSVG, fields, stampText, LABELS } from '../../ui/stamp.js';
 import { cardSVG } from '../../ui/card.js';
 import { SPECIMEN } from '../../ui/specimen.js';
+import { publishFinding, filterMarkdown } from '../publish-filter.mjs';
 import { verifyBundle, encodeFlags } from '../../sdk/dist/index.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -137,21 +138,52 @@ test('build: pages are current, copy is clean, no dead links', () => {
   assert.match(out, /match, links and copy clean/);
 });
 
-test('reports: every audit finding is published (Low and open too), the fuzz report renders, sources ship to Vercel', () => {
+test('reports: every audit finding is published (Low and open too) unless it is about closing, the fuzz and audit 2 reports render, sources ship to Vercel', () => {
   const reg = JSON.parse(fs.readFileSync(path.join(ROOT, 'audit/findings.json'), 'utf8'));
   const audit = fs.readFileSync(path.join(ROOT, 'reports/audit.html'), 'utf8');
-  for (const f of reg.findings) {
+  for (const f of reg.findings.filter(publishFinding)) {
     assert.match(audit, new RegExp(`id="${f.id.toLowerCase()}"`), `${f.id} has no full entry`);
     assert.match(audit, new RegExp(`data-sev="${f.severity.toLowerCase()}" data-st="${f.status}"><td class="fid"><a href="#${f.id.toLowerCase()}">${f.id}<`), `${f.id} row`);
   }
-  assert.match(audit, /blob\/main\/audit\/findings\.json/);
-  assert.match(fs.readFileSync(path.join(ROOT, 'reports/fuzz.html'), 'utf8'), /blob\/main\/fuzz\/reports\/fuzz\.md/);
+  for (const p of ['reports/audit.html', 'reports/fuzz.html', 'reports/audit2.html', 'reports.html']) {
+    assert.doesNotMatch(fs.readFileSync(path.join(ROOT, p), 'utf8'), /github\.com[^"]*(findings\.json|fuzz\.md|REPORT\.md)/, `${p} links its full source`);
+  }
   const index = fs.readFileSync(path.join(ROOT, 'reports.html'), 'utf8');
   assert.match(index, /href="\/reports\/audit"/);
   assert.match(index, /href="\/reports\/fuzz"/);
+  assert.match(index, /href="\/reports\/audit2"/);
   const ignore = fs.readFileSync(path.join(ROOT, '.vercelignore'), 'utf8').split('\n').map(l => l.trim());
-  assert.ok(ignore.includes('!fuzz/reports/') && ignore.includes('!audit/findings.json'), 'the report sources must reach the Vercel build');
-  assert.ok(!ignore.includes('fuzz/') && !ignore.includes('audit/'), 'a whole-directory ignore cannot be re-included');
+  assert.ok(['!fuzz/reports/', '!audit/findings.json', '!audit2/REPORT.md'].every(x => ignore.includes(x)), 'the report sources must reach the Vercel build');
+  assert.ok(!ignore.includes('fuzz/') && !ignore.includes('audit/') && !ignore.includes('audit2/'), 'a whole-directory ignore cannot be re-included');
+});
+
+test('copy: no built page talks about closing the program (owner 2026-12-03)', () => {
+  const BAN = /wind-down|wind down|close_config|closing|close the program/i;
+  const walk = d => fs.readdirSync(path.join(ROOT, d), { withFileTypes: true }).flatMap(e => e.isDirectory() ? (['docs', 'reports'].includes(e.name) && d === '' ? walk(e.name) : []) : e.name.endsWith('.html') ? [path.join(d, e.name)] : []);
+  const pages = walk('');
+  assert.ok(pages.includes('reports/fuzz.html') && pages.includes('index.html'));
+  for (const p of pages) {
+    const m = BAN.exec(fs.readFileSync(path.join(ROOT, p), 'utf8'));
+    assert.equal(m, null, `${p}: "${m && m[0]}"`);
+  }
+});
+
+test('publish filter: a closing section, row, clause, sentence and code line go; the rest stays; ids are not renumbered', () => {
+  const src = ['# R', '## Round 2: lives, CPI, wind-down', 'Kept sentence one. The wind-down runs last.', '',
+    '| id | what |', '|---|---|', '| X-01 | fine |', '| X-02 | close_config refused |', '| econ | bond exact; wind-down clean |', '',
+    '```', 'run a', 'run b # wind-down', '```', '## A2-13 Info: wind-down beats a fault', 'gone', '## A2-14 Medium: kept', 'Related: A2-07 (x), A2-13 (AP-14).'].join('\n');
+  const { md, hidden } = filterMarkdown(src);
+  assert.deepEqual(hidden.sort(), ['A2-13', 'X-02']);
+  assert.match(md, /## Round 2: lives, CPI\n/);
+  assert.match(md, /Kept sentence one\.\n/);
+  assert.match(md, /\| X-01 \| fine \|/);
+  assert.match(md, /\| econ \| bond exact\|/);
+  assert.match(md, /run a\n```/);
+  assert.match(md, /## A2-14 Medium: kept/);
+  assert.match(md, /Related: A2-07 \(x\)\./);
+  assert.doesNotMatch(md, /wind-down|close_config|A2-13|X-02|gone/);
+  assert.equal(publishFinding({ title: 'Fund drain', where: '', problem: 'p', fix: 'f', proof: ['a'], history: ['r1 closing rule proposed', 'r4 verified'] }).history.length, 1);
+  assert.equal(publishFinding({ title: 'wind-down beats a fault', where: '', problem: 'p', fix: 'f', proof: [], history: [] }), null);
 });
 
 test('status: a part not started before the program id is set reads idle, never as an incident', () => {

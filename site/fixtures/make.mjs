@@ -57,6 +57,8 @@ const witnesses = Array.from({ length: 6 }, (_, i) => keyFrom(`witness-${i}`));
 const MEAS = { platform: 'TDX', digest: hex32('mrtd'), build: '0.1.0', source_commit: hex32('commit').slice(0, 40) };
 
 const PROGRAM_ID = b58(crypto.createHash('sha256').update('apostille-fixture-program').digest());
+// the cluster domain promises and heads are bound to (A2-09, canon v2): a fixed fixture value, never a real cluster
+const DOMAIN = hex32('cluster-domain');
 const sign = (key, msg) => toHex(crypto.sign(null, Buffer.from(msg), key.priv));
 const SLOT0 = 476_470_000;
 const receipts = [];
@@ -98,12 +100,12 @@ async function makeBatch(notary, grade, seq, size, cosigns, landed) {
     };
     const leaf = await leafOf(r);
     const issue = String(after + int(1, 12));   // the notary's slot when the leaf became final (AP-02), signed in the promise (AP-01)
-    items.push({ r, leaf, issue, sig: sign(notary, promiseMessage(PROGRAM_ID, b58(notary.pub), r.batch_seq, i, leaf, issue)), reveal, bytes: toBase64(encodeReceipt(r)) });
+    items.push({ r, leaf, issue, sig: sign(notary, promiseMessage(PROGRAM_ID, DOMAIN, b58(notary.pub), r.batch_seq, i, leaf, issue)), reveal, bytes: toBase64(encodeReceipt(r)) });
   }
   const leaves = items.map(x => x.leaf);
   const root = toHex(await merkleRoot(leaves));
   const firstAfter = items[0].r.after_slot, lastAfter = items.at(-1).r.after_slot;
-  const headSig = sign(notary, headMessage(PROGRAM_ID, b58(notary.pub), seq, size, root, firstAfter, lastAfter));
+  const headSig = sign(notary, headMessage(PROGRAM_ID, DOMAIN, b58(notary.pub), seq, size, root, firstAfter, lastAfter));
   const postSlot = startSlot + 150 + int(2, 30);
   slot = postSlot + int(0, 4);
   const cos = landed ? witnesses.slice(0, cosigns).map((w, k) => ({ witness: b58(w.pub), slot: String(postSlot + 20 + k * int(8, 60)) })) : [];
@@ -113,7 +115,7 @@ async function makeBatch(notary, grade, seq, size, cosigns, landed) {
   for (let i = 0; i < items.length; i++) {
     const { r, leaf, sig, reveal, bytes, issue } = items[i];
     receipts.push({
-      format: 'apostille-bundle-1', program_id: PROGRAM_ID,
+      format: 'apostille-bundle-1', program_id: PROGRAM_ID, domain: DOMAIN,
       id: `${b58(notary.pub).slice(0, 4)}-${seq}-${i}`,
       grade, status: !batch ? 'promised' : cos.length >= 3 ? 'witnessed' : 'batched',
       provider: ['', 'anthropic', 'openai', 'google', 'xai', 'openrouter'][r.provider_id],
@@ -152,6 +154,7 @@ const rows = Object.values(census).map(c => ({ ...c, model_requested: [...c.mode
 const fixture = {
   _note: 'development fixture: used only by serve.mjs --fixtures and the tests; never on a deployed site',
   program_id: PROGRAM_ID,
+  domain: DOMAIN,
   slot: String(slot + 40),
   stats: {
     calls_paid: 1_204_577 - 188_412, calls_exempt: 188_412, tokens_in: 912_446_310, tokens_out: 203_118_957,
