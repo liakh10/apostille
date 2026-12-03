@@ -1,9 +1,9 @@
 {
- "image": "ghcr.io/liakh10/apostille-notary@sha256:f64104e4a69d93980bf965a5573490916020949ba0018be2f647d765dcd735f4",
- "image_digest": "sha256:f64104e4a69d93980bf965a5573490916020949ba0018be2f647d765dcd735f4",
- "config_digest": "sha256:3f1e8766cb367bd19db4e4be14fa067c9b4aa119cb9c151e27c4d4868b74462c",
- "app_layer_digest": "sha256:163e97471fbc4957566aaf3de3c80573a78f883ef26325604311ef7198818e26",
- "compose_hash": "91225b935132321ff37f0fd54e07f57a4d98cfcf4ba86d228799fd61321acfd3",
- "measurement": "968ae9d273c709190d35be6590f71a1eb933acdffc8aee0a8b3974029b70a4dc",
+ "image": "ghcr.io/liakh10/apostille-notary@sha256:5a099f04cd1adb08556b5e189b711803d0159b0ca38250ef6cecc2bd6f32feec",
+ "image_digest": "sha256:5a099f04cd1adb08556b5e189b711803d0159b0ca38250ef6cecc2bd6f32feec",
+ "config_digest": "sha256:3a0702e28285fbe1611fb1564106325a6bd5171b4459f6432591e28b1a685ce1",
+ "app_layer_digest": "sha256:6ec79a9c9143b68b20c5caa925e1ab0e5ced25cfe7469cbd499e0c1cdff79460",
+ "compose_hash": "f1a0b500e8ebbc21e499857aa64c0cb68e1cb5490a449c909efe0ff3fbfaec65",
+ "measurement": "c102ca66a53478e88951bea3dcec79cdd57edc68ef78d777949676f3e76123d9",
  "measurement_provisional": true
 }

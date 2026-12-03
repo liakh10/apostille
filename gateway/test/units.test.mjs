@@ -287,7 +287,7 @@ test('chain tab source: Tab and Holder decoded from account bytes (IDL layout), 
   const disc = n => crypto.createHash('sha256').update('account:' + n).digest().subarray(0, 8);
   const u64 = v => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(v)); return b; };
   const u32 = v => { const b = Buffer.alloc(4); b.writeUInt32LE(v); return b; };
-  const meters = Buffer.concat([u32(3), u64(10), u64(2), u64(100), u64(50), ...Array(3).fill(Buffer.concat([u32(0), u64(0), u64(0), u64(0), u64(0)]))]);
+  const meters = Buffer.concat([u32(3), u64(10), u64(2), u64(100), u64(50), u64(700_000), u64(500_000), ...Array(3).fill(Buffer.concat([u32(0), u64(0), u64(0), u64(0), u64(0), u64(0), u64(0)]))]);
   const tabData = Buffer.concat([disc('Tab'), owner, u64(0), Buffer.alloc(32), u64(1_000_000), u64(200_000), u64(50_000), Buffer.alloc(32, 9), u64(500_000), u64(7), u64(100_000), Buffer.from([1]), u64(0), u64(1234), meters, Buffer.from([254])]);
   const holderData = Buffer.concat([disc('Holder'), owner, tab, u64(99999), u64(7), u32(12), Buffer.alloc(32, 1), Buffer.from([253])]);
   const progB58 = b58encode(program);
@@ -305,7 +305,9 @@ test('chain tab source: Tab and Holder decoded from account bytes (IDL layout), 
   assert.equal(t.settled, 200_000n);
   assert.equal(t.minGrade, 1);
   assert.equal(t.openedSlot, 1234n);
-  assert.deepEqual(t.meters[0], { notary: 3, paid: 10n, exempt: 2n, tokensIn: 100n, tokensOut: 50n });
+  assert.deepEqual(t.meters[0], { notary: 3, paid: 10n, exempt: 2n, tokensIn: 100n, tokensOut: 50n, reserved: 700_000n, charged: 500_000n });
+  assert.equal(tabData.length, 8 + 32 + 8 + 32 + 8 * 3 + 32 + 8 * 3 + 1 + 8 + 8 + 4 * 52 + 1, 'Tab account = 386 B with 52 B meters');
+  await assert.rejects(new ChainTabSource({ rpc: 'http://y', programId: program, fetchImpl: async () => ({ json: async () => ({ result: { value: { data: [tabData.subarray(0, tabData.length - 16).toString('base64'), 'base64'], owner: progB58, lamports: 1 } } }) }) }).get(b58encode(tab)), /out of range|size/, 'an old-layout Tab is refused, not misread');
   assert.equal(t.bump, 254);
   assert.equal(t.holder.untilSlot, 99999n);
   assert.equal(t.holder.usedToday, 12);
@@ -324,36 +326,84 @@ test('FZ-02: verifyProof refuses negative, fractional and out-of-range indexes',
   assert.equal(verifyProof(L[7], 7, 8, [...p, ...Array(30).fill(rt)], rt), false, 'paths longer than 32');
 });
 
-test('A2-04/A2-05: one notary per tab; no paid or exempt call without a meter slot this notary can settle', async () => {
+test('A2-04/A2-16: a notary admits paid calls only inside its own on-chain reservation; reserve offers; A2-05 meter slot; unsettled cap', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
   const os = await import('node:os');
   const { Meter, FileTabSource } = await import('../src/meter.mjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'meter-'));
-  const program = Buffer.alloc(32, 1);
+  const program = Buffer.alloc(32, 1), domain = Buffer.alloc(32, 4);
   const { privateKey } = crypto.generateKeyPairSync('ed25519');
   const sp = R.rawPublicKey(privateKey);
-  const nk = crypto.generateKeyPairSync('ed25519').privateKey;
-  const notary = { pub: R.rawPublicKey(nk), programId: program, domain: Buffer.alloc(32, 4), grade: 'B', sign: m => R.sign(nk, m) };
+  const mk = () => { const nk = crypto.generateKeyPairSync('ed25519').privateKey; return { pub: R.rawPublicKey(nk), programId: program, domain, grade: 'B', sign: m => R.sign(nk, m) }; };
   const tab = Buffer.alloc(32, 7), tabB58 = b58encode(tab);
   const exp = Buffer.alloc(8); exp.writeBigUInt64LE(10_000n);
-  const token = b64u(Buffer.concat([tab, sp, exp, R.sign(privateKey, R.tabMessage(program, Buffer.alloc(32, 4), tab, sp, 10_000n))]));
+  const token = b64u(Buffer.concat([tab, sp, exp, R.sign(privateKey, R.tabMessage(program, domain, tab, sp, 10_000n))]));
   const file = path.join(dir, 'tabs.json');
-  const put = meters => fs.writeFileSync(file, JSON.stringify({ [tabB58]: { session_key_hash: R.sha256(sp).toString('hex'), deposit: '10000000', settled: '0', fee: '50000', daily_cap: '10000000', opened_slot: '5', meters } }));
-  const m = new Meter({ dir: path.join(dir, 'm'), tabs: new FileTabSource(file), notary, notaryIndex: 2 });
-  const slot = (n, paid = 1) => ({ notary: n, paid: String(paid), exempt: '0', tokens_in: '0', tokens_out: '0' });
-  put([slot(1)]);
-  await assert.rejects(m.authorize(token, 100), e => e.code === 'tab_other_notary');
-  put([slot(3, 0)]); // our own slot (index 2 + 1)
-  const t1 = await m.authorize(token, 100); m.release(t1);
-  put([slot(0, 0), slot(0, 0)]);
-  const t2 = await m.authorize(token, 100); m.release(t2);
-  put([slot(4), slot(5), slot(6), slot(7)]);
-  await assert.rejects(m.authorize(token, 100), e => e.code === 'tab_other_notary' || e.code === 'tab_meter_full');
-  // more than maxUnsettled calls nobody settled: refused (the verifier's settler settles at half of it)
-  const m2 = new Meter({ dir: path.join(dir, 'm2'), tabs: new FileTabSource(file), notary, notaryIndex: 2, maxUnsettled: 2 });
-  put([slot(3, 0)]);
-  const ts = [await m2.authorize(token, 100), await m2.authorize(token, 100)];
-  await assert.rejects(m2.authorize(token, 100), e => e.code === 'unsettled');
-  ts.forEach(t => m2.release(t));
+  // deposit worth 20 calls (fee 50,000)
+  const put = (meters, extra = {}) => fs.writeFileSync(file, JSON.stringify({ [tabB58]: { session_key_hash: R.sha256(sp).toString('hex'), deposit: '1000000', settled: '0', fee: '50000', daily_cap: '10000000', opened_slot: '5', meters, ...extra } }));
+  const slot = (n, o = {}) => ({ notary: n, paid: '0', exempt: '0', tokens_in: '0', tokens_out: '0', reserved: '0', charged: '0', ...o });
+  const nA = mk(), nB = mk();
+  const A = new Meter({ dir: path.join(dir, 'a'), tabs: new FileTabSource(file, { notaryIndex: 0 }), notary: nA, reserveCalls: 8, reserveLowCalls: 2 });
+  const B = new Meter({ dir: path.join(dir, 'b'), tabs: new FileTabSource(file, { notaryIndex: 1 }), notary: nB, reserveCalls: 100, reserveLowCalls: 2 });
+  const leaf = Buffer.alloc(32, 9);
+  const admit = async (m, n) => { let k = 0; for (let i = 0; i < n; i++) { try { m.charge(await m.authorize(token, 100), leaf); k++; } catch (e) { return [k, e.code]; } } return [k, null]; };
+
+  // no reservation yet: no paid call; the offer is the signed cumulative reserve message
+  put([]);
+  assert.deepEqual(await admit(A, 1), [0, 'tab_reserve']);
+  const oA = await A.reserveFor(token, 100);
+  assert.equal(oA.needed, true);
+  assert.equal(oA.reserved, String(8 * 50_000));
+  const msg = R.reserveMessage({ programId: program, domain, tab, generation: 5n, reserved: 400_000n });
+  assert.equal(msg.length, 131);
+  assert.equal(oA.reserve_msg, msg.toString('hex'));
+  assert.ok(R.verify(nA.pub, msg, Buffer.from(oA.reserve_sig, 'hex')));
+
+  // the chain took A's reservation (8 calls) and B's (the 12 left): each admits its own part, 20 in all for a 20-call deposit
+  const oB0 = await B.reserveFor(token, 100);
+  assert.equal(oB0.reserved, String(1_000_000), 'B is offered what is free (the whole deposit before A reserved)');
+  put([slot(1, { reserved: '400000' })]);
+  assert.equal((await B.reserveFor(token, 100)).reserved, String(600_000), 'B is offered only what A does not hold');
+  put([slot(1, { reserved: '400000' }), slot(2, { reserved: '600000' })]);
+  assert.deepEqual(await admit(A, 30), [8, 'tab_empty']);
+  assert.deepEqual(await admit(B, 30), [12, 'tab_empty']);
+  assert.equal((await A.reserveFor(token, 100)).needed, false, 'nothing free: no offer');
+
+  // A settled its 8 calls (charged 400,000, paid 8) and the owner topped up: A is offered a new step and admits again after it lands
+  put([slot(1, { reserved: '400000', charged: '400000', paid: '8' }), slot(2, { reserved: '600000' })], { deposit: '1500000', settled: '400000' });
+  assert.deepEqual(await admit(A, 1), [0, 'tab_reserve']);
+  const top = await A.reserveFor(token, 100);
+  assert.equal(top.reserved, String(400_000 + 8 * 50_000));
+  put([slot(1, { reserved: '800000', charged: '400000', paid: '8' }), slot(2, { reserved: '600000' })], { deposit: '1500000', settled: '400000' });
+  assert.deepEqual(await admit(A, 30), [8, 'tab_reserve']);
+  const known = await A.offerKnown(tabB58);
+  assert.equal(known.reserved, String(800_000 + 100_000), 'the last 2 free calls are offered through /meter too');
+
+  // in-flight calls hold room: with room for 1 call, two concurrent authorisations give one ticket
+  put([slot(2, { reserved: '650000' })]);
+  const C = new Meter({ dir: path.join(dir, 'c'), tabs: new FileTabSource(file, { notaryIndex: 1 }), notary: nB });
+  await admit(C, 12);
+  const both = await Promise.allSettled([C.authorize(token, 100), C.authorize(token, 100)]);
+  assert.deepEqual(both.map(x => x.status).sort(), ['fulfilled', 'rejected']);
+
+  // A2-05: four slots held by others, none ours: refused
+  put([slot(4, { reserved: '1' }), slot(5), slot(6), slot(7)]);
+  assert.deepEqual(await admit(A, 1), [0, 'tab_meter_full']);
+  // a notary that is not active on chain admits nothing
+  const D = new Meter({ dir: path.join(dir, 'd'), tabs: { get: (await import('../src/meter.mjs')).FileTabSource.prototype.get.bind(new FileTabSource(file)), notaryIndex: async () => null }, notary: mk() });
+  assert.deepEqual(await admit(D, 1), [0, 'notary_inactive']);
+  // unsettled cap (the verifier's settler settles at half of it)
+  put([slot(1, { reserved: '1000000' })]);
+  const E = new Meter({ dir: path.join(dir, 'e'), tabs: new FileTabSource(file, { notaryIndex: 0 }), notary: mk(), maxUnsettled: 2 });
+  assert.deepEqual(await admit(E, 5), [2, 'unsettled']);
+  // a meter that lost its file continues from the chain's counts (a settle message never goes backwards)
+  put([slot(1, { reserved: '500000', charged: '250000', paid: '5', exempt: '2', tokens_in: '70', tokens_out: '30' })]);
+  const F = new Meter({ dir: path.join(dir, 'f'), tabs: new FileTabSource(file, { notaryIndex: 0 }), notary: mk() });
+  assert.deepEqual(await admit(F, 30), [5, 'tab_reserve'], 'room = unspent 250,000 = 5 calls');
+  const fv = F.view(tabB58);
+  assert.deepEqual([fv.paid_calls, fv.exempt_calls, fv.tokens_in], ['10', '2', '70']);
+  // a lab file tab without `meters` is wholly reserved for the lab notary
+  fs.writeFileSync(file, JSON.stringify({ [tabB58]: { session_key_hash: R.sha256(sp).toString('hex'), deposit: '100000', settled: '0', fee: '50000', daily_cap: '10000000', opened_slot: '6' } }));
+  assert.deepEqual(await admit(A, 5), [2, 'tab_empty']);
 });

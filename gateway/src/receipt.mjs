@@ -7,6 +7,7 @@ export const TAG_PROMISE = Buffer.from('APOSTILLE-PROMISE-2');
 export const TAG_HEAD = Buffer.from('APOSTILLE-HEAD-2');
 export const TAG_TAB = Buffer.from('APOSTILLE-TAB-2');
 export const TAG_SETTLE = Buffer.from('APOSTILLE-SETTLE-2');
+export const TAG_RESERVE = Buffer.from('APOSTILLE-RESERVE-1');
 export const TAG_NOTARY = Buffer.from('APOSTILLE-NOTARY-1');
 export const TAG_METER = Buffer.from('APOSTILLE-METER-1');
 export const TAG_REQ = Buffer.from('APOSTILLE-REQ-1');
@@ -128,6 +129,9 @@ export const headMessage = ({ programId, domain, notary, seq, size, root, firstA
 /** settle (186 B) = "APOSTILLE-SETTLE-2" || program_id || domain || tab || u64 generation || u64 paid || u64 exempt || u64 in || u64 out || meter_root */
 export const settleMessage = ({ programId, domain, tab, generation, paid, exempt, tokensIn, tokensOut, meterRoot }) =>
   Buffer.concat([TAG_SETTLE, b32(programId), b32(domain), b32(tab), u64(generation), u64(paid), u64(exempt), u64(tokensIn), u64(tokensOut), b32(meterRoot)]);
+/** reserve (131 B) = "APOSTILLE-RESERVE-1" || program_id || domain || tab || u64 generation || u64 reserved (cumulative lamports) */
+export const reserveMessage = ({ programId, domain, tab, generation, reserved }) =>
+  Buffer.concat([TAG_RESERVE, b32(programId), b32(domain), b32(tab), u64(generation), u64(reserved)]);
 /** tab token signature (gateway §8, AP-17 + A2-09) = "APOSTILLE-TAB-2" || program_id || domain || tab || session_pubkey || u64 expires_slot */
 export const tabMessage = (programId, domain, tab, sessionPub, expiresSlot) => Buffer.concat([TAG_TAB, b32(programId), b32(domain), b32(tab), b32(sessionPub), u64(expiresSlot)]);
 const b32 = v => { const b = Buffer.from(v); if (b.length !== 32) throw Error('want 32 bytes'); return b; };

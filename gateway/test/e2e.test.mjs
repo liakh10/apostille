@@ -366,3 +366,41 @@ test('A2-15: the query the upstream gets is the query committed (beta kept, repe
   assert.notEqual(canon.requestCommit(salt, env('')).toString('hex'), rc.request_commit.toString('hex'), 'beta is committed');
   assert.ok(up.seen[up.seen.length - 1].url.endsWith('?beta=true'));
 });
+
+test('A2-04/A2-16 over HTTP: 402 tab_reserve without a reservation, GET /reserve (token only), calls inside the reservation, /meter carries the top-up offer', async () => {
+  const up2 = await mockUpstream();
+  const rpc2 = await mockRpc({ startSlot: 5000 });
+  const t = await startGateway({ upstreamUrl: up2.url, rpcUrls: [rpc2.url], open: false });
+  try {
+    const { privateKey } = crypto.generateKeyPairSync('ed25519');
+    const sp = rawPublicKey(privateKey);
+    const tab = crypto.randomBytes(32), tabB58 = b58encode(tab);
+    const e = Buffer.alloc(8); e.writeBigUInt64LE(9000n);
+    const token = b64u(Buffer.concat([tab, sp, e, sign(privateKey, tabMessage(t.notary.programId, t.notary.domain, tab, sp, 9000n))]));
+    const put = meters => fs.writeFileSync(t.tabsFile, JSON.stringify({ [tabB58]: { session_key_hash: sha256(sp).toString('hex'), deposit: '50000000', settled: '0', fee: '50000', daily_cap: '50000000', opened_slot: '4000', meters } }));
+    put([]);
+    const body = CASES[0][2];
+    const before = up2.seen.length;
+    let r = await req(t.url + '/v1/messages', { body, headers: { 'apostille-tab': token } });
+    assert.equal(r.status, 402);
+    assert.equal(r.headers['apostille-error'], 'tab_reserve');
+    assert.equal(up2.seen.length, before, 'nothing went upstream');
+    assert.equal((await req(t.url + '/reserve', { method: 'GET' })).status, 401, 'no token, no reservation message');
+    const o = JSON.parse((await req(t.url + '/reserve', { method: 'GET', headers: { 'apostille-tab': token } })).body);
+    assert.equal(o.needed, true);
+    assert.equal(o.reserved, String(200 * 50_000));
+    assert.equal(Buffer.from(o.reserve_msg, 'hex').length, 131);
+    assert.ok(verify(t.notary.pub, Buffer.from(o.reserve_msg, 'hex'), Buffer.from(o.reserve_sig, 'hex')));
+    const viaPath = JSON.parse((await req(t.url + '/t/' + token + '/reserve', { method: 'GET' })).body);
+    assert.equal(viaPath.reserve_msg, o.reserve_msg);
+    // the reservation landed for 3 calls only: 3 calls pass, the 4th is refused
+    put([{ notary: 1, paid: '0', exempt: '0', tokens_in: '0', tokens_out: '0', reserved: '150000', charged: '0' }]);
+    for (let i = 0; i < 3; i++) assert.equal((await req(t.url + '/v1/messages', { body, headers: { 'apostille-tab': token } })).status, 200);
+    r = await req(t.url + '/v1/messages', { body, headers: { 'apostille-tab': token } });
+    assert.equal(r.headers['apostille-error'], 'tab_reserve');
+    const m = await (await fetch(t.url + '/meter/' + tabB58)).json();
+    assert.equal(m.paid_calls, '3');
+    assert.equal(m.reserve.reserved, String(150_000 + 200 * 50_000 + 0), 'cumulative: what it holds plus one step');
+    assert.equal((await (await fetch(t.url + '/meter/' + b58encode(crypto.randomBytes(32)))).json()).reserve, null, 'no offer for a tab this gateway never served');
+  } finally { await t.stop(); await up2.close(); await rpc2.close(); }
+});

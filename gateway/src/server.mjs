@@ -73,7 +73,16 @@ export function createGateway(cfg) {
         return json(res, 404, { error: 'unknown receipt id' });
       }
       m = /^\/meter\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(pathname);
-      if (m && meter) return json(res, 200, meter.view(m[1]));
+      if (m && meter) return json(res, 200, { ...meter.view(m[1]), reserve: await meter.offerKnown(m[1]) });
+      if (pathname === '/reserve' && meter) {
+        // the tab's session holder asks for this notary's signed reservation (A2-04/A2-16); anyone may then submit `reserve`
+        const token = pathToken || req.headers['apostille-tab'];
+        if (!token) return sendError(res, null, 401, 'tab_required', 'apostille: GET /reserve needs the tab token');
+        try { return json(res, 200, await meter.reserveFor(token, clock.last?.slot ?? 0n)); } catch (e) {
+          if (e instanceof MeterError) return sendError(res, null, e.status, e.code, `apostille: ${e.message}`);
+          throw e;
+        }
+      }
     }
 
     const route = resolveRoute(req.method, pathname);

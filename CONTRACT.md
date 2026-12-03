@@ -205,11 +205,18 @@ two live captures `gateway/test/vectors/live-anthropic-{buffered,stream}.json` (
 ## §8 Meter, tab tokens, x402 (gateway half)
 - Tab token = base64url(tab32 ‖ session_pubkey32 ‖ u64 expires_slot ‖ sig64), sig = Ed25519(session key, "APOSTILLE-TAB-2" ‖ program_id ‖
   domain ‖ tab ‖ session_pubkey ‖ u64 expires_slot) (A2-09: domain = Config.domain, the cluster genesis hash); header `Apostille-Tab` or path `/t/<token>/…`. Accepted when sha256(session_pubkey) =
-  Tab.session_key_hash, not expired, `close_at` = 0, the notary's grade ≥ `min_grade`, and the call can be settled: (unsettled calls of
-  this notary + 1) × min(Tab.fee, config fee) ≤ min(deposit − settled, daily_cap − spent_today), and those unsettled calls ≤
-  `APOSTILLE_MAX_UNSETTLED` (4,000; 402 `unsettled`). One notary per tab (A2-04): a tab whose meter names another notary is refused
-  (402 `tab_other_notary`) until that slot is freed (`free_meter`); no free slot, no call (A2-05, `tab_meter_full`). Exempt instead when the owner's Holder
-  (PDA ["holder", owner]) points at the tab, `until_slot + day_slots ≥ slot`, and used_today + the gateway's exempt calls today < quota.
+  Tab.session_key_hash, not expired, `close_at` = 0, the notary's grade ≥ `min_grade`, the notary ACTIVE on chain (else 503
+  `notary_inactive`) with a meter slot it can use (A2-05, 402 `tab_meter_full`), and the call can be settled (A2-04/A2-16): the
+  notary's unspent reservation on chain, Tab.meters[notary].reserved − charged, covers (its unsettled calls + calls in flight + 1) ×
+  min(Tab.fee, config fee); else 402 `tab_reserve` (or `tab_empty` when no deposit is free). Also: unsettled calls ≤
+  `APOSTILLE_MAX_UNSETTLED` (4,000; 402 `unsettled`) and the daily cap left. Several notaries serve one tab, each inside its part.
+- Reservations: `GET /reserve` with the tab token (header or `/t/<token>/reserve`) answers `{needed, held, free, reserved, added,
+  generation, reserve_msg, reserve_sig}`: the notary's signed cumulative reservation (§3 reserve msg, 131 B) for one more step
+  (`APOSTILLE_RESERVE_CALLS`, 200 calls, plus any shortfall, at most what is free), asked when less than `APOSTILLE_RESERVE_LOW_CALLS`
+  (50) calls of room are left; any payer submits `reserve` (the Ed25519 instruction before it). `GET /meter/:tab` carries the same
+  offer as `reserve` (null when none) for tabs this gateway has served, so the settler tops up with its settles. Only a tab token
+  holder can make a notary sign a first reservation of a tab.
+- Exempt (no fee, no reservation needed) when the owner's Holder (PDA ["holder", owner]) points at the tab, `until_slot + day_slots ≥ slot`, and used_today + the gateway's exempt calls today < quota.
 - Meter per tab and generation (= Tab.opened_slot): paid_calls, exempt_calls, tokens_in, tokens_out, meter_root with m_0 = 0³²,
   m_n = sha256("APOSTILLE-METER-1" ‖ m_{n−1} ‖ leaf) over the tab's leaves in sealing order. `GET /meter/:tab` returns them with the signed
   settle message (§3, 186 B); any payer submits `settle` (the verifier's settler does: at close, past its threshold, daily).
@@ -223,6 +230,8 @@ two live captures `gateway/test/vectors/live-anthropic-{buffered,stream}.json` (
 Changes (gateway): 2026-12-02 · gateway · §4, §5 gateway half, §8 gateway half written from the code (`gateway/src/`), vectors above;
 AP-10 (what the response commit covers), AP-28 (no open relay), AP-29 (streams sealed only in the trailer); terminal events named (fuzz note);
 audit 2: A2-04/05 (one notary per tab, meter slot), A2-06 (x402 reservation), A2-09 (domain in the tab token), A2-15 (raw query committed).
+2026-12-03 · gateway · A2-04/A2-16 on program bb32e86: the one-notary-per-tab rule is replaced by per-notary reservations (`GET /reserve`,
+`reserve` offer in `/meter/:tab`, admission inside reserved − charged); Tab decode with 52 B meters; `notary_inactive`.
 Also (gateway behaviour, A2-08/A2-10): failed log writes retry, then the batch closes short with a signed head; auth from headers before
 the body, body cap and timeout, per-address concurrency cap.
 

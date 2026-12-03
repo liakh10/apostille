@@ -48,9 +48,10 @@ export async function fromEnv(env = process.env, extra = {}) {
     notary, notaryIndex: env.APOSTILLE_NOTARY_INDEX !== undefined ? Number(env.APOSTILLE_NOTARY_INDEX) : null,
     tabs: extra.tabs || (env.APOSTILLE_TABS === 'chain'
       ? new ChainTabSource({ rpc: env.APOSTILLE_PROGRAM_RPC || rpcs[0], programId: notary.programId })
-      : new FileTabSource(env.APOSTILLE_TABS_FILE || path.join(dataDir, 'tabs.json'))),
+      : new FileTabSource(env.APOSTILLE_TABS_FILE || path.join(dataDir, 'tabs.json'), { notaryIndex: Number(env.APOSTILLE_NOTARY_INDEX || 0) })),
     configFee: BigInt(env.APOSTILLE_FEE_LAMPORTS || 50_000), exemptQuota: Number(env.APOSTILLE_EXEMPT_QUOTA || 2000),
     maxUnsettled: Number(env.APOSTILLE_MAX_UNSETTLED || 4000),
+    reserveCalls: Number(env.APOSTILLE_RESERVE_CALLS || 200), reserveLowCalls: Number(env.APOSTILLE_RESERVE_LOW_CALLS || 50),
   });
   const payments = env.APOSTILLE_X402_PAY_TO ? new X402({
     payTo: env.APOSTILLE_X402_PAY_TO, payToAccount: env.APOSTILLE_X402_PAY_TO_ACCOUNT, mint: env.APOSTILLE_X402_MINT, decimals: Number(env.APOSTILLE_X402_DECIMALS || 6),

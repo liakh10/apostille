@@ -77,13 +77,19 @@ test('program vectors: notary report_data (CONTRACT §5)', opts, () => {
   assert.deepEqual(rd.subarray(32), Buffer.alloc(32));
 });
 
-test('program vectors: settle message (186 B) and signature; tab PDA', opts, () => {
+test('program vectors: settle (186 B) and reserve (131 B) messages and signatures; tab PDA', opts, () => {
   const k = R.privateKeyFromSeed(H(V.keys.notary.seed));
   const st = V.settle;
   const msg = settleMessage({ programId: b58decode(V.program_id), domain: H(V.domain.hex), tab: b58decode(st.tab_b58), generation: BigInt(st.generation), paid: BigInt(st.paid_calls), exempt: BigInt(st.exempt_calls), tokensIn: BigInt(st.tokens_in), tokensOut: BigInt(st.tokens_out), meterRoot: H(st.meter_root) });
   assert.equal(msg.length, st.length);
   assert.equal(msg.toString('hex'), st.msg);
   assert.equal(R.sign(k, msg).toString('hex'), st.sig);
+  // reserve message (A2-04/A2-16)
+  const rv = V.reserve;
+  const rmsg = R.reserveMessage({ programId: b58decode(V.program_id), domain: H(V.domain.hex), tab: b58decode(rv.tab_b58), generation: BigInt(rv.generation), reserved: BigInt(rv.reserved) });
+  assert.equal(rmsg.length, rv.length);
+  assert.equal(rmsg.toString('hex'), rv.msg);
+  assert.equal(R.sign(k, rmsg).toString('hex'), rv.sig);
   const owner = H(V.keys.tab_owner.public_hex);
   const [pda] = findProgramAddress([Buffer.from('tab'), owner, Buffer.alloc(8)], b58decode(V.program_id));
   assert.deepEqual(pda, b58decode(V.tab.address_b58));
