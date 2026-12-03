@@ -1286,6 +1286,53 @@ export type Apostille = {
       ]
     },
     {
+      "name": "notaryStatus",
+      "docs": [
+        "Read-only, free, for other programs (the stable external interface): a notary's status as return data (`NotaryStatus`), so",
+        "nobody reads the Notary account's offsets. Check the return data's program id, as with `verify`."
+      ],
+      "discriminator": [
+        195,
+        173,
+        111,
+        188,
+        160,
+        172,
+        251,
+        144
+      ],
+      "accounts": [
+        {
+          "name": "notary",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110,
+                  111,
+                  116,
+                  97,
+                  114,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "notary"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [],
+      "returns": {
+        "defined": {
+          "name": "notaryStatus"
+        }
+      }
+    },
+    {
       "name": "openTab",
       "docs": [
         "A prepaid SOL tab. The fee per call is snapshotted; `session_key_hash` = sha256(session public key) for tab tokens;",
@@ -5083,6 +5130,71 @@ export type Apostille = {
       }
     },
     {
+      "name": "notaryStatus",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "version",
+            "type": "u8"
+          },
+          {
+            "name": "notary",
+            "type": "pubkey"
+          },
+          {
+            "name": "index",
+            "type": "u16"
+          },
+          {
+            "name": "grade",
+            "type": "u8"
+          },
+          {
+            "name": "status",
+            "docs": [
+              "0 proposed, 1 active, 2 retired, 3 faulted"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "faulted",
+            "type": "bool"
+          },
+          {
+            "name": "faultSeq",
+            "docs": [
+              "The seq from which its batches are void; u64::MAX when it is not faulted."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "faultSlot",
+            "type": "u64"
+          },
+          {
+            "name": "faultKind",
+            "docs": [
+              "0 none, 1 omission, 2 late, 3 equivocation"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "nextSeq",
+            "type": "u64"
+          },
+          {
+            "name": "activatedSlot",
+            "type": "u64"
+          },
+          {
+            "name": "retiredSlot",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
       "name": "oldBatch",
       "docs": [
         "A batch that left the ring, shown through its epoch (FZ-10: the fault proofs take it; `path` = the batch leaf's path in the epoch)."
@@ -5666,9 +5778,6 @@ export type Apostille = {
     },
     {
       "name": "verifyResult",
-      "docs": [
-        "What `verify` returns (borsh, set as return data; CONTRACT §2)."
-      ],
       "type": {
         "kind": "struct",
         "fields": [
@@ -5697,8 +5806,26 @@ export type Apostille = {
             "type": "pubkey"
           },
           {
+            "name": "notaryIndex",
+            "type": "u16"
+          },
+          {
+            "name": "notaryStatus",
+            "docs": [
+              "1 active, 2 retired, 3 faulted (at the time of this verify)"
+            ],
+            "type": "u8"
+          },
+          {
             "name": "notaryFaulted",
             "type": "bool"
+          },
+          {
+            "name": "notaryFaultSeq",
+            "docs": [
+              "The seq from which the notary's batches are void; u64::MAX when it is not faulted."
+            ],
+            "type": "u64"
           },
           {
             "name": "batchSeq",
@@ -5724,6 +5851,13 @@ export type Apostille = {
             "type": "u64"
           },
           {
+            "name": "viaEpoch",
+            "docs": [
+              "true when the proof went through an epoch root (the batch left the ring)."
+            ],
+            "type": "bool"
+          },
+          {
             "name": "witnesses",
             "type": "u8"
           },
@@ -5734,7 +5868,7 @@ export type Apostille = {
           {
             "name": "witnessBudget",
             "docs": [
-              "A2-18: the batch's witness budget (lamports, from its cosign entry; 0 when unknown or nothing was settled before it)"
+              "A2-18: the batch's witness budget (lamports; 0 when unknown or nothing was settled before it)."
             ],
             "type": "u64"
           },
@@ -5751,32 +5885,32 @@ export type Apostille = {
             }
           },
           {
-            "name": "signersKnown",
-            "docs": [
-              "The cosigners' witness indexes, while the cosign ring still holds the batch (else empty and `signers_known` false)."
-            ],
-            "type": "bool"
-          },
-          {
-            "name": "signers",
-            "type": {
-              "vec": "u32"
-            }
-          },
-          {
             "name": "signersBond",
             "docs": [
-              "The sum of the cosigners' bonds at the time they cosigned (FZ-08: kept in the ring entry; 0 through an epoch). The quorum's",
-              "security is the capital of the witnesses' bonds: a consumer sets its own policy on it."
+              "The sum of the cosigners' bonds when they cosigned (FZ-08; 0 through an epoch). The quorum's security is the capital of the",
+              "witnesses' bonds: a consumer sets its own policy on it."
             ],
             "type": "u64"
           },
           {
-            "name": "viaEpoch",
+            "name": "signersKnown",
             "docs": [
-              "true when the proof went through an epoch root (the batch left the ring)."
+              "The cosigners' witness indexes are known while the cosign ring holds the batch: `signers[..signers_n]`, the rest zero."
             ],
             "type": "bool"
+          },
+          {
+            "name": "signersN",
+            "type": "u8"
+          },
+          {
+            "name": "signers",
+            "type": {
+              "array": [
+                "u32",
+                16
+              ]
+            }
           },
           {
             "name": "providerId",

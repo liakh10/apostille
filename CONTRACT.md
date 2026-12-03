@@ -103,15 +103,7 @@ The IDL is the list (args, accounts, errors, events). Rules that are not visible
 - **Witness pay** (AP-26): the witness share of every settle accrues to the settling notary (`Notary.witness_accrued`); each batch it
   posts takes all of it as the batch's budget (cosign entry); each of the first cosign_k cosigners earns budget / cosign_k. A batch posted
   with nothing settled since pays witnesses 0; the unearned rest returns to the notary's accrual when the cosign entry is reused.
-- **`verify` return data** (Borsh `VerifyResult`, set by the program, read it with `get_return_data` and **check the program id**):
-  version u8 · leaf [32] · grade u8 (the Notary's registered grade) · notary · notary_faulted bool · batch_seq u64 · leaf_index u32 ·
-  batch_size u32 · after_slot u64 · before_slot u64 (posted slot) · witnesses u8 · witnessed bool (≥ witness_quorum) ·
-  signers_hash [32] · via_epoch bool ·
-  signers_known bool · signers Vec<u32> (witness indexes; known while the cosign ring holds the batch) · signers_bond u64 (the cosigners' bonds
-  when they cosigned, from the ring entry; 0 through an epoch, FZ-08) · provider_id u16 · endpoint_id u16 · model_requested_hash [32] ·
-  model_reported_hash [32] (sha256 of the strings' bytes) · request_commit · response_commit · usage_in u32 · usage_out u32 · tab · flags u16.
-  Fails: proposed notary, seq ≥ fault_seq, grade bits above the notary's, after_slot > batch slot, unknown batch, bad proof, no epoch
-  when the ring no longer holds the batch.
+- **`verify` and `notary_status` return data**: the stable external interface, §3 below.
 
 ## §3 Bytes (APOSTILLE-1)
 **Receipt** (fixed order; 277 bytes + the two model strings, ≤ 405):
@@ -234,6 +226,35 @@ audit 2: A2-04/05 (one notary per tab, meter slot), A2-06 (x402 reservation), A2
 Also (gateway behaviour, A2-08/A2-10): failed log writes retry, then the batch closes short with a signed head; auth from headers before
 the body, body cap and timeout, per-address concurrency cap.
 
+### Stable external interface (for other programs)
+Other programs read Apostille **only** through the return data of two read-only instructions, taken with `get_return_data` after
+checking that its program id is Apostille's. **Never read the offsets of Apostille's accounts** (Notary, Tab, BatchLog…): account layouts
+change between versions. Rules from the freeze on: any change of these bytes bumps the struct's `version`; new fields go only at the
+end; a consumer checks `version` first. Offsets, sizes and lengths: `program/test/vectors.json` → `interface` (checked on chain by the
+suite by reading the raw return data at those offsets).
+
+`verify(receipt, proof, epoch_proof)` → **VerifyResult version 2**, 401 bytes, all fields fixed-size, little-endian:
+```
+version u8 @0 (= 2) · leaf [32] @1 · grade u8 @33 (the notary's registered grade) · notary [32] @34 · notary_index u16 @66 ·
+notary_status u8 @68 (1 active, 2 retired, 3 faulted) · notary_faulted bool @69 · notary_fault_seq u64 @70 (u64::MAX when not faulted) ·
+batch_seq u64 @78 · leaf_index u32 @86 · batch_size u32 @90 · after_slot u64 @94 · before_slot u64 @102 (posted slot) ·
+via_epoch bool @110 · witnesses u8 @111 · witnessed bool @112 · witness_budget u64 @113 · signers_hash [32] @121 ·
+signers_bond u64 @153 · signers_known bool @161 · signers_n u8 @162 · signers [u32; 16] @163 (witness indexes, rest zero) ·
+provider_id u16 @227 · endpoint_id u16 @229 · model_requested_hash [32] @231 · model_reported_hash [32] @263 (sha256 of the strings) ·
+request_commit [32] @295 · response_commit [32] @327 · usage_in u32 @359 · usage_out u32 @363 · tab [32] @367 · flags u16 @399
+```
+Fails (no return data): proposed notary, batch_seq ≥ the notary's fault seq, grade bits above the notary's, after_slot > batch slot,
+unknown batch, bad proof, no epoch when the ring no longer holds the batch.
+
+`notary_status()` (account: the Notary PDA `["notary", key]`) → **NotaryStatus version 1**, 79 bytes:
+```
+version u8 @0 (= 1) · notary [32] @1 · index u16 @33 · grade u8 @35 · status u8 @36 (0 proposed, 1 active, 2 retired, 3 faulted) ·
+faulted bool @37 · fault_seq u64 @38 (u64::MAX when not faulted) · fault_slot u64 @46 · fault_kind u8 @54 (1 omission, 2 late,
+3 equivocation) · next_seq u64 @55 · activated_slot u64 @63 · retired_slot u64 @71
+```
+A receipt is void when `batch_seq >= fault_seq`; a fault proven later lowers nothing below what was already void (fault_seq only goes
+down), so re-check with `notary_status` whenever a later decision depends on it.
+
 ## §8 Tabs and settle (on-chain half)
 - **Reservations** (A2-04, A2-16): a notary admits paid calls only up to what it reserved of the tab's deposit (`reserve`, its signed
   cumulative reservation, from the deposit no other notary holds unspent); a settle never moves more than that notary's unspent
@@ -278,3 +299,5 @@ Changes:
   while program accounts remain or the config cannot be read.
 - 2026-12-02 · program · audit2 r2: A2-04/A2-16 per-notary reservations (`reserve`, APOSTILLE-RESERVE-1 131 B, Meter.reserved/charged);
   A2-18 free batches rate-limited, verify returns witness_budget.
+- 2026-12-03 · program · stable external interface: VerifyResult version 2 (401 B, fixed offsets, notary index/status/fault_seq inside),
+  new read-only `notary_status` (NotaryStatus version 1, 79 B); vectors `interface`; rules: version bump on any change, append only.

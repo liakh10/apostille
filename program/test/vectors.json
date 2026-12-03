@@ -8,6 +8,295 @@
   "genesis_b58": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
   "hex": "45296998a6f8e2a784db5d9f95e18fc23f70441a1039446801089879b08c7ef0"
  },
+ "interface": {
+  "about": "THE STABLE EXTERNAL INTERFACE (CONTRACT §3): the return data of `verify` and `notary_status`, read with get_return_data after checking its program id. Fixed offsets, little-endian. Any change bumps `version`; new fields only at the end. Never read the offsets of Apostille accounts from another program.",
+  "verify_result": {
+   "version": 2,
+   "length": 401,
+   "fields": [
+    {
+     "name": "version",
+     "type": "u8",
+     "offset": 0,
+     "size": 1,
+     "note": "= 2"
+    },
+    {
+     "name": "leaf",
+     "type": "[u8;32]",
+     "offset": 1,
+     "size": 32
+    },
+    {
+     "name": "grade",
+     "type": "u8",
+     "offset": 33,
+     "size": 1,
+     "note": "the notary's registered grade: 0 B, 1 A, 2 A+"
+    },
+    {
+     "name": "notary",
+     "type": "pubkey",
+     "offset": 34,
+     "size": 32
+    },
+    {
+     "name": "notary_index",
+     "type": "u16",
+     "offset": 66,
+     "size": 2
+    },
+    {
+     "name": "notary_status",
+     "type": "u8",
+     "offset": 68,
+     "size": 1,
+     "note": "1 active, 2 retired, 3 faulted"
+    },
+    {
+     "name": "notary_faulted",
+     "type": "bool",
+     "offset": 69,
+     "size": 1
+    },
+    {
+     "name": "notary_fault_seq",
+     "type": "u64",
+     "offset": 70,
+     "size": 8,
+     "note": "u64::MAX when not faulted"
+    },
+    {
+     "name": "batch_seq",
+     "type": "u64",
+     "offset": 78,
+     "size": 8
+    },
+    {
+     "name": "leaf_index",
+     "type": "u32",
+     "offset": 86,
+     "size": 4
+    },
+    {
+     "name": "batch_size",
+     "type": "u32",
+     "offset": 90,
+     "size": 4
+    },
+    {
+     "name": "after_slot",
+     "type": "u64",
+     "offset": 94,
+     "size": 8
+    },
+    {
+     "name": "before_slot",
+     "type": "u64",
+     "offset": 102,
+     "size": 8,
+     "note": "the slot the batch was posted in"
+    },
+    {
+     "name": "via_epoch",
+     "type": "bool",
+     "offset": 110,
+     "size": 1
+    },
+    {
+     "name": "witnesses",
+     "type": "u8",
+     "offset": 111,
+     "size": 1
+    },
+    {
+     "name": "witnessed",
+     "type": "bool",
+     "offset": 112,
+     "size": 1
+    },
+    {
+     "name": "witness_budget",
+     "type": "u64",
+     "offset": 113,
+     "size": 8
+    },
+    {
+     "name": "signers_hash",
+     "type": "[u8;32]",
+     "offset": 121,
+     "size": 32
+    },
+    {
+     "name": "signers_bond",
+     "type": "u64",
+     "offset": 153,
+     "size": 8
+    },
+    {
+     "name": "signers_known",
+     "type": "bool",
+     "offset": 161,
+     "size": 1
+    },
+    {
+     "name": "signers_n",
+     "type": "u8",
+     "offset": 162,
+     "size": 1
+    },
+    {
+     "name": "signers",
+     "type": "[u32;16]",
+     "offset": 163,
+     "size": 64,
+     "note": "witness indexes, signers[..signers_n], rest zero"
+    },
+    {
+     "name": "provider_id",
+     "type": "u16",
+     "offset": 227,
+     "size": 2
+    },
+    {
+     "name": "endpoint_id",
+     "type": "u16",
+     "offset": 229,
+     "size": 2
+    },
+    {
+     "name": "model_requested_hash",
+     "type": "[u8;32]",
+     "offset": 231,
+     "size": 32
+    },
+    {
+     "name": "model_reported_hash",
+     "type": "[u8;32]",
+     "offset": 263,
+     "size": 32
+    },
+    {
+     "name": "request_commit",
+     "type": "[u8;32]",
+     "offset": 295,
+     "size": 32
+    },
+    {
+     "name": "response_commit",
+     "type": "[u8;32]",
+     "offset": 327,
+     "size": 32
+    },
+    {
+     "name": "usage_in",
+     "type": "u32",
+     "offset": 359,
+     "size": 4
+    },
+    {
+     "name": "usage_out",
+     "type": "u32",
+     "offset": 363,
+     "size": 4
+    },
+    {
+     "name": "tab",
+     "type": "pubkey",
+     "offset": 367,
+     "size": 32
+    },
+    {
+     "name": "flags",
+     "type": "u16",
+     "offset": 399,
+     "size": 2
+    }
+   ]
+  },
+  "notary_status": {
+   "version": 1,
+   "length": 79,
+   "fields": [
+    {
+     "name": "version",
+     "type": "u8",
+     "offset": 0,
+     "size": 1,
+     "note": "= 1"
+    },
+    {
+     "name": "notary",
+     "type": "pubkey",
+     "offset": 1,
+     "size": 32
+    },
+    {
+     "name": "index",
+     "type": "u16",
+     "offset": 33,
+     "size": 2
+    },
+    {
+     "name": "grade",
+     "type": "u8",
+     "offset": 35,
+     "size": 1
+    },
+    {
+     "name": "status",
+     "type": "u8",
+     "offset": 36,
+     "size": 1,
+     "note": "0 proposed, 1 active, 2 retired, 3 faulted"
+    },
+    {
+     "name": "faulted",
+     "type": "bool",
+     "offset": 37,
+     "size": 1
+    },
+    {
+     "name": "fault_seq",
+     "type": "u64",
+     "offset": 38,
+     "size": 8,
+     "note": "u64::MAX when not faulted"
+    },
+    {
+     "name": "fault_slot",
+     "type": "u64",
+     "offset": 46,
+     "size": 8
+    },
+    {
+     "name": "fault_kind",
+     "type": "u8",
+     "offset": 54,
+     "size": 1,
+     "note": "0 none, 1 omission, 2 late, 3 equivocation"
+    },
+    {
+     "name": "next_seq",
+     "type": "u64",
+     "offset": 55,
+     "size": 8
+    },
+    {
+     "name": "activated_slot",
+     "type": "u64",
+     "offset": 63,
+     "size": 8
+    },
+    {
+     "name": "retired_slot",
+     "type": "u64",
+     "offset": 71,
+     "size": 8
+    }
+   ]
+  }
+ },
  "tags": {
   "leaf": {
    "ascii": "APOSTILLE-1",

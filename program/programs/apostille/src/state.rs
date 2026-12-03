@@ -470,7 +470,10 @@ pub struct Holder {
     pub bump: u8,
 }
 
-/// What `verify` returns (borsh, set as return data; CONTRACT §2).
+/// THE STABLE EXTERNAL INTERFACE (CONTRACT §3): what `verify` returns as return data. Borsh, every field fixed-size, so every offset
+/// is fixed (test/vectors.json `interface.verify_result`). Rules: any change of these bytes bumps `version`; new fields go only at
+/// the end. Other programs read this (and `NotaryStatus`), never the offsets of Apostille's accounts.
+pub const VERIFY_RESULT_VERSION: u8 = 2;
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, PartialEq, Eq, Debug)]
 pub struct VerifyResult {
     pub version: u8,
@@ -478,27 +481,33 @@ pub struct VerifyResult {
     /// The notary's on-chain grade (0 B, 1 A, 2 A+).
     pub grade: u8,
     pub notary: Pubkey,
+    pub notary_index: u16,
+    /// 1 active, 2 retired, 3 faulted (at the time of this verify)
+    pub notary_status: u8,
     pub notary_faulted: bool,
+    /// The seq from which the notary's batches are void; u64::MAX when it is not faulted.
+    pub notary_fault_seq: u64,
     pub batch_seq: u64,
     pub leaf_index: u32,
     pub batch_size: u32,
     pub after_slot: u64,
     /// The slot the batch was posted in.
     pub before_slot: u64,
+    /// true when the proof went through an epoch root (the batch left the ring).
+    pub via_epoch: bool,
     pub witnesses: u8,
     pub witnessed: bool,
-    /// A2-18: the batch's witness budget (lamports, from its cosign entry; 0 when unknown or nothing was settled before it)
+    /// A2-18: the batch's witness budget (lamports; 0 when unknown or nothing was settled before it).
     pub witness_budget: u64,
     /// h0 = 32 zero bytes, h(i+1) = sha256(h(i) || witness pubkey) in cosign order (FZ-04; also inside the batch leaf).
     pub signers_hash: [u8; 32],
-    /// The cosigners' witness indexes, while the cosign ring still holds the batch (else empty and `signers_known` false).
-    pub signers_known: bool,
-    pub signers: Vec<u32>,
-    /// The sum of the cosigners' bonds at the time they cosigned (FZ-08: kept in the ring entry; 0 through an epoch). The quorum's
-    /// security is the capital of the witnesses' bonds: a consumer sets its own policy on it.
+    /// The sum of the cosigners' bonds when they cosigned (FZ-08; 0 through an epoch). The quorum's security is the capital of the
+    /// witnesses' bonds: a consumer sets its own policy on it.
     pub signers_bond: u64,
-    /// true when the proof went through an epoch root (the batch left the ring).
-    pub via_epoch: bool,
+    /// The cosigners' witness indexes are known while the cosign ring holds the batch: `signers[..signers_n]`, the rest zero.
+    pub signers_known: bool,
+    pub signers_n: u8,
+    pub signers: [u32; COSIGN_SLOTS],
     pub provider_id: u16,
     pub endpoint_id: u16,
     /// sha256 of the model strings' bytes.
@@ -510,6 +519,28 @@ pub struct VerifyResult {
     pub usage_out: u32,
     pub tab: Pubkey,
     pub flags: u16,
+}
+
+/// THE STABLE EXTERNAL INTERFACE: what `notary_status` returns as return data (fixed offsets: vectors `interface.notary_status`).
+/// The same rules as `VerifyResult`.
+pub const NOTARY_STATUS_VERSION: u8 = 1;
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, PartialEq, Eq, Debug)]
+pub struct NotaryStatus {
+    pub version: u8,
+    pub notary: Pubkey,
+    pub index: u16,
+    pub grade: u8,
+    /// 0 proposed, 1 active, 2 retired, 3 faulted
+    pub status: u8,
+    pub faulted: bool,
+    /// The seq from which its batches are void; u64::MAX when it is not faulted.
+    pub fault_seq: u64,
+    pub fault_slot: u64,
+    /// 0 none, 1 omission, 2 late, 3 equivocation
+    pub fault_kind: u8,
+    pub next_seq: u64,
+    pub activated_slot: u64,
+    pub retired_slot: u64,
 }
 
 /// A batch that left the ring, shown through its epoch (FZ-10: the fault proofs take it; `path` = the batch leaf's path in the epoch).

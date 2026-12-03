@@ -77,12 +77,32 @@ const SEED = A.sha256('slot hash of posted_slot + cosign_delay');
 const samples = [[w1, SIZE], [w2, SIZE], [w1, 1], [w2, 4096]].map(([w, size]) => ({ seed: hex(SEED), root: hex(root), witness: w.public_hex, size, index: A.sampleIndex(SEED, root, w.k.publicKey, size) }));
 const splits = [0, 1, 9, 50_000, 99_999, 1_000_000_007, 18_000_000_000_000_000_000n].map(a => { const s = A.feeSplit(a); return { amount: String(a), ops: String(s.ops), witness: String(s.witness), fidelity: String(s.fidelity), treasury: String(s.treasury) }; });
 
+const SIZES = { u8: 1, bool: 1, u16: 2, u32: 4, u64: 8, '[u8;32]': 32, pubkey: 32, '[u32;16]': 64 };
+const table = fields => { let at = 0; const rows = fields.map(([name, type, note]) => { const row = { name, type, offset: at, size: SIZES[type], ...(note ? { note } : {}) }; at += SIZES[type]; return row; }); return { length: at, fields: rows }; };
+const verifyResult = table([
+  ['version', 'u8', '= 2'], ['leaf', '[u8;32]'], ['grade', 'u8', "the notary's registered grade: 0 B, 1 A, 2 A+"], ['notary', 'pubkey'], ['notary_index', 'u16'],
+  ['notary_status', 'u8', '1 active, 2 retired, 3 faulted'], ['notary_faulted', 'bool'], ['notary_fault_seq', 'u64', 'u64::MAX when not faulted'],
+  ['batch_seq', 'u64'], ['leaf_index', 'u32'], ['batch_size', 'u32'], ['after_slot', 'u64'], ['before_slot', 'u64', 'the slot the batch was posted in'], ['via_epoch', 'bool'],
+  ['witnesses', 'u8'], ['witnessed', 'bool'], ['witness_budget', 'u64'], ['signers_hash', '[u8;32]'], ['signers_bond', 'u64'], ['signers_known', 'bool'], ['signers_n', 'u8'],
+  ['signers', '[u32;16]', 'witness indexes, signers[..signers_n], rest zero'], ['provider_id', 'u16'], ['endpoint_id', 'u16'], ['model_requested_hash', '[u8;32]'],
+  ['model_reported_hash', '[u8;32]'], ['request_commit', '[u8;32]'], ['response_commit', '[u8;32]'], ['usage_in', 'u32'], ['usage_out', 'u32'], ['tab', 'pubkey'], ['flags', 'u16'],
+]);
+const notaryStatus = table([
+  ['version', 'u8', '= 1'], ['notary', 'pubkey'], ['index', 'u16'], ['grade', 'u8'], ['status', 'u8', '0 proposed, 1 active, 2 retired, 3 faulted'], ['faulted', 'bool'],
+  ['fault_seq', 'u64', 'u64::MAX when not faulted'], ['fault_slot', 'u64'], ['fault_kind', 'u8', '0 none, 1 omission, 2 late, 3 equivocation'], ['next_seq', 'u64'],
+  ['activated_slot', 'u64'], ['retired_slot', 'u64'],
+]);
 const v = {
   about: 'Apostille byte vectors (CONTRACT §0, §3, §8 on-chain). Hex unless named _b58. Written by program/test/vectors.mjs from program/lib/bytes.mjs; checked on chain by program/test/test.mjs.',
   contract_version: 'APOSTILLE-1',
   program_id: PROGRAM.toBase58(),
   program_id_hex: hex(PROGRAM.toBuffer()),
   domain: { about: 'Config.domain = the cluster genesis hash; these vectors use mainnet-beta', genesis_b58: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d', hex: hex(DOMAIN) },
+  interface: {
+    about: 'THE STABLE EXTERNAL INTERFACE (CONTRACT §3): the return data of `verify` and `notary_status`, read with get_return_data after checking its program id. Fixed offsets, little-endian. Any change bumps `version`; new fields only at the end. Never read the offsets of Apostille accounts from another program.',
+    verify_result: { version: 2, ...verifyResult },
+    notary_status: { version: 1, ...notaryStatus },
+  },
   tags: Object.fromEntries(Object.entries(A.TAGS).map(([k, t]) => [k, { ascii: t, hex: hex(Buffer.from(t)), length: t.length }])),
   keys: { notary: pub(notary), witness_1: pub(w1), witness_2: pub(w2), tab_session: pub(session), tab_owner: pub(owner) },
   receipt_layout: [

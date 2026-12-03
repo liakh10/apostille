@@ -643,8 +643,8 @@ pub mod apostille {
             let d = info.try_borrow_data()?;
             (log::find(&d, r.batch_seq), log::cget(&d, r.batch_seq))
         };
-        let signers: Vec<u32> = if found.is_some() && cos.seq == r.batch_seq { cos.signers[..cos.n as usize].to_vec() } else { vec![] };
         let signers_known = found.is_some() && cos.seq == r.batch_seq;
+        let (signers, signers_n) = if signers_known { (cos.signers, cos.n) } else { ([0u32; COSIGN_SLOTS], 0) };
         let signers_bond = found.map_or(0, |e| e.bond_sum);
         let witness_budget = if signers_known { cos.budget } else { 0 };
         let (size, posted_slot, cosigns, signers_hash, via_epoch) = match found {
@@ -665,25 +665,30 @@ pub mod apostille {
         };
         require!(r.after_slot <= posted_slot, E::AfterBeyondBatch);
         emit!(Verified { notary: n.key, seq: r.batch_seq, leaf, via_epoch });
+        let faulted = n.status == N_FAULTED;
         Ok(VerifyResult {
-            version: 1,
+            version: VERIFY_RESULT_VERSION,
             leaf,
             grade: n.grade,
             notary: n.key,
-            notary_faulted: n.status == N_FAULTED,
+            notary_index: n.index,
+            notary_status: n.status,
+            notary_faulted: faulted,
+            notary_fault_seq: if faulted { n.fault_seq } else { u64::MAX },
             batch_seq: r.batch_seq,
             leaf_index: r.leaf_index,
             batch_size: size,
             after_slot: r.after_slot,
             before_slot: posted_slot,
+            via_epoch,
             witnesses: cosigns,
             witnessed: cosigns >= ctx.accounts.config.params.witness_quorum,
             witness_budget,
             signers_hash,
-            signers_known,
-            signers,
             signers_bond,
-            via_epoch,
+            signers_known,
+            signers_n,
+            signers,
             provider_id: r.provider_id,
             endpoint_id: r.endpoint_id,
             model_requested_hash: sha256(&[r.model_requested]),
@@ -694,6 +699,27 @@ pub mod apostille {
             usage_out: r.usage_out,
             tab: r.tab,
             flags: r.flags,
+        })
+    }
+
+    /// Read-only, free, for other programs (the stable external interface): a notary's status as return data (`NotaryStatus`), so
+    /// nobody reads the Notary account's offsets. Check the return data's program id, as with `verify`.
+    pub fn notary_status(ctx: Context<NotaryView>) -> Result<NotaryStatus> {
+        let n = &ctx.accounts.notary;
+        let faulted = n.status == N_FAULTED;
+        Ok(NotaryStatus {
+            version: NOTARY_STATUS_VERSION,
+            notary: n.key,
+            index: n.index,
+            grade: n.grade,
+            status: n.status,
+            faulted,
+            fault_seq: if faulted { n.fault_seq } else { u64::MAX },
+            fault_slot: n.fault_slot,
+            fault_kind: n.fault_kind,
+            next_seq: n.next_seq,
+            activated_slot: n.activated_slot,
+            retired_slot: n.retired_slot,
         })
     }
 
@@ -1293,6 +1319,12 @@ pub struct ProveFault<'info> {
     pub instructions: UncheckedAccount<'info>,
     /// The batch's epoch when the batch left the ring (FZ-10).
     pub epoch: Option<Account<'info, Epoch>>,
+}
+
+#[derive(Accounts)]
+pub struct NotaryView<'info> {
+    #[account(seeds = [NOTARY_SEED, notary.key.as_ref()], bump = notary.bump)]
+    pub notary: Box<Account<'info, Notary>>,
 }
 
 #[derive(Accounts)]

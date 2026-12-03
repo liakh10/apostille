@@ -192,10 +192,21 @@ const simulate = async ixs => {
   const r = await conn.simulateTransaction(tx, { sigVerify: false });
   return r.value;
 };
-const verifyRes = async (...a) => { const v = await simulate([await verifyIx(...a)]); if (v.err) return { err: JSON.stringify(v.err), logs: (v.logs || []).join('\n'), cu: v.unitsConsumed }; return { r: ap.decodeVerify(v.returnData.data[0]), cu: v.unitsConsumed }; };
+const verifyRes = async (...a) => { const v = await simulate([await verifyIx(...a)]); if (v.err) return { err: JSON.stringify(v.err), logs: (v.logs || []).join('\n'), cu: v.unitsConsumed }; return { r: ap.decodeVerify(v.returnData.data[0]), raw: Buffer.from(v.returnData.data[0], 'base64'), cu: v.unitsConsumed }; };
+// the stable external interface, read by fixed offsets from vectors.json (as another program would)
+const byOffset = (table, raw) => Object.fromEntries(table.fields.map(f => [f.name, f.type === 'u8' || f.type === 'bool' ? raw[f.offset] : f.type === 'u16' ? raw.readUInt16LE(f.offset) : f.type === 'u32' ? raw.readUInt32LE(f.offset) : f.type === 'u64' ? raw.readBigUInt64LE(f.offset) : raw.subarray(f.offset, f.offset + f.size)]));
+const notaryStatusOf = async nk => { const v = await simulate([await m.notaryStatus().accountsPartial({ notary: K.notary(nk) }).instruction()]); return { raw: Buffer.from(v.returnData.data[0], 'base64'), program: v.returnData.programId }; };
 const proofOf = (b, i) => A.inclusionProof(i, b.leaves);
 let v = await verifyRes(nB.publicKey, logB, b0.receipts[1], proofOf(b0, 1));
 ok(v.r && Buffer.from(v.r.leaf).equals(b0.leaves[1]) && v.r.grade === 0 && Number(v.r.batchSeq) === 0 && v.r.leafIndex === 1 && v.r.batchSize === 5 && !v.r.viaEpoch && !v.r.notaryFaulted && v.r.witnesses === 0, `verify: leaf, grade from the Notary, seq, index, size (${v.cu} CU)`, v.err + v.logs);
+{
+  const I = V.interface.verify_result, o = byOffset(I, v.raw);
+  ok(v.raw.length === I.length && o.version === 2 && v.r.version === 2 && Buffer.from(o.leaf).equals(b0.leaves[1]) && Buffer.from(o.notary).equals(nB.publicKey.toBuffer()) && o.notary_status === 1 && o.notary_faulted === 0 && o.notary_fault_seq === 0xffffffffffffffffn && o.batch_seq === 0n && o.leaf_index === 1 && o.batch_size === 5 && Buffer.from(o.request_commit).equals(H('req 0 1')) && Buffer.from(o.tab).equals(tab0.toBuffer()) && o.flags === A.FLAGS.salted && o.usage_in === 101,
+    `stable interface: VerifyResult version 2 is ${I.length} bytes, every field at its vectors.json offset (fault_seq = u64::MAX while not faulted)`);
+  const S = V.interface.notary_status, st = await notaryStatusOf(nB.publicKey), so = byOffset(S, st.raw);
+  ok(st.program === PID.toBase58() && st.raw.length === S.length && so.version === 1 && Buffer.from(so.notary).equals(nB.publicKey.toBuffer()) && so.status === 1 && so.faulted === 0 && so.fault_seq === 0xffffffffffffffffn && so.next_seq === 1n && so.grade === 0,
+    `stable interface: notary_status returns NotaryStatus version 1 (${S.length} bytes) at its vectors.json offsets`);
+}
 ok(v.r && Buffer.from(v.r.modelReportedHash).equals(H(Buffer.from('claude-haiku-5-5-20261015'))) && Buffer.from(v.r.requestCommit).equals(H('req 0 1')) && v.r.tab.equals(tab0) && v.r.usageIn === 101, 'verify: model hash, commits, usage and tab returned');
 v = await verifyRes(nB.publicKey, logB, b0.receipts[1], proofOf(b0, 2));
 ok(v.err && v.logs.includes('BadProof'), 'verify: a wrong proof fails');
@@ -343,7 +354,7 @@ await post(nB, logB, 1, b1);
   ok(e1.cosigns === 2 && Buffer.from(e1.signersHash).equals(A.signersHash([w[0].publicKey, w[1].publicKey])) && JSON.stringify(L.cosign(1).signers) === '[0,1]', 'cosign: count 2, signers_hash chain = sha256(sha256(0^32 || w0) || w1) (FZ-04), indexes kept');
   ok(L.cosign(1).seed.some(x => x), 'cosign: the first cosign stores the slot-hash seed in the cosign entry');
   v = await verifyRes(nB.publicKey, logB, b1.receipts[2], proofOf(b1, 2), null, null, [K.witness(w[0].publicKey), K.witness(w[1].publicKey), K.witness(w[2].publicKey)]);
-  ok(v.r && v.r.witnesses === 2 && !v.r.witnessed && v.r.signersKnown && JSON.stringify(v.r.signers) === '[0,1]' && Number(v.r.signersBond) === SOL / 5 && Buffer.from(v.r.signersHash).equals(e1.signersHash), 'verify: cosigner set, its hash and the bonds of the passed cosigners (a non-cosigner is ignored)', v.err + v.logs);
+  ok(v.r && v.r.witnesses === 2 && !v.r.witnessed && v.r.signersKnown && v.r.signersN === 2 && JSON.stringify(v.r.signers.slice(0, v.r.signersN)) === '[0,1]' && v.r.signers.slice(2).every(x => x === 0) && Number(v.r.signersBond) === SOL / 5 && Buffer.from(v.r.signersHash).equals(e1.signersHash), 'verify: cosigner set, its hash and the bonds of the passed cosigners (a non-cosigner is ignored)', v.err + v.logs);
   const before = await lam(wOwner[0]);
   await refused(send(w[1], [await m.claimWitness().accountsPartial({ key: w[1].publicKey, config: K.config, witness: K.witness(w[1].publicKey), owner: wOwner[0], witnessPool: K.pool(1) }).instruction()], 'claim wrong'), 'WrongRecipient', 'claim_witness: only to the witness\'s owner');
   await send(w[0], [await m.claimWitness().accountsPartial({ key: w[0].publicKey, config: K.config, witness: K.witness(w[0].publicKey), owner: wOwner[0], witnessPool: K.pool(1) }).instruction()], 'claim');
@@ -596,7 +607,8 @@ const promiseIx = (f, seq, index, leaf, issue, signer = f) => ap.ed25519(signer,
   ok(v.err && v.logs.includes('FaultedBatch'), 'verify: seq >= fault_seq never verifies');
   const b0f = batches.get(`${f.publicKey.toBase58()}/0`);
   v = await verifyRes(f.publicKey, log, b0f.receipts[0], proofOf(b0f, 0));
-  ok(v.r && v.r.notaryFaulted, 'verify: an earlier batch still verifies, flagged notary_faulted');
+  ok(v.r && v.r.notaryFaulted && v.r.notaryStatus === 3 && Number(v.r.notaryFaultSeq) === 1, 'verify: an earlier batch still verifies, flagged notary_faulted with notary_fault_seq 1');
+  { const so = byOffset(V.interface.notary_status, (await notaryStatusOf(f.publicKey)).raw); ok(so.status === 3 && so.faulted === 1 && so.fault_seq === 1n && so.fault_kind === 3, 'notary_status: faulted, fault_seq 1, kind equivocation (what another program reads instead of the Notary account)'); }
   await refused(send(other, [ap.ed25519(f, hmsg(ha)), ap.ed25519(f, hmsg(hb)), await eq(2, ha, hb)], 'again'), 'AlreadyFaulted', 'a proof at or after fault_seq is refused');
 }
 {
