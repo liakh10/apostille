@@ -8,7 +8,9 @@
 //! `published` flag and its plaintext is in the public Register. Only such receipts count (audit2 A2-22): the salt and the response of
 //! a published call are public, so anyone, not only the caller, can open it here. Two ways to show a receipt:
 //! - `submit` opens one: the canonical response is staged and checked against `response_commit`; the answer is the marker found in
-//!   it (exactly one of the two; a response with neither or both is recorded as "unclear", it is still the answer that was given);
+//!   it (exactly one of the two; a response with neither or both is recorded as "unclear", it is still the answer that was given;
+//!   an incomplete answer, flagged `upstream_error`, is always "unclear": a caller who cuts its own stream on an answer it dislikes
+//!   has still made the earliest call, and it counts);
 //! - `contest` shows one **without its text** (receipt + proof only): a third party who sees an earlier receipt of the same request in
 //!   the log moves the question to it. It stays unopened until someone opens it with `submit`.
 //!
@@ -40,7 +42,7 @@ pub const NOTARY_STATUS_LEN: usize = 79;
 pub const ANSWER_NONE: u8 = 0;
 pub const ANSWER_A: u8 = 1;
 pub const ANSWER_B: u8 = 2;
-/// The earliest answer was opened and holds neither marker or both: it is still the answer that was given.
+/// The earliest answer was opened and holds neither marker or both, or it is incomplete (a cut stream): it is still the answer given.
 pub const ANSWER_UNCLEAR: u8 = 3;
 
 #[error_code]
@@ -55,7 +57,7 @@ pub enum ResolverError {
     TooEarly,
     #[msg("the staged response does not match the receipt's response_commit")]
     Commit,
-    #[msg("the receipt is not published (its text is not in the Register) or records an upstream error: it does not count")]
+    #[msg("the receipt is not published (its text is not in the Register): it does not count")]
     NotPublished,
     #[msg("the earliest receipt shown is not opened yet: open it with submit")]
     Unopened,
@@ -124,12 +126,15 @@ pub fn answer_of(response: &[u8], a: &[u8], b: &[u8]) -> u8 {
 }
 
 /// A receipt counts for a question when it answers the fixed request under the question's policy, after it opened, and its text is
-/// public: the `published` flag (anyone can open it), no upstream error.
+/// public: the `published` flag (anyone can open it). A receipt with the `upstream_error` flag counts too (audit2 A2-22 residual):
+/// the gateway sets that flag on every incomplete answer, also when the caller itself drops its stream after reading the first
+/// tokens, so leaving such receipts out would let a caller discard the samples it dislikes. A provider's own error carries no model
+/// string and fails the model policy; a cut answer carries one, counts as the earliest receipt like any other, and opens as "unclear".
 fn eligible(q: &Question, r: &VerifyResult) -> Result<()> {
     require!(r.request_commit == q.request_commit, ResolverError::Request);
     require!(r.model_reported_hash == q.model_hash && r.grade >= q.min_grade && r.witnesses >= q.min_witnesses && !r.notary_faulted, ResolverError::Policy);
     require!(r.after_slot >= q.open_slot, ResolverError::TooEarly);
-    require!(r.flags & FLAG_PUBLISHED != 0 && r.flags & FLAG_UPSTREAM_ERROR == 0, ResolverError::NotPublished);
+    require!(r.flags & FLAG_PUBLISHED != 0, ResolverError::NotPublished);
     Ok(())
 }
 
@@ -217,7 +222,9 @@ pub mod resolver {
         let resp = &a.reveal.response;
         let commit = solana_sha256_hasher::hashv(&[TAG_RESP, &salt, resp]).to_bytes();
         require!(commit == r.response_commit, ResolverError::Commit);
-        let answer = answer_of(resp, q.marker_a.as_bytes(), q.marker_b.as_bytes());
+        // an incomplete answer (a cut stream, a provider error in mid-stream) is never read for markers: whatever part of it exists,
+        // the answer that was given is "unclear", so nobody shapes an answer by choosing where to cut it
+        let answer = if r.flags & FLAG_UPSTREAM_ERROR != 0 { ANSWER_UNCLEAR } else { answer_of(resp, q.marker_a.as_bytes(), q.marker_b.as_bytes()) };
         if q.shown {
             let opens_recorded = r.leaf == q.leaf && q.answer == ANSWER_NONE;
             require!(opens_recorded || (r.after_slot, r.leaf) < (q.after_slot, q.leaf), ResolverError::NotEarlier);

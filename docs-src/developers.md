@@ -291,7 +291,9 @@ open examples: a bounty that pays only the first sealed answer to its question a
 (`program/programs/consumer`), an agent treasury that spends only on a sealed decision (`examples/programs/treasury`), and a question
 resolver that takes the earliest published sealed answer (anyone can show an earlier receipt, with or without its text) and drops
 it if its notary is faulted inside the challenge window (`examples/programs/resolver`). If a decision must not depend on who chooses
-to reveal an answer, count only receipts with the `published` flag, as the resolver does.
+to reveal an answer, count only receipts with the `published` flag, as the resolver does, and do not skip receipts flagged
+`upstream_error`: the gateway sets that flag on every incomplete answer, also when the caller cuts its own stream, so skipping them
+lets a caller throw away the samples it dislikes. Treat an incomplete answer as an answer that is unclear.
 
 ## Public API
 

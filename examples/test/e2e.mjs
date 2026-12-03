@@ -4,7 +4,8 @@
    response_commit covers a staged response; then:
      treasury  init → deposit → propose → a sealed APPROVE answer → execute pays the recipient once; wrong amount, a stale decision,
                another model, a replay and the wrong recipient all fail
-     resolver  only published receipts count (A2-22): the caller opens its later YES, a third party shows the earlier receipt with no
+     resolver  a published receipt of a cut stream (upstream_error, model string present) counts, opens as unclear and blocks the
+               caller's next sample (A2-22 residual); only published receipts count (A2-22): the caller opens its later YES, a third party shows the earlier receipt with no
                text (contest), no finalize while it is unopened, the third party opens it from the public text → NO is final;
                a fixed question → a later YES is recorded → an answer to another request is refused → an earlier NO replaces it →
                a later one cannot → finalize only after the challenge window → final answer NO; a second question whose answer's
@@ -25,7 +26,7 @@ import { batchPath } from '../../log/lib/store.mjs';
 import { assess, prove } from '../../log/lib/prove.mjs';
 import * as sdk from '../../sdk/dist/index.js';
 
-const { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, LAMPORTS_PER_SOL } = web3;
+const { Keypair, PublicKey, SystemProgram, TransactionInstruction, LAMPORTS_PER_SOL } = web3;
 const RPC = process.env.APOSTILLE_RPC || 'http://127.0.0.1:46899';
 const run = process.env.APOSTILLE_DEVX_RUN || '/Users/artem/Desktop/sol/scratchpad/apostille-devx/run';
 const ex = path.resolve(new URL('..', import.meta.url).pathname);
@@ -143,11 +144,12 @@ step('batch A posted', { seq: A.s.toString(), size: 5 });
 
 // ---- the SDK against the real program: return data of `verify` and `notary_status` (the stable interface), and verifyOnChain
 const DOMAIN = Buffer.from(await ch.domain()).toString('hex');
+// simulate one instruction and take its return data: an unsigned transaction built by the SDK (compileMessage), the RPC puts in a
+// current blockhash itself (replaceRecentBlockhash), so no race with a blockhash the node has not seen at this commitment
 const simulate = async (i) => {
-  const { blockhash } = await ch.conn.getLatestBlockhash('confirmed');
-  const tx = new Transaction({ feePayer: kit.K.ops.publicKey, recentBlockhash: blockhash });
-  tx.add(new TransactionInstruction({ programId: new PublicKey(i.programId), data: Buffer.from(i.data), keys: i.keys.map((k) => ({ ...k, pubkey: new PublicKey(k.pubkey) })) }));
-  const r = await ch.conn.simulateTransaction(tx);
+  const message = sdk.compileMessage(kit.K.ops.publicKey.toBase58(), [i], sdk.encodeBase58(new Uint8Array(32)));
+  const wire = sdk.concat(Uint8Array.of(1), new Uint8Array(64), message);
+  const r = await sdk.httpRpc(RPC)('simulateTransaction', [sdk.toBase64(wire), { encoding: 'base64', sigVerify: false, replaceRecentBlockhash: true, commitment: 'confirmed' }]);
   if (r.value.err) throw Object.assign(new Error(`simulation failed: ${JSON.stringify(r.value.err)}`), { logs: r.value.logs });
   return sdk.returnDataOf(r, ch.program.toBase58());
 };
@@ -347,6 +349,63 @@ const q1Window = BigInt(q.window_from_slot) + CHALLENGE + 1n;
   assert.deepEqual([q3.answer, q3.final_], [2, true]);
   step('A2-22: final answer is the earliest published one, NO (not the YES the caller chose)', { answer: 'NO', leaf: (await leafD(1)).slice(0, 16) });
   step('A2-22: nothing moves after final', { error: await expectFail(() => contest3(1, third), 'Closed') });
+}
+
+// ---------------- resolver, the A2-22 residual: the caller streams its published call, reads the first tokens and cuts the
+// connection on an answer it dislikes. The gateway seals what was seen with the upstream_error flag (incomplete) and the model string
+// already reported. That receipt counts: a third party contests with it, the caller's next sample (YES) is dropped, and the cut
+// answer opens as "unclear" whatever its partial text says. A provider's own error (no model string) still fails the policy.
+{
+  const third = kit.K.prover;
+  const qid4 = BigInt("0x" + randomBytes(6).toString("hex"));
+  const question4 = pda(R, 'question', operator.publicKey, u64(qid4));
+  const req4 = sha(Buffer.from('fixed question 4: did the upgrade pass?'));
+  const open4 = await slotNow();
+  await ch.send([ixOf(R, 'create_question', { id: qid4, request_commit: req4, model_hash: modelHash, min_grade: 0, min_witnesses: 0, open_slot: open4, challenge_slots: CHALLENGE, marker_a: 'YES', marker_b: 'NO' }, { creator: operator.publicKey, question: question4, system_program: SystemProgram.programId })], [operator]);
+  const revealCaller = pda(R, 'reveal', question4, submitter.publicKey);
+  const revealThird = pda(R, 'reveal', question4, third.publicKey);
+  await ch.send([ixOf(R, 'open_reveal', {}, { submitter: submitter.publicKey, question: question4, reveal: revealCaller, system_program: SystemProgram.programId })], [submitter]);
+  await ch.send([ixOf(R, 'open_reveal', {}, { submitter: third.publicKey, question: question4, reveal: revealThird, system_program: SystemProgram.programId })], [third]);
+  await kit.waitSlot(open4 + 5n);
+  const n4 = await slotNow();
+  const CUT = 1 | 2 | 4 | 32; // streamed, salted, published, upstream_error: flags 39, what the gateway seals for a dropped stream
+  const cutNo = Buffer.from(JSON.stringify({ body: { text: 'NO' }, incomplete: true, status: 200, v: 1 })); // the partial text even says NO
+  const provErr = Buffer.from(JSON.stringify({ body: { error: { type: 'overloaded_error' } }, status: 529, v: 1 }));
+  const E = await sealedBatch([
+    { after_slot: n4 - 4n, request_commit: req4, response_commit: respCommit(salt, provErr), model_reported: '', flags: 2 | 4 | 32 }, // 0: the provider's own error: no model string
+    { after_slot: n4 - 3n, request_commit: req4, response_commit: respCommit(salt, cutNo), model_reported: MODEL, flags: CUT },       // 1: the caller's first sample, cut on NO
+    { after_slot: n4 - 1n, request_commit: req4, response_commit: respCommit(salt, yes), model_reported: MODEL, flags: PUB },        // 2: the caller's next sample: YES
+  ]);
+  const proofsE = await receiptsOf(E.w);
+  const submit4 = (i, who, reveal) => ch.send([ixOf(R, 'submit', { salt, receipt: bytesOf(E.w, i), proof: proofsE[i].proof, epoch_proof: null }, { submitter: who.publicKey, question: question4, reveal, ...verifyAccounts })], [who], { cu: 600_000 });
+  const contest4 = (i, who) => ch.send([ixOf(R, 'contest', { receipt: bytesOf(E.w, i), proof: proofsE[i].proof, epoch_proof: null }, { contester: who.publicKey, question: question4, ...verifyAccounts })], [who], { cu: 600_000 });
+  const stage4 = (who, reveal, bytes) => ch.send([ixOf(R, 'stage', { offset: 0, bytes }, { submitter: who.publicKey, reveal })], [who]);
+  const read4 = () => acct(R, 'question', question4);
+  assert.equal(sdk.decodeReceipt(new Uint8Array(bytesOf(E.w, 1))).flags, 39);
+
+  await stage4(submitter, revealCaller, yes);
+  await submit4(2, submitter, revealCaller);
+  let q4 = await read4();
+  assert.equal(q4.answer, 1);
+  step('A2-22 residual: the caller cut its first stream and opened its next sample, YES', { after_slot: q4.after_slot });
+  step('A2-22 residual: a provider error (no model string) fails the model policy', { error: await expectFail(() => contest4(0, third), 'Policy') });
+  await contest4(1, third);
+  q4 = await read4();
+  assert.deepEqual([q4.answer, q4.shown, Buffer.from(q4.leaf).toString('hex')], [0, true, Buffer.from(await sdk.leafOf(new Uint8Array(bytesOf(E.w, 1)))).toString('hex')]);
+  step('A2-22 residual: a third party contested with the cut receipt (flags 39): the YES is dropped', { after_slot: q4.after_slot });
+  step('A2-22 residual: the later YES cannot come back', { error: await expectFail(() => submit4(2, submitter, revealCaller), 'NotEarlier') });
+  await kit.waitSlot(BigInt(q4.window_from_slot) + CHALLENGE + 1n);
+  step('A2-22 residual: no finalize until the cut answer is opened', { error: await expectFail(() => finalize(question4), 'Unopened') });
+  await stage4(third, revealThird, cutNo);
+  await submit4(1, third, revealThird);
+  q4 = await read4();
+  assert.equal(q4.answer, 3);
+  step('A2-22 residual: the cut answer opens as unclear, although its partial text says NO', { answer: q4.answer });
+  await kit.waitSlot(BigInt(q4.window_from_slot) + CHALLENGE + 1n);
+  await finalize(question4);
+  q4 = await read4();
+  assert.deepEqual([q4.answer, q4.final_], [3, true]);
+  step('A2-22 residual: final answer is unclear: cutting the stream did not buy the caller its YES', { answer: 'unclear' });
 }
 
 // ---------------- resolver, a fault inside the challenge window (notary_status by CPI at finalize)

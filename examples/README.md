@@ -8,7 +8,7 @@ data, never from the receipt it was handed.
 |---|---|---|
 | bounty | `program/programs/consumer` (program part) | escrow for a fixed question: the earliest sealed answer decides (submit, contest, finish after a challenge window); it pays the claimer whose own tab paid the call, only if that first answer is the expected verdict |
 | agent treasury | `examples/programs/treasury` | an agent spends only when the named model, asked the exact request fixed in the proposal (`request_commit`, required), wrote `APPROVE <spend_id> <recipient> <lamports>` after the spend was filed; the response is staged on chain and checked against `response_commit` |
-| question resolver | `examples/programs/resolver` | a fixed request (known `request_commit`, caller-chosen salt) answered after `open_slot`; only **published** receipts count (their text is in the Register, so anyone can open them); the earliest one wins: `submit` opens a receipt with its text, `contest` lets a third party show an earlier receipt with no text, and nothing is final while the earliest receipt shown is unopened; at `finalize`, after the challenge window since the last change, the program asks `apostille::notary_status` by CPI: a notary faulted at or before the answer's batch voids it and the question reopens, otherwise the answer is final |
+| question resolver | `examples/programs/resolver` | a fixed request (known `request_commit`, caller-chosen salt) answered after `open_slot`; only **published** receipts count (their text is in the Register, so anyone can open them), including a published answer that is incomplete because its stream was cut (it opens as "unclear"); the earliest one wins: `submit` opens a receipt with its text, `contest` lets a third party show an earlier receipt with no text, and nothing is final while the earliest receipt shown is unopened; at `finalize`, after the challenge window since the last change, the program asks `apostille::notary_status` by CPI: a notary faulted at or before the answer's batch voids it and the question reopens, otherwise the answer is final |
 
 Build: `anchor build` here (depends on `../program/programs/apostille` with the `cpi` feature). Unit tests: `cargo test`.
 On chain: `zsh test/chain.sh start && node test/e2e.mjs; zsh test/chain.sh stop` (devx ports 46899…, the program's quick build, a
@@ -20,7 +20,10 @@ Grade B lab notary from the verifier part's DrillKit, batches posted by its batc
 - resolver, the caller who opens only the answer it likes (audit2 A2-22): the earliest published answer on chain is NO, the caller
   opens its later YES; a third party shows the earlier receipt without any text (`contest`), the YES is dropped, `finalize` refuses
   while that receipt is unopened, the third party opens it from the public text, and NO becomes final; an even earlier unpublished
-  call counts for nobody; a second question whose notary is faulted
+  call counts for nobody;
+- resolver, the caller who cuts its own stream on an answer it dislikes (A2-22 residual): the cut receipt (published,
+  `upstream_error`, model string present) counts, a third party contests with it, the caller's next sample is dropped, the cut answer
+  opens as unclear whatever its partial text says and becomes final; a provider's own error (no model string) fails the policy; a second question whose notary is faulted
   inside the window (a real `prove_omission`) is voided at finalize and reopens, while the first question, answered from a batch
   before the fault seq, becomes final;
 - the SDK on the program's real return data: `decodeVerifyResult` (version 2), `decodeNotaryStatus` (version 1) and `verifyOnChain`
