@@ -1,6 +1,6 @@
 // Recipe: Anthropic TypeScript/JavaScript SDK. Nothing Apostille-specific in the code: the SDK reads ANTHROPIC_BASE_URL.
-//   npx apostille wrap --gateway https://api.apostille.ai --tab <token> -- node anthropic-sdk.mjs
-// or set ANTHROPIC_BASE_URL=https://api.apostille.ai/anthropic yourself and pass the tab in a header (below).
+//   npx apostille wrap --gateway https://<gateway> --tab <token> -- node anthropic-sdk.mjs
+// or set ANTHROPIC_BASE_URL=https://<gateway>/anthropic yourself and pass the tab in a header (below).
 import Anthropic from "@anthropic-ai/sdk";
 
 const client = new Anthropic({

@@ -1,5 +1,5 @@
 // Recipe: OpenAI JavaScript SDK (Chat Completions and Responses). The SDK reads OPENAI_BASE_URL.
-//   OPENAI_BASE_URL=https://api.apostille.ai/openai/v1   (or the /t/<token>/openai/v1 form when you cannot add headers)
+//   OPENAI_BASE_URL=https://<gateway>/openai/v1   (or the /t/<token>/openai/v1 form when you cannot add headers)
 import OpenAI from "openai";
 
 const client = new OpenAI({

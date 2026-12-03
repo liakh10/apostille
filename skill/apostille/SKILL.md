@@ -19,16 +19,16 @@ Receipts are anchored on Solana in Merkle batches and co-signed by witnesses.
 
 ## When to seal
 Seal every model answer you will publish (a post, a report, a public claim) or hand to a program that acts on it. Then attach the
-receipt link to the claim: `https://apostille.ai/r/<id>`. One receipt per answer you quote.
+receipt link to the claim: `https://<site>/r/<id>`. One receipt per answer you quote.
 
 With the Apostille MCP server connected, call `seal_call` (provider, model, prompt). It returns the answer, the receipt id, the link
 and the salt. Keep the salt with your notes if you may need to prove the exact text later; do not publish it unless you choose to
 publish the content.
 
-Without MCP, set the base URL once (any of these, the caller's own provider key stays as it is):
-- `npx apostille wrap --gateway https://api.apostille.ai --tab <token> -- <command>`
-- Claude Code: `ANTHROPIC_BASE_URL=https://api.apostille.ai/anthropic`, `ANTHROPIC_CUSTOM_HEADERS="Apostille-Tab: <token>"`
-- OpenAI clients: `OPENAI_BASE_URL=https://api.apostille.ai/openai/v1`
+Without MCP, set the base URL once (any of these, the caller's own provider key stays as it is); `https://<gateway>` stands for the gateway address, which is not public yet:
+- `npx apostille wrap --gateway https://<gateway> --tab <token> -- <command>`
+- Claude Code: `ANTHROPIC_BASE_URL=https://<gateway>/anthropic`, `ANTHROPIC_CUSTOM_HEADERS="Apostille-Tab: <token>"`
+- OpenAI clients: `OPENAI_BASE_URL=https://<gateway>/openai/v1`
 and read the `Apostille-Id` response header.
 
 ## When to verify

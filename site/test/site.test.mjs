@@ -301,7 +301,8 @@ test('lab: refuses without a key or with another model; never echoes the provide
 
 test('ship: the build inputs are not served (removed by the last build step on Vercel only), what the functions load stays', () => {
   const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
-  assert.match(cfg.buildCommand, /^node site\/build\.mjs && node site\/prune\.mjs --after-build$/);
+  // devx's step (llms.txt and the skill from config.js) runs between the page build and the prune, which removes docs-src
+  assert.match(cfg.buildCommand, /^node site\/build\.mjs && node docs-src\/publish\.mjs && node site\/prune\.mjs --after-build$/);
   const pruned = f => PRUNE.some(p => f === p || f.startsWith(p + '/')) || /^[^/]+\.md$/.test(f) || /^reports\/[^/]+\.md$/.test(f);
   for (const raw of ['CONTRACT.md', 'CHANGELOG.md', 'site/build.mjs', 'site/publish-filter.mjs', 'site/prune.mjs', 'audit/findings.json', 'audit2/REPORT.md', 'fuzz/reports/fuzz.md']) assert.ok(pruned(raw), `${raw} would be served`);
   for (const fn of Object.values(cfg.functions)) for (const g of String(fn.includeFiles || '').replace(/[{}]/g, '').split(',').filter(Boolean)) assert.ok(!pruned(g.split('*')[0].replace(/\/$/, '')) && !pruned(g), `${g} is removed after the build`);

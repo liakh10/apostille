@@ -9,25 +9,28 @@ byte, plus an `Apostille-Id` header. The receipt is at `/r/<id>`; its batch land
 co-signed by witnesses. Every snippet on this page is a file in `recipes/` that `cd recipes && npm test` runs against a real local
 gateway (Grade B lab, mock provider), and every receipt it produces is verified with `@apostille/sdk`.
 
+In this file `https://<gateway>` stands for the gateway base URL (`API_BASE` in `config.js`) and `https://<site>` for the site's own
+address; the published pages, `/llms.txt` and the skill fill both in from `config.js` at build time (`docs-src/publish.mjs`).
+
 ## Base URL
 
 | Client | Setting | Notes |
 |---|---|---|
-| Anthropic SDKs, Claude Code | `ANTHROPIC_BASE_URL=https://api.apostille.ai/anthropic` | the bare origin works too |
-| OpenAI SDKs | `OPENAI_BASE_URL=https://api.apostille.ai/openai/v1` | Chat Completions and Responses |
-| Google | `https://api.apostille.ai/google` | `generateContent` and the OpenAI-compatible path |
-| xAI | `https://api.apostille.ai/xai/v1` | Chat Completions |
-| OpenRouter | `https://api.apostille.ai/openrouter/v1` | the receipt records the routed provider it reports |
+| Anthropic SDKs, Claude Code | `ANTHROPIC_BASE_URL=https://<gateway>/anthropic` | the bare origin works too |
+| OpenAI SDKs | `OPENAI_BASE_URL=https://<gateway>/openai/v1` | Chat Completions and Responses |
+| Google | `https://<gateway>/google` | `generateContent` and the OpenAI-compatible path |
+| xAI | `https://<gateway>/xai/v1` | Chat Completions |
+| OpenRouter | `https://<gateway>/openrouter/v1` | the receipt records the routed provider it reports |
 | Vercel AI SDK, Eliza | `…/anthropic/v1` or `…/openai/v1` | these clients expect `/v1` in the base URL |
 
 Your tab rides in a header, `Apostille-Tab: <token>`, or in the path when a client cannot add headers:
-`https://api.apostille.ai/t/<token>/openai/v1`. Prefer the header: paths end up in logs.
+`https://<gateway>/t/<token>/openai/v1`. Prefer the header: paths end up in logs.
 
 One command sets all of it for any program:
 
 ```sh
-npx apostille wrap --gateway https://api.apostille.ai --tab "$APOSTILLE_TAB" -- python my_agent.py
-npx apostille env  --gateway https://api.apostille.ai --tab "$APOSTILLE_TAB"   # prints export lines instead
+npx apostille wrap --gateway https://<gateway> --tab "$APOSTILLE_TAB" -- python my_agent.py
+npx apostille env  --gateway https://<gateway> --tab "$APOSTILLE_TAB"   # prints export lines instead
 ```
 
 `wrap` sets `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`, `OPENAI_BASE_URL`, `OPENAI_API_BASE`, `GOOGLE_GEMINI_BASE_URL`,
@@ -36,7 +39,7 @@ npx apostille env  --gateway https://api.apostille.ai --tab "$APOSTILLE_TAB"   #
 ## Claude Code
 
 ```sh
-export ANTHROPIC_BASE_URL=https://api.apostille.ai/anthropic
+export ANTHROPIC_BASE_URL=https://<gateway>/anthropic
 export ANTHROPIC_CUSTOM_HEADERS="Apostille-Tab: $APOSTILLE_TAB"
 claude
 ```
@@ -46,7 +49,7 @@ receipt verifies.
 
 ## Cursor and other OpenAI-compatible tools
 
-Settings → Models → Override OpenAI Base URL: `https://api.apostille.ai/t/<token>/openai/v1`, keep your OpenAI key. Cursor cannot
+Settings → Models → Override OpenAI Base URL: `https://<gateway>/t/<token>/openai/v1`, keep your OpenAI key. Cursor cannot
 add headers, so the token is in the path. Tested with a streamed Chat Completions request in the same file; a broken token is refused
 before anything goes to the provider.
 
@@ -96,7 +99,7 @@ const { data, response } = await client.chat.completions
 ```js
 import { generateText } from "ai";
 import { createAnthropic } from "@ai-sdk/anthropic";
-const anthropic = createAnthropic({ baseURL: "https://api.apostille.ai/anthropic/v1", headers: { "Apostille-Tab": token } });
+const anthropic = createAnthropic({ baseURL: "https://<gateway>/anthropic/v1", headers: { "Apostille-Tab": token } });
 const r = await generateText({ model: anthropic("claude-haiku-5-5"), prompt: "Is 7919 prime?" });
 console.log(r.response.headers["apostille-id"]);
 ```
@@ -127,8 +130,8 @@ find your receipts with `GET /v1/receipts?tab=<your tab>`.
 elizaOS `@elizaos/plugin-anthropic` 2.x reads `ANTHROPIC_BASE_URL` and expects `/v1` in it; it cannot add headers, so use the path form:
 
 ```sh
-ANTHROPIC_BASE_URL=https://api.apostille.ai/t/<token>/anthropic/v1
-OPENAI_BASE_URL=https://api.apostille.ai/t/<token>/openai/v1      # @elizaos/plugin-openai
+ANTHROPIC_BASE_URL=https://<gateway>/t/<token>/anthropic/v1
+OPENAI_BASE_URL=https://<gateway>/t/<token>/openai/v1      # @elizaos/plugin-openai
 ```
 
 Tested through the same client the plugin uses (`@ai-sdk/anthropic` with that base URL).
@@ -193,7 +196,7 @@ deposit it has reserved.
 
 ```js
 import { ApostilleClient, verifyBundle } from "@apostille/sdk";
-const client = new ApostilleClient({ api: "https://apostille.ai/v1", programId: PROGRAM_ID, domain: MAINNET_DOMAIN });
+const client = new ApostilleClient({ api: "https://<site>/v1", programId: PROGRAM_ID, domain: MAINNET_DOMAIN });
 const r = await client.verify(id, { salt, request, response });   // fetch, then check everything locally
 console.log(r.ok, r.level, r.checks);
 ```
@@ -218,7 +221,7 @@ npx apostille receipt <id> · stats · census --window day|week|all
 claude mcp add apostille -- npx apostille mcp          # stdio; seal_call needs APOSTILLE_GATEWAY, APOSTILLE_TAB and your provider key
 ```
 
-Hosted, read-only: `https://apostille.ai/mcp` (Streamable HTTP). Tools: `verify_receipt`, `get_receipt`, `seal_call`, `my_tab`,
+Hosted, read-only: `https://<site>/mcp` (Streamable HTTP). Tools: `verify_receipt`, `get_receipt`, `seal_call`, `my_tab`,
 `register_feed`, `get_stats`, `model_census`. The hosted server holds no keys, so it lists the read tools only. The Claude skill
 (`skill/apostille.zip`) tells an agent to seal every answer it will post and to attach the receipt link.
 
