@@ -87,6 +87,45 @@ test("while DOMAIN is empty, no devx file that is published or copied by users n
   assert.deepEqual(hits, [], "these files name a domain that is not ours");
 });
 
+test("nothing published tells anyone to run or install a package from npm under a name that is not ours", () => {
+  // the npm package `apostille` is another project's and no @apostille scope is ours: the CLI runs from our repository
+  // (npx github:liakh10/apostille …), the SDK installs from the release URL as @apostille-sol/sdk
+  const BAD = [
+    [/npx\s+(?:-y\s+|--yes\s+)?apostille(?![\w/:.-])/, "npx apostille"],
+    [/["']apostille["']\s*,\s*["']mcp["']/, 'args ["apostille", "mcp"]'],
+    [/(?:npm|pnpm|yarn|bun)\s+(?:i|install|add|dlx|x)\s+(?:-g\s+|--global\s+|-D\s+)*@?apostille(?![\w-]*-sol)[\w/@.-]*/, "an npm install of apostille / @apostille/…"],
+    [/(?:pnpm dlx|bunx|yarn dlx)\s+apostille(?![\w/:.-])/, "dlx apostille"],
+    [/@apostille\//, "the @apostille/ scope"],
+  ];
+  // published by the site build (the root pages, docs/, ui/), by this part (llms.txt, the skill, openapi), and the sources they come from
+  const roots = ["llms.txt", "skill/apostille", "docs-src", "site/pages", "site/docs", "ui", "docs", "api/v1/openapi.json", "api/mcp.mjs", "mcp", "cli", "sdk/src", "sdk/dist", "sdk/package.json", "recipes", "examples/README.md", "README.md", "CHANGELOG.md", "package.json",
+    ...fs.readdirSync(ROOT).filter((f) => f.endsWith(".html"))];
+  const skip = /(^|\/)(node_modules|\.venv|target|\.data|__pycache__|test|fonts)(\/|$)|package-lock\.json$|\.(png|jpg|ttf|woff2?|zip|tgz)$/;
+  const hits = [];
+  const walk = (p) => {
+    const f = path.join(ROOT, p);
+    if (!fs.existsSync(f) || skip.test(p)) return;
+    if (fs.statSync(f).isDirectory()) return fs.readdirSync(f).forEach((e) => walk(path.posix.join(p, e)));
+    const text = fs.readFileSync(f, "utf8");
+    for (const [re, what] of BAD) if (re.test(text)) hits.push(`${p}: ${what}`);
+  };
+  roots.forEach(walk);
+  assert.deepEqual(hits, []);
+  // the same for what the Vercel build writes, and inside the zip
+  const { files } = outputs({ root: ROOT, env: { VERCEL: "1", VERCEL_PROJECT_PRODUCTION_URL: "apostille-sol.vercel.app" } });
+  for (const [p, buf] of Object.entries(files)) for (const [re, what] of BAD) assert.ok(!re.test(buf.toString("latin1")), `${p}: ${what}`);
+  // and the forms that do work are the ones given
+  assert.match(llms, /npx github:liakh10\/apostille <command>/);
+  assert.match(llms, /npm install https:\/\/github\.com\/liakh10\/apostille\/raw\/main\/sdk\/release\/apostille-sol-sdk-[\d.]+\.tgz/);
+  assert.match(md, /npx github:liakh10\/apostille /);
+  assert.match(read("developers.html"), /"args": \["-y", "github:liakh10\/apostille", "mcp"\]/);
+  // the patterns themselves catch the dangerous forms and pass the safe ones
+  for (const bad of ["npx apostille verify x", "npx -y apostille mcp", '"args": ["-y", "apostille", "mcp"]', "npm i @apostille/sdk", "npm install apostille", "npm install -g apostille", "pnpm add @apostille/sdk", 'from "@apostille/sdk"'])
+    assert.ok(BAD.some(([re]) => re.test(bad)), `not caught: ${bad}`);
+  for (const good of ["npx github:liakh10/apostille verify x", "npx -y github:liakh10/apostille mcp", "npm install https://github.com/liakh10/apostille/raw/main/sdk/release/apostille-sol-sdk-0.1.0.tgz", 'from "@apostille-sol/sdk"', "claude mcp add apostille -- npx -y github:liakh10/apostille mcp"])
+    assert.ok(!BAD.some(([re]) => re.test(good)), `wrongly caught: ${good}`);
+});
+
 test("copy rules: no em dashes, no 'lied' claims, scope stated, English only", () => {
   for (const [name, s] of [["SKILL.md", md], ["llms.txt", llms]]) {
     assert.ok(!s.includes("—"), `${name}: em dash`);

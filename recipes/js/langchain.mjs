@@ -1,7 +1,7 @@
-// Recipe: LangChain.js. ChatAnthropic takes the gateway as anthropicApiUrl; a recording fetch from @apostille/sdk collects receipt ids.
+// Recipe: LangChain.js. ChatAnthropic takes the gateway as anthropicApiUrl; a recording fetch from the Apostille SDK collects receipt ids.
 import { ChatAnthropic } from "@langchain/anthropic";
 import { ChatOpenAI } from "@langchain/openai";
-import { receiptRecorder } from "../../sdk/dist/index.js"; // in your project: import { receiptRecorder } from "@apostille/sdk"
+import { receiptRecorder } from "../../sdk/dist/index.js"; // in your project: import { receiptRecorder } from "@apostille-sol/sdk"
 
 const rec = receiptRecorder();
 const headers = process.env.APOSTILLE_TAB ? { "Apostille-Tab": process.env.APOSTILLE_TAB } : undefined;

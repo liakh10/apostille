@@ -221,7 +221,7 @@ async function sealCall(args, backend) {
     throw new ToolError(
       canReserve
         ? "the tab's reservation for this notary could not be placed (HTTP 402 tab_reserve after one reserve round): check the tab's free deposit"
-        : "HTTP 402 tab_reserve: this notary holds no reservation on the tab yet. Run `apostille tab reserve --payer <keypair> --rpc <url>` once after opening or topping up the tab, or set APOSTILLE_PAYER, APOSTILLE_RPC and APOSTILLE_DOMAIN on this server so it does it itself",
+        : "HTTP 402 tab_reserve: this notary holds no reservation on the tab yet. Run `npx github:liakh10/apostille tab reserve --payer <keypair> --rpc <url>` once after opening or topping up the tab, or set APOSTILLE_PAYER, APOSTILLE_RPC and APOSTILLE_DOMAIN on this server so it does it itself",
     );
   const h = sdk.readApostilleHeaders(res.headers);
   const text = await res.text();

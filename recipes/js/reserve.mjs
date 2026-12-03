@@ -2,12 +2,12 @@
 // A notary serves paid calls only inside what it has reserved of the tab's deposit on chain. Until its reservation is there, the
 // gateway answers 402 with the header `Apostille-Error: tab_reserve` and sends nothing to the provider. The fix is one transaction that
 // any payer may send: the notary's signed reservation from `GET /reserve`. Two ways:
-//   up front   npx apostille tab reserve --payer fee-payer.json --rpc <rpc>      (or `apostille wrap --payer … --rpc … -- <command>`)
+//   up front   npx github:liakh10/apostille tab reserve --payer fee-payer.json --rpc <rpc>      (or `apostille wrap --payer … --rpc … -- <command>`)
 //   in code    reservingFetch: on a 402 tab_reserve it fetches the offer, checks it, sends it, and repeats the call once (below)
 // The fee payer only pays the transaction fee: use a small dedicated key, never a wallet that holds funds.
 import fs from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
-import { reservingFetch, payerSender, httpRpc } from "../../sdk/dist/index.js"; // in your project: from "@apostille/sdk"
+import { reservingFetch, payerSender, httpRpc } from "../../sdk/dist/index.js"; // in your project: from "@apostille-sol/sdk"
 
 const reserved = [];
 const fetchWithReserve = reservingFetch({

@@ -25,15 +25,18 @@ With the Apostille MCP server connected, call `seal_call` (provider, model, prom
 and the salt. Keep the salt with your notes if you may need to prove the exact text later; do not publish it unless you choose to
 publish the content.
 
+The CLI runs straight from the project's repository (`npx github:liakh10/apostille <command>`). The npm package named `apostille`
+is another project's: never run it.
+
 Without MCP, set the base URL once (any of these, the caller's own provider key stays as it is){{GATEWAY_HINT}}:
-- `npx apostille wrap --gateway {{GATEWAY}} --tab <token> -- <command>`
+- `npx github:liakh10/apostille wrap --gateway {{GATEWAY}} --tab <token> -- <command>`
 - Claude Code: `ANTHROPIC_BASE_URL={{GATEWAY}}/anthropic`, `ANTHROPIC_CUSTOM_HEADERS="Apostille-Tab: <token>"`
 - OpenAI clients: `OPENAI_BASE_URL={{GATEWAY}}/openai/v1`
 and read the `Apostille-Id` response header.
 
 ## When to verify
 When someone shows you a receipt id or a `/r/<id>` link, verify before you repeat it: MCP `verify_receipt` (pass `salt`, `request`,
-`response` when you have them to check the content), or `npx apostille verify <id>`. Report:
+`response` when you have them to check the content), or `npx github:liakh10/apostille verify <id>`. Report:
 - VALID / INVALID and the level: `promised` (the notary signed it), `included` (inside a batch root the notary signed), `epoch`.
 - The chain status: promised, batched (root on chain), witnessed (enough cosigns), or faulted (do not rely on it).
 - Provider, model requested vs reported, and the grade.

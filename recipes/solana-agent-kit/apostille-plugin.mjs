@@ -5,7 +5,7 @@
 // Config on the agent: ANTHROPIC_API_KEY or OPENAI_API_KEY (your own), APOSTILLE_GATEWAY, APOSTILLE_TAB (a tab token),
 // APOSTILLE_API (public /v1, optional), APOSTILLE_SITE (for receipt links), APOSTILLE_PROGRAM_ID, APOSTILLE_DOMAIN (cluster genesis hash).
 import { z } from "zod";
-import * as sdk from "../../sdk/dist/index.js"; // in your project: import * as sdk from "@apostille/sdk"
+import * as sdk from "../../sdk/dist/index.js"; // in your project: import * as sdk from "@apostille-sol/sdk"
 
 const cfg = (agent, k) => agent?.config?.[k] ?? process.env[k];
 

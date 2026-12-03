@@ -163,7 +163,7 @@ test("seal_call on a fresh tab: 402 tab_reserve → the notary's reservation is 
     // no payer configured: a clear instruction, nothing sent
     let r = await call(base);
     assert.equal(r.isError, true);
-    assert.match(r.content[0].text, /HTTP 402 tab_reserve: .* `apostille tab reserve --payer/);
+    assert.match(r.content[0].text, /HTTP 402 tab_reserve: .* `npx github:liakh10\/apostille tab reserve --payer/);
     assert.equal(chain.state.sent, 0);
     // with APOSTILLE_PAYER + APOSTILLE_RPC + APOSTILLE_DOMAIN (configFromEnv names): reserve, then the answer
     const cfg = configFromEnv({ APOSTILLE_GATEWAY: g.url, APOSTILLE_TAB: token, APOSTILLE_DOMAIN: LAB_DOMAIN, APOSTILLE_RPC: chain.url, APOSTILLE_PAYER: payerFile, ANTHROPIC_API_KEY: FAKE_KEY });

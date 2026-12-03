@@ -32,7 +32,7 @@ Internal Affairs' runner (`ia/adapters/apostille.mjs`, repo liakh10/ia); this pa
 
 ## Verify
 ```js
-import * as sdk from "@apostille/sdk";
+import * as sdk from "@apostille-sol/sdk";
 const b = sdk.toBundle({ ...stored, head: null, proof: null }, PROGRAM_ID);           // from the transcript alone
 await sdk.verifyBundle(b, { programId: PROGRAM_ID, reveal: { salt, request, response } }); // level "promised", both commits checked
 const view = await (await fetch(`${base}/r/${id}`)).json();                            // after the batch closes

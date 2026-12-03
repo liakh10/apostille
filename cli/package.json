@@ -1,5 +1,6 @@
 {
-  "name": "apostille",
+  "name": "@apostille-sol/cli",
+  "private": true,
   "version": "0.1.0",
   "description": "Apostille CLI: verify AI-call receipts, wrap any command so its AI calls are sealed, make tab tokens.",
   "type": "module",

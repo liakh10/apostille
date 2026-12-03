@@ -2,7 +2,7 @@
 // One LIVE run (not in `npm test`): APOSTILLE_LIVE=1 node recipes/live.mjs
 // A local gateway (Grade B lab, real Anthropic upstream, the lab budget guard with this part's $2/day cap and the shared ledger), the
 // Anthropic JS and Python recipes with the owner's key (read from ~/.config/anthropic/api_key into the child env, never printed), every
-// receipt verified with @apostille/sdk up to the notary's signed head. Cheapest exact model only.
+// receipt verified with the Apostille SDK up to the notary's signed head. Cheapest exact model only.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

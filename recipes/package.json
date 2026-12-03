@@ -1,5 +1,5 @@
 {
-  "name": "@apostille/recipes",
+  "name": "@apostille-sol/recipes",
   "version": "0.1.0",
   "private": true,
   "description": "Tested integration recipes: each one runs against a local gateway (Grade B lab, mock upstream) in `npm test`.",

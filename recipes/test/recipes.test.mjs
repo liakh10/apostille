@@ -1,5 +1,5 @@
 // Every recipe runs once against a real local gateway (Grade B lab, open mode) whose upstream is the gateway's mock provider and whose
-// clock reads a mock RPC. Each call must come back with an Apostille-Id whose receipt verifies with @apostille/sdk, first as a promise
+// clock reads a mock RPC. Each call must come back with an Apostille-Id whose receipt verifies with the Apostille SDK, first as a promise
 // and, after the batch closes, inside the notary's signed head. No real provider is called; the provider key is a dummy.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";

@@ -1,24 +1,37 @@
 {
-  "name": "@apostille/sdk",
+  "name": "@apostille-sol/sdk",
   "version": "0.1.0",
-  "description": "Apostille SDK: verify AI-call receipts offline (leaf, promise, batch proof, signed head, salted commits), decode receipts, make tab tokens, point any AI client at the gateway with one env helper.",
+  "description": "Apostille SDK: verify AI-call receipts offline and against Solana, decode verify return data, tab and reserve instructions, tab tokens, env helper. Not on npm yet: install from the release tarball in this repository.",
   "type": "module",
   "license": "Apache-2.0",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
     "./package.json": "./package.json"
   },
-  "files": ["dist", "README.md"],
+  "files": [
+    "dist"
+  ],
   "sideEffects": false,
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.json",
     "test": "npm run build && node --test test/",
-    "sync-idl": "node scripts/sync-idl.mjs"
+    "sync-idl": "node scripts/sync-idl.mjs",
+    "pack": "npm run build && rm -f release/*.tgz && npm pack --pack-destination release"
   },
   "devDependencies": {
     "typescript": "5.9.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/liakh10/apostille.git",
+    "directory": "sdk"
   }
 }

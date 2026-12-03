@@ -1,4 +1,4 @@
-// /r/:id: the stamp for one receipt, every check run in the browser with @apostille/sdk, the full record, the published
+// /r/:id: the stamp for one receipt, every check run in the browser with the Apostille SDK, the full record, the published
 // content (opt-in), a reveal form for the caller's salt, and share actions (link, X, card image, bundle JSON).
 import { verifyBundle, requestCommit, responseCommit, parseStrictJson } from '/sdk/dist/index.js';
 import { receipt, notaries } from './data.js';

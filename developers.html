@@ -40,6 +40,7 @@
 <div class="doc">
 <aside>
   <span class="k">Developers</span>
+  <a href="#install">Install</a>
   <a href="#base-url">Base URL</a>
   <a href="#claude-code">Claude Code and Cursor</a>
   <a href="#tabs">Tabs and tokens</a>
@@ -54,6 +55,13 @@
 <article class="prose">
 <h1>One setting, then every call is sealed</h1>
 <p>Point an OpenAI- or Anthropic-compatible client at the gateway, add your tab token, and keep your own provider key. The response comes back byte for byte, with an <code>Apostille-Id</code> header; the receipt is at <code>/r/&lt;id&gt;</code> after the last byte, and its batch lands on Solana within a few hundred slots.</p>
+
+<h2 id="install">Install<a class="anchor" href="#install" aria-label="Link to this section">#</a></h2>
+<p>Nothing of Apostille is on npm yet. <strong>The npm package named <code>apostille</code> belongs to another project: do not install or run it.</strong> Run the CLI and the MCP server straight from our repository, and install the SDK from the release file in it.</p>
+<div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>npx github:liakh10/apostille help      # the CLI, fetched from GitHub
+npm install https://github.com/liakh10/apostille/raw/main/sdk/release/apostille-sol-sdk-0.1.0.tgz</code></pre></div>
+<div class="code" data-lang="ts"><span class="code-lang">ts</span><button class="code-copy" type="button">Copy</button><pre><code>import { verifyBundle, ApostilleClient } from "@apostille-sol/sdk";   // the name the release file installs under</code></pre></div>
+<p>Or clone and use the files directly: <code>git clone https://github.com/liakh10/apostille</code>, run <code>node apostille/cli/apostille.js help</code> and import <code>./apostille/sdk/dist/index.js</code>. The SDK has no dependencies.</p>
 
 <h2 id="base-url">Base URL<a class="anchor" href="#base-url" aria-label="Link to this section">#</a></h2>
 <div class="table"><table>
@@ -83,15 +91,15 @@ export ANTHROPIC_CUSTOM_HEADERS="Apostille-Tab: $APOSTILLE_TAB"
 export ANTHROPIC_BASE_URL=https://&lt;gateway&gt;/t/$APOSTILLE_TAB
 
 # one command for a child process: sets the base URLs and the tab header for every provider
-npx apostille wrap --gateway https://&lt;gateway&gt; --tab "$APOSTILLE_TAB" -- claude</code></pre></div>
+npx github:liakh10/apostille wrap --gateway https://&lt;gateway&gt; --tab "$APOSTILLE_TAB" -- claude</code></pre></div>
 
 <h2 id="tabs">Tabs and tokens<a class="anchor" href="#tabs" aria-label="Link to this section">#</a></h2>
 <p>A tab is a SOL deposit held by the program. Each sealed call costs a fixed fee settled from it, capped per day; holders of 1,000,000 $APOSTILLE seal a daily quota free. The gateway never sees your wallet: you open the tab once, then a throwaway session key signs short-lived tab tokens. You can leave at any time; what is left returns after a notice window in slots. x402 agents can pay per call with an <code>upto</code> payment instead.</p>
-<div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>npx apostille tab session          # a new session key (file chmod 600); prints only the public key and its hash
-npx apostille tab open --owner &lt;wallet&gt; --id 0 --deposit &lt;lamports&gt; --cap &lt;lamports&gt;   # prints open_tab for your wallet to sign
-npx apostille tab token --tab &lt;tab address&gt; --expires &lt;slot&gt; --program-id &lt;program id&gt; --domain &lt;cluster genesis hash&gt;
-npx apostille tab reserve --payer fee-payer.json --rpc &lt;rpc&gt;     # once after open or top-up, see below
-npx apostille tab show &lt;tab address&gt; --rpc &lt;rpc&gt;                 # deposit, settled, what each notary holds, calls</code></pre></div>
+<div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>npx github:liakh10/apostille tab session          # a new session key (file chmod 600); prints only the public key and its hash
+npx github:liakh10/apostille tab open --owner &lt;wallet&gt; --id 0 --deposit &lt;lamports&gt; --cap &lt;lamports&gt;   # prints open_tab for your wallet to sign
+npx github:liakh10/apostille tab token --tab &lt;tab address&gt; --expires &lt;slot&gt; --program-id &lt;program id&gt; --domain &lt;cluster genesis hash&gt;
+npx github:liakh10/apostille tab reserve --payer fee-payer.json --rpc &lt;rpc&gt;     # once after open or top-up, see below
+npx github:liakh10/apostille tab show &lt;tab address&gt; --rpc &lt;rpc&gt;                 # deposit, settled, what each notary holds, calls</code></pre></div>
 <p>A token is <code>base64url(tab ‖ session_pubkey ‖ expires_slot ‖ signature)</code>, signed over <code>"APOSTILLE-TAB-2" ‖ program_id ‖ domain ‖ tab ‖ session_pubkey ‖ expires_slot</code>. The domain is the cluster's genesis hash, so a token works on one deployment and one cluster only.</p>
 
 <h3 id="reserve">The first paid call: reserve<a class="anchor" href="#reserve" aria-label="Link to this section">#</a></h3>
@@ -100,9 +108,9 @@ npx apostille tab show &lt;tab address&gt; --rpc &lt;rpc&gt;                 # d
 <li><code>GET https://&lt;gateway&gt;/reserve</code> with your tab token returns the notary's signed cumulative reservation (<code>reserved</code>, <code>generation</code>, <code>reserve_sig</code>; <code>needed: false</code> when it already holds enough).</li>
 <li>Send the program's <code>reserve</code> instruction with the Ed25519 instruction right before it. The SDK rebuilds the 131-byte message itself and checks the notary's signature before anything is sent.</li>
 </ol>
-<div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>npx apostille tab reserve --payer fee-payer.json --rpc &lt;rpc&gt;        # sends it; without --payer it prints the two instructions
-npx apostille wrap --payer fee-payer.json --rpc &lt;rpc&gt; -- &lt;command&gt;  # does it before starting the command</code></pre></div>
-<div class="code" data-lang="ts"><span class="code-lang">ts</span><button class="code-copy" type="button">Copy</button><pre><code>import { reservingFetch, payerSender, httpRpc } from "@apostille/sdk";
+<div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>npx github:liakh10/apostille tab reserve --payer fee-payer.json --rpc &lt;rpc&gt;        # sends it; without --payer it prints the two instructions
+npx github:liakh10/apostille wrap --payer fee-payer.json --rpc &lt;rpc&gt; -- &lt;command&gt;  # does it before starting the command</code></pre></div>
+<div class="code" data-lang="ts"><span class="code-lang">ts</span><button class="code-copy" type="button">Copy</button><pre><code>import { reservingFetch, payerSender, httpRpc } from "@apostille-sol/sdk";
 
 const fetchWithReserve = reservingFetch({ gateway, tabToken, programId, domain, send: payerSender({ rpc: httpRpc(RPC), payerSecretKey }) });
 const client = new Anthropic({ baseURL: gateway, fetch: fetchWithReserve, defaultHeaders: { "Apostille-Tab": tabToken } });</code></pre></div>
@@ -110,8 +118,8 @@ const client = new Anthropic({ baseURL: gateway, fetch: fetchWithReserve, defaul
 <p>Fees, caps, settles and the split are on <a href="/docs/fees">Fees and tabs</a>.</p>
 
 <h2 id="sdk">Verify with the SDK<a class="anchor" href="#sdk" aria-label="Link to this section">#</a></h2>
-<p><code>@apostille/sdk</code> verifies a receipt with no network: the receipt bytes, the leaf, the notary's promise (bound to the program id, the cluster, the notary, the batch place and the issue slot), the inclusion proof, the signed batch head, the epoch fold and, if you pass the salt and texts, both commits. The receipt page runs the same code in your browser.</p>
-<div class="code" data-lang="ts"><span class="code-lang">ts</span><button class="code-copy" type="button">Copy</button><pre><code>import { ApostilleClient, verifyBundle } from "@apostille/sdk";
+<p>The Apostille SDK verifies a receipt with no network: the receipt bytes, the leaf, the notary's promise (bound to the program id, the cluster, the notary, the batch place and the issue slot), the inclusion proof, the signed batch head, the epoch fold and, if you pass the salt and texts, both commits. The receipt page runs the same code in your browser.</p>
+<div class="code" data-lang="ts"><span class="code-lang">ts</span><button class="code-copy" type="button">Copy</button><pre><code>import { ApostilleClient, verifyBundle } from "@apostille-sol/sdk";
 
 const client = new ApostilleClient({ api: "/v1", programId: PROGRAM_ID, domain: MAINNET_DOMAIN });
 const r = await client.verify(id, { salt, request, response });   // fetch, then check everything locally
@@ -122,16 +130,16 @@ const res = await verifyBundle(bundle, { programId: PROGRAM_ID, domain: MAINNET_
 <p>Pass the program id and the cluster domain (the genesis hash; <code>MAINNET_DOMAIN</code> for mainnet): promises and heads are bound to one deployment on one cluster, and a bundle without them does not verify. The grade that counts is the notary's registered grade on chain, never the bits the receipt claims about itself; offline it reads <code>unverified</code> until you pass the registered one.</p>
 
 <h2 id="cli">CLI<a class="anchor" href="#cli" aria-label="Link to this section">#</a></h2>
-<div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>npx apostille verify &lt;id | bundle.json&gt; [--salt &lt;hex&gt; --request req.json --response res.json]
-npx apostille receipt &lt;id&gt;
-npx apostille stats
-npx apostille census --window day</code></pre></div>
+<div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>npx github:liakh10/apostille verify &lt;id | bundle.json&gt; [--salt &lt;hex&gt; --request req.json --response res.json]
+npx github:liakh10/apostille receipt &lt;id&gt;
+npx github:liakh10/apostille stats
+npx github:liakh10/apostille census --window day</code></pre></div>
 
 <h2 id="mcp">MCP server<a class="anchor" href="#mcp" aria-label="Link to this section">#</a></h2>
 <p>Tools: <code>verify_receipt</code>, <code>get_receipt</code>, <code>seal_call</code> (run a call through the gateway), <code>my_tab</code>, <code>register_feed</code>, <code>get_stats</code>, <code>model_census</code>. Over stdio with the CLI, or over Streamable HTTP at <code>/mcp</code>, where the hosted server holds no keys and lists the read tools only. With <code>APOSTILLE_PAYER</code>, <code>APOSTILLE_RPC</code> and <code>APOSTILLE_DOMAIN</code> set, the stdio server sends the reservation for a fresh tab itself. The Claude skill tells an agent to attach the receipt link to every public claim it makes from a model answer.</p>
 <div class="code" data-lang="json"><span class="code-lang">json</span><button class="code-copy" type="button">Copy</button><pre><code>{
   "mcpServers": {
-    "apostille": { "command": "npx", "args": ["-y", "apostille", "mcp"] }
+    "apostille": { "command": "npx", "args": ["-y", "github:liakh10/apostille", "mcp"] }
   }
 }</code></pre></div>
 

@@ -25,7 +25,7 @@ A notary serves paid calls only inside the part of your deposit it has **reserve
 Right after you open or top up a tab no reservation exists yet, and the first paid call answers `402` with the header `Apostille-Error: tab_reserve`. Nothing is sent to your provider. One transaction fixes it, and any payer may send it:
 
 1. `GET /reserve` on the gateway with your tab token returns the notary's signed reservation: the 131-byte reserve message on [The receipt, byte by byte](receipt.md).
-2. Send the program's `reserve` instruction with the Ed25519 check of that signature right before it. `npx apostille tab reserve` and the SDK's `reservingFetch` do both steps.
+2. Send the program's `reserve` instruction with the Ed25519 check of that signature right before it. `npx github:liakh10/apostille tab reserve` and the SDK's `reservingFetch` do both steps.
 
 With the gateway's defaults one reservation covers about 200 calls and the next one is offered when about 50 are left; the settler posts it together with its settles, so after the first one you do nothing. `402 tab_empty` means the deposit is used up or held by other notaries: top up. Holder-exempt calls need no reservation.
 

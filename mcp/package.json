@@ -1,5 +1,5 @@
 {
-  "name": "@apostille/mcp",
+  "name": "@apostille-sol/mcp",
   "version": "0.1.0",
   "private": true,
   "description": "Apostille MCP server: verify_receipt, get_receipt, seal_call, my_tab, register_feed (+ stats, census). Stdio and Streamable HTTP. No runtime dependencies.",

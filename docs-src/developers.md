@@ -7,10 +7,27 @@ description: One base URL per provider, tabs and tokens, the SDK, the CLI, the M
 Point an Anthropic- or OpenAI-compatible client at the gateway and keep your own provider key. The response comes back byte for
 byte, plus an `Apostille-Id` header. The receipt is at `/r/<id>`; its batch lands on Solana within a few hundred slots and is
 co-signed by witnesses. Every snippet on this page is a file in `recipes/` that `cd recipes && npm test` runs against a real local
-gateway (Grade B lab, mock provider), and every receipt it produces is verified with `@apostille/sdk`.
+gateway (Grade B lab, mock provider), and every receipt it produces is verified with the Apostille SDK.
 
 In this file `https://<gateway>` stands for the gateway base URL (`API_BASE` in `config.js`) and `https://<site>` for the site's own
 address; the published pages, `/llms.txt` and the skill fill both in from `config.js` at build time (`docs-src/publish.mjs`).
+
+## Install
+
+Nothing of Apostille is on npm yet. **The npm package named `apostille` belongs to another project: do not install or run it.** Run
+the CLI and the MCP server straight from this repository, and install the SDK from the release file in it:
+
+```sh
+npx github:liakh10/apostille help                         # the CLI (and `… mcp` for the MCP server), fetched from GitHub
+npm install https://github.com/liakh10/apostille/raw/main/sdk/release/apostille-sol-sdk-0.1.0.tgz
+```
+
+```js
+import { verifyBundle, ApostilleClient } from "@apostille-sol/sdk";   // the name the release file installs under
+```
+
+Or clone and use the files directly: `git clone https://github.com/liakh10/apostille && node apostille/cli/apostille.js help`,
+and import `./apostille/sdk/dist/index.js`. The SDK has no dependencies.
 
 ## Base URL
 
@@ -29,8 +46,8 @@ Your tab rides in a header, `Apostille-Tab: <token>`, or in the path when a clie
 One command sets all of it for any program:
 
 ```sh
-npx apostille wrap --gateway https://<gateway> --tab "$APOSTILLE_TAB" -- python my_agent.py
-npx apostille env  --gateway https://<gateway> --tab "$APOSTILLE_TAB"   # prints export lines instead
+npx github:liakh10/apostille wrap --gateway https://<gateway> --tab "$APOSTILLE_TAB" -- python my_agent.py
+npx github:liakh10/apostille env  --gateway https://<gateway> --tab "$APOSTILLE_TAB"   # prints export lines instead
 ```
 
 `wrap` sets `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`, `OPENAI_BASE_URL`, `OPENAI_API_BASE`, `GOOGLE_GEMINI_BASE_URL`,
@@ -110,7 +127,7 @@ console.log(r.response.headers["apostille-id"]);
 
 ```js
 import { ChatAnthropic } from "@langchain/anthropic";
-import { receiptRecorder } from "@apostille/sdk";
+import { receiptRecorder } from "@apostille-sol/sdk";
 const rec = receiptRecorder();
 const llm = new ChatAnthropic({ model: "claude-haiku-5-5", anthropicApiUrl: process.env.ANTHROPIC_BASE_URL,
   clientOptions: { fetch: rec.fetch, defaultHeaders: { "Apostille-Tab": token } } });
@@ -148,11 +165,11 @@ A tab is an on-chain deposit that pays the per-call fee; holders of 1,000,000 $A
 The gateway never sees your wallet: you open the tab once, then a throwaway session key signs short-lived tokens.
 
 ```sh
-npx apostille tab session                                  # ~/.config/apostille/session.json (chmod 600); prints the pubkey and its hash
-npx apostille tab open --owner <wallet> --id 0 --deposit <lamports> --cap <lamports>     # prints open_tab for your wallet to sign
-npx apostille tab token --tab <tab address> --expires <slot> --program-id <program id> --domain <cluster genesis hash>
-npx apostille tab reserve --payer fee-payer.json --rpc <rpc>                             # once after open or top-up (see below)
-npx apostille tab show <tab address> [--rpc <rpc>]        # deposit, settled, remaining, what each notary holds, calls
+npx github:liakh10/apostille tab session                                  # ~/.config/apostille/session.json (chmod 600); prints the pubkey and its hash
+npx github:liakh10/apostille tab open --owner <wallet> --id 0 --deposit <lamports> --cap <lamports>     # prints open_tab for your wallet to sign
+npx github:liakh10/apostille tab token --tab <tab address> --expires <slot> --program-id <program id> --domain <cluster genesis hash>
+npx github:liakh10/apostille tab reserve --payer fee-payer.json --rpc <rpc>                             # once after open or top-up (see below)
+npx github:liakh10/apostille tab show <tab address> [--rpc <rpc>]        # deposit, settled, remaining, what each notary holds, calls
 ```
 
 ### The first paid call: reserve
@@ -167,12 +184,12 @@ lamports. Right after `open_tab` or `top_up` no reservation exists yet, and a pa
    signature before anything is sent.
 
 ```sh
-npx apostille tab reserve --payer fee-payer.json --rpc <rpc>       # sends it; without --payer it prints the two instructions
-npx apostille wrap --payer fee-payer.json --rpc <rpc> -- <command>  # does it before starting the command
+npx github:liakh10/apostille tab reserve --payer fee-payer.json --rpc <rpc>       # sends it; without --payer it prints the two instructions
+npx github:liakh10/apostille wrap --payer fee-payer.json --rpc <rpc> -- <command>  # does it before starting the command
 ```
 
 ```js
-import { reservingFetch, payerSender, httpRpc } from "@apostille/sdk";
+import { reservingFetch, payerSender, httpRpc } from "@apostille-sol/sdk";
 const fetchWithReserve = reservingFetch({ gateway, tabToken, programId, domain, send: payerSender({ rpc: httpRpc(RPC), payerSecretKey }) });
 const client = new Anthropic({ fetch: fetchWithReserve, defaultHeaders: { "Apostille-Tab": tabToken } });   // any SDK that takes a fetch
 ```
@@ -195,7 +212,7 @@ deposit it has reserved.
 ## Verify with the SDK
 
 ```js
-import { ApostilleClient, verifyBundle } from "@apostille/sdk";
+import { ApostilleClient, verifyBundle } from "@apostille-sol/sdk";
 const client = new ApostilleClient({ api: "https://<site>/v1", programId: PROGRAM_ID, domain: MAINNET_DOMAIN });
 const r = await client.verify(id, { salt, request, response });   // fetch, then check everything locally
 console.log(r.ok, r.level, r.checks);
@@ -211,14 +228,14 @@ which weights ran.
 ## CLI
 
 ```sh
-npx apostille verify <id | bundle.json> [--salt <hex> --request req.json --response res.json] [--json]   # exit 0 valid, 1 invalid
-npx apostille receipt <id> · stats · census --window day|week|all
+npx github:liakh10/apostille verify <id | bundle.json> [--salt <hex> --request req.json --response res.json] [--json]   # exit 0 valid, 1 invalid
+npx github:liakh10/apostille receipt <id> · stats · census --window day|week|all
 ```
 
 ## MCP
 
 ```sh
-claude mcp add apostille -- npx apostille mcp          # stdio; seal_call needs APOSTILLE_GATEWAY, APOSTILLE_TAB and your provider key
+claude mcp add apostille -- npx -y github:liakh10/apostille mcp          # stdio; seal_call needs APOSTILLE_GATEWAY, APOSTILLE_TAB and your provider key
 ```
 
 Hosted, read-only: `https://<site>/mcp` (Streamable HTTP). Tools: `verify_receipt`, `get_receipt`, `seal_call`, `my_tab`,

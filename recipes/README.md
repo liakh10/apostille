@@ -1,7 +1,7 @@
 # Recipes
 
 Each file is a working integration; `npm test` runs every one against a real local gateway (Grade B lab, the gateway's mock
-provider, a mock RPC clock), with a funded local tab and a session-key token, and checks each `Apostille-Id` with `@apostille/sdk`:
+provider, a mock RPC clock), with a funded local tab and a session-key token, and checks each `Apostille-Id` with the Apostille SDK:
 first as a promise, then, after the batch closes, inside the notary's signed head. No real provider is called; keys are dummies.
 
 | recipe | file |

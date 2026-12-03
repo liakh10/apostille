@@ -43,7 +43,7 @@ const schemas = {
   Published: { type: ["object", "null"], description: "Opt-in plaintext: the salt and the canonical request/response objects (CONTRACT §4).", properties: { salt: hex32, request: {}, response: {} } },
   ReceiptView: {
     type: "object",
-    description: "apostille-bundle-1: everything needed to verify offline with @apostille/sdk verifyBundle().",
+    description: "apostille-bundle-1: everything needed to verify offline with the Apostille SDK verifyBundle().",
     required: ["format", "id", "grade", "status", "receipt", "leaf", "promise_sig", "issue_slot"],
     properties: {
       format: { type: "string", const: "apostille-bundle-1" }, id: { type: "string" }, program_id: { type: ["string", "null"] },
@@ -115,7 +115,7 @@ const doc = {
     title: "Apostille API",
     version: API_VERSION,
     summary: "Receipts for AI calls, anchored on Solana.",
-    description: "Read-only public API over the Apostille log and the on-chain indexer (one write: POST /v1/feeds). Every receipt verifies offline with @apostille/sdk; nothing here needs to be trusted. Rate limits: 120 requests per minute per IP; responses carry cache-control.",
+    description: "Read-only public API over the Apostille log and the on-chain indexer (one write: POST /v1/feeds). Every receipt verifies offline with the Apostille SDK; nothing here needs to be trusted. Rate limits: 120 requests per minute per IP; responses carry cache-control.",
     license: { name: "Apache-2.0", identifier: "Apache-2.0" },
   },
   servers: [{ url: "/", description: "this deployment" }, { url: "http://127.0.0.1:5892", description: "local stack" }],
