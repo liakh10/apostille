@@ -134,7 +134,7 @@ export function mergeAccounts(s, { config, pools, notaries = {}, witnesses = {},
   for (const [key, n] of Object.entries(notaries)) {
     if (!n) continue;
     const x = notaryOf(s, key);
-    Object.assign(x, { grade: n.grade, status: STATUS[n.status] ?? n.status, measurement: hexOf(n.measurement), activate_after_slot: num(n.activate_after_slot), next_seq: num(n.next_seq),
+    Object.assign(x, { index: n.index ?? x.index, grade: n.grade, status: STATUS[n.status] ?? n.status, measurement: hexOf(n.measurement), activate_after_slot: num(n.activate_after_slot), next_seq: num(n.next_seq),
       epochs_folded: num(n.epochs_folded), epoch_batches: n.epoch_batches, batch_log: n.batch_log, quote_hash: hexOf(n.quote_hash), leaves: num(n.leaves), bond: str(n.bond ?? 0) });
     if (n.status === 3) { x.fault_seq = str(n.fault_seq); x.faulted_slot = num(n.fault_slot ?? x.faulted_slot); }
   }

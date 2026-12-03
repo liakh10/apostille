@@ -106,7 +106,7 @@ async function main() {
   // a tampered head never posts
   await expectFail(() => chain.send(chain.postBatchIxs({ payer: K.ops.publicKey, notary: K.H.publicKey.toBase58(), head: { ...written[0].head, seq: 4n }, headMessage: headMsg(program.toBytes(), DOMAIN, K.H.publicKey.toBytes(), { ...written[0].head, seq: 4n }), batchLog: logs.H }), [K.ops]));
 
-  const mkWitness = (kp, owner, name) => new Witness({ chain, store, key: kp, owner: owner?.publicKey?.toBase58(), indexer: new Indexer({ chain, stateFile: path.join(data, `${name}-events.json`) }), stateFile: path.join(data, `${name}.json`) });
+  const mkWitness = (kp, owner, name, zeroEverySlots = 0) => new Witness({ chain, store, key: kp, owner: owner?.publicKey?.toBase58(), zeroEverySlots, indexer: new Indexer({ chain, stateFile: path.join(data, `${name}-events.json`) }), stateFile: path.join(data, `${name}.json`) });
   const W1 = mkWitness(K.w1, K.w1owner, 'w1'), W2 = mkWitness(K.w2, null, 'w2');
   await kit.cosignOpen((await chain.batchLog(logs.H)).entry(3n).posted_slot);
   const r1 = await W1.step(), r2 = await W2.step();
@@ -114,6 +114,15 @@ async function main() {
   step('two witnesses cosigned', { w1: r1.cosigned.map(c => `${c.seq}:${c.sample}`), w2: r2.cosigned.map(c => `${c.seq}:${c.sample}`) });
   const again = await W1.step();
   assert.equal(again.cosigned.length, 0, 'no double cosign');
+
+  // A2-18: a third witness with a rate limit on zero-budget batches: batch 0 carries H's settled witness share (cosigned), batch 1 is
+  // the one zero-budget cosign it allows in the window, batches 2 and 3 are skipped (no fee paid)
+  await kit.topUp(kit.key('w3'));
+  const W3 = mkWitness(kit.key('w3'), null, 'w3', 100000);
+  const r3 = await W3.step();
+  assert.deepEqual(r3.cosigned.map(c => c.seq), ['0', '1']);
+  assert.deepEqual(r3.skipped.map(c => c.seq), ['2', '3']);
+  step('A2-18 zero-budget batches skipped', { cosigned: r3.cosigned.map(c => c.seq), skipped: r3.skipped.map(c => c.seq) });
 
   // epochs fold once the cosign windows are over
   const ring = await chain.batchLog(logs.H);
@@ -130,7 +139,7 @@ async function main() {
   const ringNow = await chain.batchLog(logs.H);
   for (let s = 0; s < 4; s++) {
     const b = st.batches[`${K.H.publicKey.toBase58()}/${s}`];
-    assert.equal(b.cosigns.length, 2);
+    assert.equal(b.cosigns.length, s < 2 ? 3 : 2, `batch ${s}: W1, W2 (+ W3 on the two it took)`);
     assert.equal(b.signers_hash, hex(ringNow.entry(BigInt(s)).signers_hash), 'the indexer follows the on-chain cosigner chain');
   }
   assert.equal(Object.keys(st.epochs).length, 2);
@@ -235,6 +244,55 @@ async function main() {
   assert.equal((await simulateReturn([vix], K.prover)).err, null, 'earlier receipts keep verifying');
   await expectFail(() => prove({ chain, promise, a, prover: K.prover }));
   step('drill omission', { sig: osig, prover_net_gain_lamports: proverGain, fault_seq: String(nH.fault_seq), forged_leaf_verify: 'refused', earlier_receipts: 'verify', second_proof: 'refused' });
+
+  // ---- A2-17: exempt calls settle with the owner's Holder; A2-16: the settler frees the faulted H's meter slot on the tab ----
+  {
+    const TOKEN = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+    const mint = Keypair.generate(), acct = Keypair.generate();
+    const rentM = await kit.conn.getMinimumBalanceForRentExemption(82), rentA = await kit.conn.getMinimumBalanceForRentExemption(165);
+    const ixd = (...b) => Buffer.from(concat(...b));
+    const tix = (data, keys) => new web3.TransactionInstruction({ programId: TOKEN, data, keys });
+    await chain.send([
+      SystemProgram.createAccount({ fromPubkey: admin.publicKey, newAccountPubkey: mint.publicKey, lamports: rentM, space: 82, programId: TOKEN }),
+      tix(ixd(Uint8Array.of(20, 6), admin.publicKey.toBytes(), Uint8Array.of(0)), [{ pubkey: mint.publicKey, isSigner: false, isWritable: true }]),
+      SystemProgram.createAccount({ fromPubkey: admin.publicKey, newAccountPubkey: acct.publicKey, lamports: rentA, space: 165, programId: TOKEN }),
+      tix(ixd(Uint8Array.of(18), K.user.publicKey.toBytes()), [{ pubkey: acct.publicKey, isSigner: false, isWritable: true }, { pubkey: mint.publicKey, isSigner: false, isWritable: false }]),
+      tix(ixd(Uint8Array.of(7), u64le(2_000_000_000_000n)), [{ pubkey: mint.publicKey, isSigner: false, isWritable: true }, { pubkey: acct.publicKey, isSigner: false, isWritable: true }, { pubkey: admin.publicKey, isSigner: true, isWritable: false }]),
+    ], [admin, mint, acct]);
+    await chain.send([chain.ix('set_root_mint', {}, { admin: admin.publicKey, config: chain.configPda, mint: mint.publicKey })], [admin]);
+    // a fresh notary X meters the tab (H is faulted now: its slot on the old tab is freed below)
+    const X = await kit.freshNotary();
+    const tid = 777n, tab = chain.tabPda(K.user.publicKey, tid);
+    await chain.send([chain.ix('open_tab', { id: tid, deposit: BigInt(LAMPORTS_PER_SOL), session_key_hash: new Uint8Array(32), daily_cap: BigInt(LAMPORTS_PER_SOL), min_grade: 0 },
+      { owner: K.user.publicKey, config: chain.configPda, tab, system_program: SystemProgram.programId })], [K.user]);
+    await chain.send([chain.ix('refresh_exempt', {}, { payer: K.user.publicKey, config: chain.configPda, tab, holder: chain.holderPda(K.user.publicKey), token_account: acct.publicKey, system_program: SystemProgram.programId })], [K.user]);
+    const opened = (await chain.decoded('Tab', tab)).opened_slot;
+    const { settleMessage } = await import('../../../gateway/src/meter.mjs');
+    const root = randomBytes(32);
+    const srv = http.createServer((req, res) => {
+      const msg = settleMessage({ programId: program.toBytes(), domain: DOMAIN, tab: tab.toBytes(), generation: opened, paid: 4n, exempt: 3n, tokensIn: 700n, tokensOut: 280n, meterRoot: root });
+      res.end(JSON.stringify({ tab: tab.toBase58(), notary: X.kp.publicKey.toBase58(), generation: String(opened), paid_calls: '4', exempt_calls: '3', tokens_in: '700', tokens_out: '280', meter_root: hex(root), settle_msg: hex(msg), settle_sig: hex(simKey(X.kp).sign(msg)) }));
+    });
+    await new Promise(r => srv.listen(0, '127.0.0.1', r));
+    const exBefore = (await chain.config()).counters.calls_exempt;
+    const sx = new Settler({ chain, notary: X.kp.publicKey.toBase58(), gateway: `http://127.0.0.1:${srv.address().port}`, payer: K.ops, threshold: 1n });
+    const sr = await sx.step([tab.toBase58()]);
+    srv.close();
+    assert.equal(sr.length, 1);
+    const exAfter = (await chain.config()).counters.calls_exempt;
+    assert.equal(BigInt(exAfter) - BigInt(exBefore), 3n, 'A2-17: the 3 exempt calls counted (Holder passed)');
+    assert.equal((await chain.decoded('Holder', chain.holderPda(K.user.publicKey))).used_today, 3);
+    // A2-16: H (faulted in drill 1) still holds a meter slot on the settler test tab 4242: the crank frees it
+    const t4242 = chain.tabPda(K.user.publicKey, 4242n);
+    await indexer.poll();
+    const hTag = Number((await chain.notary(K.H.publicKey)).index) + 1;
+    assert.ok((await chain.decoded('Tab', t4242)).meters.some(m => Number(m.notary) === hTag), 'H holds a slot on tab 4242');
+    const freed = await sx.freeMeters([t4242.toBase58()], indexer.state.notaries);
+    assert.deepEqual(freed.map(f => f.notary), [K.H.publicKey.toBase58()]);
+    assert.ok(!(await chain.decoded('Tab', t4242)).meters.some(m => Number(m.notary) === hTag), 'the slot is free');
+    assert.equal((await sx.freeMeters([t4242.toBase58(), tab.toBase58()], indexer.state.notaries)).length, 0, 'nothing more to free (X is active)');
+    step('A2-17 holder exempt settle, A2-16 free_meter crank', { exempt_counted: String(BigInt(exAfter) - BigInt(exBefore)), freed: freed.length });
+  }
 
   // ---- drill 2: equivocation. Q publishes a signed head for seq 0 and posts another root for the same seq ----
   const Q = new SimNotary({ store, programId: program.toBytes(), domain: DOMAIN, key: simKey(K.Q) });

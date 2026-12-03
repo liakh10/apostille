@@ -34,7 +34,8 @@ const crank = new EpochCrank({ chain, payer: payer || notarySigner, log });
 const settler = a.gateway ? new Settler({ chain, notary: b.notary, gateway: a.gateway, payer: payer || notarySigner, stateFile: path.join(path.dirname(a.status), 'settler.json'),
   threshold: BigInt(a.settleThreshold), everySlots: a.settleEvery ? BigInt(a.settleEvery) : null, log }) : null;
 const openTabs = () => { try { return Object.entries(JSON.parse(fs.readFileSync(a.indexer, 'utf8')).tabs || {}).filter(([, t]) => !t.closed).map(([k]) => k); } catch { return []; } };
-const after = async () => { if (!a.noCrank) await crank.step(b.notary); if (settler) await settler.step(openTabs()); };
+const notaries = () => { try { return JSON.parse(fs.readFileSync(a.indexer, 'utf8')).notaries || []; } catch { return []; } };
+const after = async () => { if (!a.noCrank) await crank.step(b.notary); if (settler) { await settler.step(openTabs()); await settler.freeMeters(openTabs(), notaries()); } };
 log(`notary ${b.notary} on ${a.rpc}${settler ? `, settling through ${a.gateway}` : ''}`);
 let stop = false;
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { stop = true; });

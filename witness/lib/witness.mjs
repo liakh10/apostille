@@ -12,8 +12,8 @@ import { b58, fromB58, hex, fromHex, equal } from '../../log/lib/bytes.mjs';
 import { readAttestation, verifyAttestation } from './attest/index.mjs';
 
 export class Witness {
-  constructor({ chain, store, key, owner = null, indexer, stateFile = null, attest = {}, vouch = true, prove = true, bond = null, log = () => {} }) {
-    Object.assign(this, { chain, store, key, indexer, stateFile, attest, vouch, prove, bond, log });
+  constructor({ chain, store, key, owner = null, indexer, stateFile = null, attest = {}, vouch = true, prove = true, bond = null, zeroEverySlots = null, log = () => {} }) {
+    Object.assign(this, { chain, store, key, indexer, stateFile, attest, vouch, prove, bond, zeroEverySlots, log });
     this.me = key.publicKey.toBase58();
     this.owner = owner || this.me;
     this.state = this.load();
@@ -72,7 +72,7 @@ export class Witness {
     const s = this.indexer.state;
     this.slot = s.slot;
     await this.ensureRegistered();
-    const out = { cosigned: [], vouched: [], refused: [], proven: [] };
+    const out = { cosigned: [], vouched: [], refused: [], proven: [], skipped: [] };
     const params = s.params || {};
     const window = BigInt(params.cosign_window ?? 1500);
     for (const nv of s.notaries) {
@@ -105,6 +105,7 @@ export class Witness {
         if (r.cosigned) out.cosigned.push(r.cosigned);
         if (r.refused) out.refused.push(r.refused);
         if (r.proven) out.proven.push(r.proven);
+        if (r.skipped) out.skipped.push(r.skipped);
       }
     }
     this.save();
@@ -129,6 +130,18 @@ export class Witness {
       }
       return { refused: { seq: String(seq), codes } };
     }
+    // A2-18: a batch with no witness budget left pays nothing; cosign it only while it lacks the quorum and at most once per
+    // zeroEverySlots per notary (an honest gateway's rate), so a flood of empty-budget batches cannot drain this witness's fees
+    const ce = ring.cosigners(BigInt(seq));
+    const params = this.indexer.state.params || {};
+    const paying = ce && ce.budget > 0n && ce.earned < Number(params.cosign_k ?? 7);
+    if (!paying) {
+      const quorum = Number(params.witness_quorum ?? 3), every = BigInt(this.zeroEverySlots ?? params.batch_slots ?? 150);
+      const last = BigInt(this.state.zeroCosign?.[notaryKey] ?? -1e18);
+      const now = BigInt(await this.chain.slot());
+      if (e.cosigns >= quorum || now - last < every) { this.state.skipped = (this.state.skipped || 0) + 1; return { skipped: { notary: notaryKey, seq: String(seq), reason: 'zero budget' } }; }
+      this.zeroNow = now;
+    } else this.zeroNow = null;
     const seed = await this.chain.sampleSeed(ring, BigInt(seq), e.posted_slot, BigInt(this.indexer.state.params?.cosign_delay ?? 2));
     if (!seed) return {}; // the slot that seeds the sample is not in SlotHashes yet: next step
     const i = sampleIndex(seed, e.root, this.key.publicKey.toBytes(), e.size);
@@ -137,6 +150,7 @@ export class Witness {
     try {
       const sig = await this.chain.send([this.chain.cosignIx({ witness: this.me, notary: notaryKey, seq: BigInt(seq), receipt, proof, batchLog: n.batch_log })], [this.key]);
       this.state.cosigned[`${notaryKey}/${seq}`] = sig;
+      if (this.zeroNow !== null) (this.state.zeroCosign ||= {})[notaryKey] = this.zeroNow.toString();
       this.log(`cosigned batch ${seq} of ${notaryKey} (sample ${i}): ${sig}`);
       return { cosigned: { notary: notaryKey, seq: String(seq), sample: i, sig } };
     } catch (err) {

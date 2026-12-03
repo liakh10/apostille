@@ -85,6 +85,7 @@ export class Chain {
   epochPda(notary, n) { return this.pda('epoch', pk(notary), u64le(n)); }
   measurementPda(digest) { return this.pda('measurement', Uint8Array.from(digest)); }
   tabPda(owner, id) { return this.pda('tab', pk(owner), u64le(id)); }
+  holderPda(owner) { return this.pda('holder', pk(owner)); }
 
   /** one read that falls back across the RPC list */
   async read(f) {
@@ -178,7 +179,7 @@ export class Chain {
   }
   /** the witness key pays its bond (>= params.witness_bond) into its Witness account */
   registerWitnessIx({ key, owner, bond }) {
-    return this.ix('register_witness', { owner: pk(owner), bond: BigInt(bond) }, { key: pk(key), config: this.configPda, witness: this.witnessPda(key), system_program: SystemProgram.programId });
+    return this.ix('register_witness', { owner: pk(owner), bond: BigInt(bond) }, { key: pk(key), owner_account: pk(owner), config: this.configPda, witness: this.witnessPda(key), system_program: SystemProgram.programId });
   }
   cosignIx({ witness, notary, seq, receipt, proof, batchLog }) {
     return this.ix('cosign', { seq: BigInt(seq), receipt: Uint8Array.from(receipt), proof: proof.map(p => Uint8Array.from(p)) },
@@ -188,6 +189,10 @@ export class Chain {
   activateNotaryIx({ notary, measurement = null }) {
     const m = measurement && Uint8Array.from(measurement).some(x => x) ? this.measurementPda(measurement) : null;
     return this.ix('activate_notary', {}, { config: this.configPda, notary: this.notaryPda(notary), measurement: m });
+  }
+  /** A2-16: frees a faulted (or retired past retire_settle_slots) notary's meter slot on a tab; permissionless */
+  freeMeterIx({ notary, tab }) {
+    return this.ix('free_meter', {}, { config: this.configPda, notary: this.notaryPda(notary), tab: pk(tab) });
   }
   vouchNotaryIx({ witness, notary }) {
     return this.ix('vouch_notary', {}, { key: pk(witness), config: this.configPda, witness: this.witnessPda(witness), notary: this.notaryPda(notary) });

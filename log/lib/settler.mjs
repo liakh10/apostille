@@ -55,7 +55,36 @@ export class Settler {
     const every = this.everySlots ?? BigInt(params.day_slots);
     const last = BigInt(this.state.last[tab] ?? t.opened_slot);
     const why = BigInt(t.close_at) !== 0n ? 'closing' : unsettled >= this.threshold ? 'threshold' : slot >= last + every ? 'daily' : null;
-    return why ? { why, args, msg, sig, unsettled } : { wait: { unsettled: unsettled.toString(), next_daily_slot: (last + every).toString() } };
+    const exempt = args.exempt > BigInt(on.exempt);
+    return why ? { why, args, msg, sig, unsettled, exempt, owner: t.owner } : { wait: { unsettled: unsettled.toString(), next_daily_slot: (last + every).toString() } };
+  }
+
+  /** A2-16 crank: frees the meter slots that faulted notaries (at once) and retired ones (after retire_settle_slots) still hold on
+   *  `tabs`, so the tab's owner can use another notary. `notaries` = [{pubkey, index}] (the indexer's list). Returns [{tab, notary, sig}] */
+  async freeMeters(tabs, notaries) {
+    const params = (await this.chain.config()).params;
+    const slot = BigInt(await this.chain.slot());
+    const byTag = new Map(notaries.filter(x => x.index !== null && x.index !== undefined).map(x => [Number(x.index) + 1, x.pubkey]));
+    const status = new Map();
+    const out = [];
+    for (const tab of tabs) {
+      const t = await this.chain.decoded('Tab', fromB58(tab, 32)).catch(() => null);
+      if (!t) continue;
+      for (const m of t.meters || []) {
+        const key = byTag.get(Number(m.notary));
+        if (!key) continue;
+        if (!status.has(key)) status.set(key, await this.chain.notary(key));
+        const n = status.get(key);
+        const free = n && (n.status === 3 || (n.status === 2 && slot > BigInt(n.retired_slot) + BigInt(params.retire_settle_slots)));
+        if (!free) continue;
+        try {
+          const sig = await this.chain.send([this.chain.freeMeterIx({ notary: key, tab: fromB58(tab, 32) })], [this.payer]);
+          out.push({ tab, notary: key, sig });
+          this.log(`freed the meter slot of ${key} on ${tab}: ${sig}`);
+        } catch (e) { this.log(`free_meter ${tab}/${key}: ${e.code || e.message}`); }
+      }
+    }
+    return out;
   }
 
   /** settles every due tab among `tabs` (base58 addresses); returns [{tab, why, sig}] */
@@ -72,6 +101,8 @@ export class Settler {
       const ch = this.chain;
       const ix = ch.ix('settle', { paid_calls: p.args.paid, exempt_calls: p.args.exempt, tokens_in: p.args.tokensIn, tokens_out: p.args.tokensOut, meter_root: p.args.meterRoot },
         { config: ch.configPda, notary: ch.notaryPda(this.notary), tab: fromB58(tab, 32), witness_pool: ch.poolPda(1), fidelity: ch.poolPda(2), treasury: ch.poolPda(3), instructions: INSTRUCTIONS_SYSVAR });
+      // A2-17: exempt calls count only with the owner's Holder record as remaining account 0 (writable); without it they are dropped
+      if (p.exempt) ix.keys.push({ pubkey: ch.holderPda(p.owner), isSigner: false, isWritable: true });
       try {
         const sig = await ch.send([Chain.ed25519(fromB58(this.notary, 32), p.msg, p.sig), ix], [this.payer]);
         this.state.last[tab] = slot.toString();
