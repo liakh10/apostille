@@ -8,7 +8,8 @@ log/
 witness/
 indexer/
 examples/
-# /reports is rendered at build time from these sources (site/build.mjs), so they ship; the rest of fuzz/ and audit/ does not
+# /reports is rendered at build time from these sources (site/build.mjs), so they reach the build; the rest of fuzz/ and audit/
+# does not. The last build step (site/prune.mjs) removes them, site/ and the root notes from the build directory: none is served.
 fuzz/*
 !fuzz/reports/
 audit/*

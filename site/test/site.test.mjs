@@ -13,6 +13,8 @@ import { normalize, stampSVG, fields, stampText, LABELS } from '../../ui/stamp.j
 import { cardSVG } from '../../ui/card.js';
 import { SPECIMEN } from '../../ui/specimen.js';
 import { publishFinding, filterMarkdown } from '../publish-filter.mjs';
+import { prune, PRUNE } from '../prune.mjs';
+import os from 'node:os';
 import { verifyBundle, encodeFlags } from '../../sdk/dist/index.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -295,4 +297,27 @@ test('lab: refuses without a key or with another model; never echoes the provide
   assert.ok(!k.log().includes(SECRET));
   const cpi = await fetch(`${k.base}/lab/cpi`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: '../../etc' }) });
   assert.equal(cpi.status, 400);
+});
+
+test('ship: the build inputs are not served (removed by the last build step on Vercel only), what the functions load stays', () => {
+  const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+  assert.match(cfg.buildCommand, /^node site\/build\.mjs && node site\/prune\.mjs --after-build$/);
+  const pruned = f => PRUNE.some(p => f === p || f.startsWith(p + '/')) || /^[^/]+\.md$/.test(f) || /^reports\/[^/]+\.md$/.test(f);
+  for (const raw of ['CONTRACT.md', 'CHANGELOG.md', 'site/build.mjs', 'site/publish-filter.mjs', 'site/prune.mjs', 'audit/findings.json', 'audit2/REPORT.md', 'fuzz/reports/fuzz.md']) assert.ok(pruned(raw), `${raw} would be served`);
+  for (const fn of Object.values(cfg.functions)) for (const g of String(fn.includeFiles || '').replace(/[{}]/g, '').split(',').filter(Boolean)) assert.ok(!pruned(g.split('*')[0].replace(/\/$/, '')) && !pruned(g), `${g} is removed after the build`);
+  for (const keep of ['index.html', 'r.html', 'reports/audit.html', 'reports.html', 'docs/index.html', 'ui/stamp.js', 'config.js', 'llms.txt', 'sdk/dist/index.js', 'mcp/core.js', 'api/v1/index.js', 'api/v1/openapi.json', 'program/idl/apostille.json']) assert.ok(!pruned(keep), `${keep} must stay`);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apostille-prune-'));
+  const all = ['site/build.mjs', 'audit/findings.json', 'audit2/REPORT.md', 'fuzz/reports/fuzz.md', 'docs-src/developers.md', 'sdk/reports/sdk.md', 'CONTRACT.md', 'CHANGELOG.md', 'reports/extra.md',
+    'reports/audit.html', 'index.html', 'llms.txt', 'ui/stamp.js', 'sdk/dist/index.js', 'mcp/core.js', 'api/r.js', 'docs/guide.md.html', 'config.js'];
+  for (const f of all) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), 'x'); }
+  assert.equal(prune(dir, { dry: true }).length, 9);
+  assert.ok(all.every(f => fs.existsSync(path.join(dir, f))), 'a dry run removed something');
+  prune(dir);
+  assert.deepEqual(all.filter(f => fs.existsSync(path.join(dir, f))), all.slice(9));
+  fs.rmSync(dir, { recursive: true, force: true });
+  // from the command line outside Vercel, even with the build flag, nothing goes
+  const env = { ...process.env }; delete env.VERCEL;
+  assert.match(execFileSync(process.execPath, ['site/prune.mjs', '--after-build'], { cwd: ROOT, encoding: 'utf8', env }), /nothing removed/);
+  assert.ok(fs.existsSync(path.join(ROOT, 'site/build.mjs')) && fs.existsSync(path.join(ROOT, 'audit/findings.json')));
 });

@@ -1,5 +1,5 @@
 {
-  "buildCommand": "node site/build.mjs",
+  "buildCommand": "node site/build.mjs && node site/prune.mjs --after-build",
   "outputDirectory": ".",
   "cleanUrls": true,
   "trailingSlash": false,
