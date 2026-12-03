@@ -10,3 +10,4 @@
 - `APOSTILLE_OPEN=1`, `APOSTILLE_LAB=1`, upstream overrides and the budget guard are lab-only; Grade A refuses overrides.
 - Unsealed traffic (helper routes, `Apostille-Passthrough: 1`) still needs a tab or an x402 payment (AP-28): the gateway is not a relay.
 - The clock needs two independent RPC providers (`APOSTILLE_RPCS`); with one, calls fail closed (503) by design.
+- Watch `/healthz`: `chain.status` must be `active` (anything else and the gateway answers 503 `notary_inactive` by design), `chain.posting_lag_slots` should stay near `batch_slots` (150); at 300 unpaid traffic is refused and at 450 everything is (the batcher is down or behind), `alerts` and `halted` report log write trouble.

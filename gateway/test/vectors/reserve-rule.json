@@ -1,0 +1,219 @@
+{
+ "about": "The reserve rule (program `reserve`, A2-04 + A2-19 + FZ-17): add = R - reserved lands iff 0 < add <= min(deposit - settled - sum of every meter's unspent, daily_cap - spent_today (0 when day != now_day), max_calls * min(fee_tab, fee_config) - (reserved - charged)); max_reserved = reserved + that min. Decimal strings, lamports; `slot` indexes `meters` (a fresh slot is 0/0).",
+ "max_calls": 500,
+ "cases": [
+  {
+   "label": "fresh small tab: the whole free deposit",
+   "deposit": "1000000",
+   "settled": "0",
+   "daily_cap": "100000000000",
+   "day": "7",
+   "spent_today": "0",
+   "now_day": "7",
+   "fee_tab": "50000",
+   "fee_config": "50000",
+   "meters": [
+    {
+     "reserved": "0",
+     "charged": "0"
+    }
+   ],
+   "slot": 0,
+   "max_reserved": "1000000"
+  },
+  {
+   "label": "big tab: 500 calls' worth",
+   "deposit": "1000000000",
+   "settled": "0",
+   "daily_cap": "100000000000",
+   "day": "7",
+   "spent_today": "0",
+   "now_day": "7",
+   "fee_tab": "50000",
+   "fee_config": "50000",
+   "meters": [
+    {
+     "reserved": "0",
+     "charged": "0"
+    }
+   ],
+   "slot": 0,
+   "max_reserved": "25000000"
+  },
+  {
+   "label": "holds 20,000,000 unspent: 5,000,000 more",
+   "deposit": "1000000000",
+   "settled": "10000000",
+   "daily_cap": "100000000000",
+   "day": "7",
+   "spent_today": "0",
+   "now_day": "7",
+   "fee_tab": "50000",
+   "fee_config": "50000",
+   "meters": [
+    {
+     "reserved": "30000000",
+     "charged": "10000000"
+    }
+   ],
+   "slot": 0,
+   "max_reserved": "35000000"
+  },
+  {
+   "label": "another notary holds 400,000: the free 600,000",
+   "deposit": "1000000",
+   "settled": "0",
+   "daily_cap": "100000000000",
+   "day": "7",
+   "spent_today": "0",
+   "now_day": "7",
+   "fee_tab": "50000",
+   "fee_config": "50000",
+   "meters": [
+    {
+     "reserved": "400000",
+     "charged": "0"
+    },
+    {
+     "reserved": "0",
+     "charged": "0"
+    }
+   ],
+   "slot": 1,
+   "max_reserved": "600000"
+  },
+  {
+   "label": "daily cap: 500,000 left today",
+   "deposit": "1000000000",
+   "settled": "2000000",
+   "daily_cap": "3000000",
+   "day": "7",
+   "spent_today": "2500000",
+   "now_day": "7",
+   "fee_tab": "50000",
+   "fee_config": "50000",
+   "meters": [
+    {
+     "reserved": "2000000",
+     "charged": "2000000"
+    }
+   ],
+   "slot": 0,
+   "max_reserved": "2500000"
+  },
+  {
+   "label": "a new day: the whole cap again",
+   "deposit": "1000000000",
+   "settled": "2000000",
+   "daily_cap": "3000000",
+   "day": "7",
+   "spent_today": "2500000",
+   "now_day": "8",
+   "fee_tab": "50000",
+   "fee_config": "50000",
+   "meters": [
+    {
+     "reserved": "2000000",
+     "charged": "2000000"
+    }
+   ],
+   "slot": 0,
+   "max_reserved": "5000000"
+  },
+  {
+   "label": "daily cap used up: nothing",
+   "deposit": "1000000000",
+   "settled": "1000000",
+   "daily_cap": "3000000",
+   "day": "7",
+   "spent_today": "3000000",
+   "now_day": "7",
+   "fee_tab": "50000",
+   "fee_config": "50000",
+   "meters": [
+    {
+     "reserved": "3000000",
+     "charged": "1000000"
+    }
+   ],
+   "slot": 0,
+   "max_reserved": "3000000"
+  },
+  {
+   "label": "tab fee below the config fee: 500 x 20,000",
+   "deposit": "1000000000",
+   "settled": "0",
+   "daily_cap": "100000000000",
+   "day": "7",
+   "spent_today": "0",
+   "now_day": "7",
+   "fee_tab": "20000",
+   "fee_config": "50000",
+   "meters": [
+    {
+     "reserved": "0",
+     "charged": "0"
+    }
+   ],
+   "slot": 0,
+   "max_reserved": "10000000"
+  },
+  {
+   "label": "config fee lowered below the tab fee: 500 x 10,000",
+   "deposit": "1000000000",
+   "settled": "0",
+   "daily_cap": "100000000000",
+   "day": "7",
+   "spent_today": "0",
+   "now_day": "7",
+   "fee_tab": "50000",
+   "fee_config": "10000",
+   "meters": [
+    {
+     "reserved": "0",
+     "charged": "0"
+    }
+   ],
+   "slot": 0,
+   "max_reserved": "5000000"
+  },
+  {
+   "label": "nothing left",
+   "deposit": "1000000",
+   "settled": "1000000",
+   "daily_cap": "100000000000",
+   "day": "7",
+   "spent_today": "0",
+   "now_day": "7",
+   "fee_tab": "50000",
+   "fee_config": "50000",
+   "meters": [
+    {
+     "reserved": "1000000",
+     "charged": "1000000"
+    }
+   ],
+   "slot": 0,
+   "max_reserved": "1000000"
+  },
+  {
+   "label": "already over the share after a fee cut: nothing",
+   "deposit": "1000000000",
+   "settled": "0",
+   "daily_cap": "100000000000",
+   "day": "7",
+   "spent_today": "0",
+   "now_day": "7",
+   "fee_tab": "50000",
+   "fee_config": "10000",
+   "meters": [
+    {
+     "reserved": "25000000",
+     "charged": "0"
+    }
+   ],
+   "slot": 0,
+   "max_reserved": "25000000"
+  }
+ ]
+}

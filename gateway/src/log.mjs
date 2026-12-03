@@ -39,6 +39,7 @@ export class NotaryLog {
     this.ids = new Map(); // id -> { seq, index }
     this.closing = new Set();
     this.closedCache = new Map(); // seq -> loaded batch (small LRU)
+    this.issueCache = new Map(); // seq -> first issue slot
     fs.mkdirSync(this.base, { recursive: true, mode: 0o755 });
     this.nextSeq = BigInt(firstSeq);
     this.writeAttestation();
@@ -256,6 +257,39 @@ export class NotaryLog {
     this.closing.add(o);
     o.closing.then(cleanup, cleanup); // audit A2-08: observed on both paths, never an unhandled rejection
     return o.closing.catch(e => { this.alert({ event: 'close_failed', seq: String(o.seq), message: String(e.message).slice(0, 120) }); return null; });
+  }
+
+  /** The first issue slot of batch `seq` (leaves are appended in issue order), or null when this log holds no such batch. */
+  firstIssueSlotOf(seq) {
+    seq = BigInt(seq);
+    if (this.open && this.open.seq === seq) return this.open.leaves.length ? this.open.firstIssueSlot : null;
+    for (const o of this.closing) if (o.seq === seq) return o.firstIssueSlot ?? null;
+    if (this.issueCache.has(seq)) return this.issueCache.get(seq);
+    let v = null;
+    try {
+      const fd = fs.openSync(path.join(this.batchDir(seq), 'issue.bin'), 'r');
+      const b = Buffer.alloc(8);
+      if (fs.readSync(fd, b, 0, 8, 0) === 8) v = b.readBigUInt64LE(0);
+      fs.closeSync(fd);
+    } catch { v = null; }
+    if (v !== null) { this.issueCache.set(seq, v); if (this.issueCache.size > 64) this.issueCache.delete(this.issueCache.keys().next().value); }
+    return v;
+  }
+  /**
+   * Posting lag (audit A2-23 / fuzz FZ-18): how many slots ago the oldest leaf not yet on chain was issued, given the chain's
+   * `nextSeq` (Notary.next_seq: every seq below it is posted). 0 when nothing waits. Batches post in order, so every later leaf
+   * waits behind this one; at max_merge_slots its promise is provably late.
+   */
+  postingLag(chainNextSeq, currentSlot) {
+    let seq = BigInt(chainNextSeq);
+    const end = this.nextSeq; // seqs below this exist locally (or were dropped empty)
+    for (let n = 0; seq < end && n < 4096; seq++, n++) {
+      const first = this.firstIssueSlotOf(seq);
+      if (first === null) continue;
+      const lag = BigInt(currentSlot) - first;
+      return { slots: lag > 0n ? lag : 0n, oldestSeq: seq, waiting: end - seq };
+    }
+    return { slots: 0n, oldestSeq: null, waiting: 0n };
   }
 
   /** Wait for every batch being closed (shutdown, tests). */

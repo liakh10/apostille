@@ -43,11 +43,14 @@ export async function fromEnv(env = process.env, extra = {}) {
     maxAgeMs: Number(env.APOSTILLE_MAX_CLOCK_AGE_MS || 20_000), intervalMs: Number(env.APOSTILLE_CLOCK_INTERVAL_MS || 2_000),
     onTick: t => log.tick(t.slot),
   });
+  const chainTabs = !extra.tabs && env.APOSTILLE_TABS === 'chain' ? new ChainTabSource({ rpc: env.APOSTILLE_PROGRAM_RPC || rpcs[0], programId: notary.programId }) : null;
+  // before every batch the notary's status is read afresh (A2-24), so a head is never signed on a stale "active"
+  if (chainTabs) log.onClose = () => { chainTabs.notaryState(notary.pub, { fresh: true }).catch(() => {}); };
   const meter = new Meter({
     dir: env.APOSTILLE_METER_DIR || path.join(dataDir, 'meter', notary.pubB58),
     notary, notaryIndex: env.APOSTILLE_NOTARY_INDEX !== undefined ? Number(env.APOSTILLE_NOTARY_INDEX) : null,
-    tabs: extra.tabs || (env.APOSTILLE_TABS === 'chain'
-      ? new ChainTabSource({ rpc: env.APOSTILLE_PROGRAM_RPC || rpcs[0], programId: notary.programId })
+    tabs: extra.tabs || (chainTabs
+      ? chainTabs
       : new FileTabSource(env.APOSTILLE_TABS_FILE || path.join(dataDir, 'tabs.json'), { notaryIndex: Number(env.APOSTILLE_NOTARY_INDEX || 0) })),
     configFee: BigInt(env.APOSTILLE_FEE_LAMPORTS || 50_000), exemptQuota: Number(env.APOSTILLE_EXEMPT_QUOTA || 2000),
     maxUnsettled: Number(env.APOSTILLE_MAX_UNSETTLED || 4000),
@@ -66,6 +69,8 @@ export async function fromEnv(env = process.env, extra = {}) {
   }) : null;
   const gw = createGateway({
     notary, log, clock, meter, payments, lab, open: env.APOSTILLE_OPEN === '1', overrides, budget,
+    notaryState: chainTabs ? () => chainTabs.notaryState(notary.pub) : undefined,
+    lagSoftSlots: Number(env.APOSTILLE_LAG_SOFT_SLOTS || 300), lagHardSlots: Number(env.APOSTILLE_LAG_HARD_SLOTS || 450),
     tls: env.APOSTILLE_TLS_CERT_FILE ? { cert: fs.readFileSync(env.APOSTILLE_TLS_CERT_FILE), key: fs.readFileSync(env.APOSTILLE_TLS_KEY_FILE) } : undefined,
     port: Number(env.APOSTILLE_PORT || 5891), host: env.APOSTILLE_HOST || '127.0.0.1', accessLog: extra.accessLog,
   });

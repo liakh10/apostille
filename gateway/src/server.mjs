@@ -20,6 +20,7 @@ import { b58encode, fromHex } from './b58.mjs';
 import { openUpstream } from './upstream.mjs';
 import { ClockStale } from './clock.mjs';
 import { MeterError } from './meter.mjs';
+import { NOTARY_STATUS } from './chain.mjs';
 
 const HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'te', 'trailer', 'upgrade', 'host', 'content-length', 'accept-encoding', 'expect']);
 const RESP_DROP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'trailer', 'upgrade', 'proxy-connection']);
@@ -34,6 +35,8 @@ export function createGateway(cfg) {
   const bodyTimeoutMs = cfg.bodyTimeoutMs ?? 30_000;
   const maxPerIp = cfg.maxPerIp ?? 256;
   const perIp = new Map();
+  const lagSoft = BigInt(cfg.lagSoftSlots ?? 300), lagHard = BigInt(cfg.lagHardSlots ?? 450);
+  let chainState = null;
   const access = cfg.accessLog ?? (line => process.stdout.write(JSON.stringify(line) + '\n'));
   const budget = cfg.budget || null;
   const stats = { sealed: 0, refused: 0, passthrough: 0, inflight: 0 };
@@ -73,7 +76,7 @@ export function createGateway(cfg) {
         return json(res, 404, { error: 'unknown receipt id' });
       }
       m = /^\/meter\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(pathname);
-      if (m && meter) return json(res, 200, { ...meter.view(m[1]), reserve: await meter.offerKnown(m[1]) });
+      if (m && meter) return json(res, 200, { ...meter.view(m[1]), reserve: await meter.offerKnown(m[1], clock.last?.slot ?? 0n) });
       if (pathname === '/reserve' && meter) {
         // the tab's session holder asks for this notary's signed reservation (A2-04/A2-16); anyone may then submit `reserve`
         const token = pathToken || req.headers['apostille-tab'];
@@ -101,17 +104,36 @@ export function createGateway(cfg) {
     const token = pathToken || req.headers['apostille-tab'];
     let tick = null, ticket = null, x402Ticket = null;
     const refuse = (status, code, msg) => { stats.refused++; res.setHeader('connection', 'close'); return sendError(res, route, status, code, msg); };
+    let lag = null;
     if (isSealed) {
       try { tick = clock.now(); } catch (e) {
         if (e instanceof ClockStale) return refuse(503, 'clock_stale', 'apostille: no fresh slot reading; the call was not sent (set Apostille-Passthrough: 1 to send it unsealed)');
         throw e;
       }
+      if (cfg.notaryState) {
+        // audit A2-24: the notary's own status on chain, re-read every few seconds. Not active (proposed, retired, faulted) or
+        // unknown: nothing is sealed, nothing is charged, no payment is taken (fail closed, trust point 6).
+        let st;
+        try { st = await cfg.notaryState(); } catch { return refuse(503, 'notary_status', 'apostille: the notary status on chain cannot be read; the call was not sent'); }
+        chainState = st;
+        if (!st || st.status !== 1) return refuse(503, 'notary_inactive', `apostille: this notary is ${st ? NOTARY_STATUS[st.status] || 'not active' : 'not registered'} on chain; the call was not sent`);
+        // audit A2-23 / fuzz FZ-18: backpressure on posting lag. Past `lagSoft` slots calls that settle nothing on chain (x402,
+        // holder-exempt, open) are refused; past `lagHard` every call is (its promise could not be kept).
+        lag = log.postingLag(st.nextSeq, tick.slot);
+        if (lag.slots > lagHard) { res.setHeader('retry-after', '30'); return refuse(503, 'posting_lag', `apostille: batches are ${lag.slots} slots behind on chain; no call is sealed until they land`); }
+      }
     }
+    const soft = lag !== null && lag.slots > lagSoft;
+    const lagRefuse = () => { res.setHeader('retry-after', '15'); return refuse(503, 'posting_lag', `apostille: batches are ${lag.slots} slots behind on chain; calls that settle nothing on chain wait`); };
+    if (soft && isSealed && !token) return lagRefuse(); // x402 or open: refused before any payment is looked at
     if (!cfg.open || (isSealed && (token || req.headers['x-payment']))) {
       let slot = tick?.slot;
       if (slot === undefined) { try { slot = clock.now().slot; } catch { slot = clock.last?.slot ?? 0n; } }
       try {
-        if (token && meter) ticket = await meter.authorize(token, slot);
+        if (token && meter) {
+          ticket = await meter.authorize(token, slot);
+          if (soft && isSealed && ticket.exempt) { meter.release(ticket); return lagRefuse(); }
+        }
         else if (payments && req.headers['x-payment']) x402Ticket = await payments.authorize(req.headers['x-payment'], { slot, resource: url.pathname, dryRun: !isSealed });
         else if (!cfg.open) {
           stats.refused++;
@@ -333,7 +355,10 @@ export function createGateway(cfg) {
   }
 
   function health() {
-    return { ok: true, notary: notary.pubB58, grade: notary.grade, clock: clock.status(), open_batch: log.open ? { seq: String(log.open.seq), size: log.open.leaves.length } : null, next_seq: String(log.nextSeq), stats };
+    const lag = chainState && clock.last ? log.postingLag(chainState.nextSeq, clock.last.slot) : { slots: 0n, waiting: 0n };
+    return { ok: true, notary: notary.pubB58, grade: notary.grade, clock: clock.status(),
+      chain: chainState ? { status: NOTARY_STATUS[chainState.status], index: chainState.index, next_seq: String(chainState.nextSeq), posting_lag_slots: String(lag.slots), waiting_batches: String(lag.waiting) } : null,
+      alerts: log.alerts.slice(-5), halted: log.halted, open_batch: log.open ? { seq: String(log.open.seq), size: log.open.leaves.length } : null, next_seq: String(log.nextSeq), stats };
   }
   function notaryView() {
     const a = notary.attestation;

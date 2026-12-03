@@ -33,8 +33,9 @@ APOSTILLE_LAB=1 APOSTILLE_OPEN=1 node bin/gateway.mjs   # Grade B lab on 127.0.0
 | `APOSTILLE_PROGRAM_ID`, `APOSTILLE_NOTARY_KEY` | program (signed into promises, heads, tokens, settles); Grade B key file |
 | `APOSTILLE_RPCS`, `APOSTILLE_MIN_RPCS` | clock RPCs (comma list) and how many must agree within 2 slots (2; lab 1) |
 | `APOSTILLE_DATA` | log store root (`log/.data`); per notary `<seq>/{leaves,receipts,promises,issue,ids}.bin`, `head.json` |
-| `APOSTILLE_TABS` | `chain` (Tab + Holder by getAccountInfo) or the lab file `APOSTILLE_TABS_FILE` |
-| `APOSTILLE_RESERVE_CALLS`, `APOSTILLE_RESERVE_LOW_CALLS` | size of one reservation step of a tab's deposit (200 calls) and the room below which the notary asks for the next (50); see `GET /reserve` |
+| `APOSTILLE_TABS` | `chain` (Tab + Holder, the notary's own status and the program's fee/day params by getAccountInfo; a notary that is not active on chain seals nothing) or the lab file `APOSTILLE_TABS_FILE` |
+| `APOSTILLE_RESERVE_CALLS`, `APOSTILLE_RESERVE_LOW_CALLS` | the largest reservation step of a tab's deposit (200 calls; a step is at most a quarter of the tab's free calls) and the most room below which the notary asks for the next (50); see `GET /reserve` |
+| `APOSTILLE_LAG_SOFT_SLOTS`, `APOSTILLE_LAG_HARD_SLOTS` | backpressure on posting lag: past 300 slots calls that settle nothing on chain (x402, exempt, open) get 503 `posting_lag`, past 450 every call |
 | `APOSTILLE_DOMAIN` | the cluster's genesis hash (default: read from the RPCs, which must agree) |
 | `APOSTILLE_OPEN` | lab only: calls without a tab |
 | `APOSTILLE_X402_*` | x402 `upto` (PAY_TO, PAY_TO_ACCOUNT, MINT, PRICE, SETTLER_KEY, NETWORK) |

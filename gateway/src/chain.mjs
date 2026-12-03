@@ -65,11 +65,21 @@ export function decodeHolder(data) {
   const r = new Rd(b);
   return { owner: r.key(), tab: r.key(), untilSlot: r.u64(), day: r.u64(), usedToday: r.u32(), payer: r.key(), bump: r.u8() };
 }
-/** Notary: key, index (u16), grade, status, ... (only the head of the layout is needed) */
+/** Notary (468 B; offsets from the IDL): key @8, index u16 @40, grade @42, status @43 (0 proposed, 1 active, 2 retired, 3 faulted),
+ *  next_seq u64 @228 (the next batch the chain expects), max_merge_slots u64 @248. */
 export function decodeNotaryHead(data) {
   const b = Buffer.from(data);
   if (!b.subarray(0, 8).equals(disc('Notary'))) throw Error('not a Notary account');
-  return { key: b.subarray(8, 40), index: b.readUInt16LE(40), grade: b[42], status: b[43] };
+  if (b.length < 256) throw Error('Notary account: unexpected size (layout changed?)');
+  return { key: b.subarray(8, 40), index: b.readUInt16LE(40), grade: b[42], status: b[43], nextSeq: b.readBigUInt64LE(228), maxMergeSlots: b.readBigUInt64LE(248) };
+}
+export const NOTARY_STATUS = ['proposed', 'active', 'retired', 'faulted'];
+/** Config (515 B; offsets from the IDL): params.fee_per_call u64 @137, params.exempt_quota u32 @153, params.day_slots u64 @173. */
+export function decodeConfigParams(data) {
+  const b = Buffer.from(data);
+  if (!b.subarray(0, 8).equals(disc('Config'))) throw Error('not a Config account');
+  if (b.length < 181) throw Error('Config account: unexpected size (layout changed?)');
+  return { feePerCall: b.readBigUInt64LE(137), exemptQuota: b.readUInt32LE(153), daySlots: b.readBigUInt64LE(173) };
 }
 
 export async function rpcCall(url, method, params, fetchImpl = globalThis.fetch) {
@@ -89,9 +99,9 @@ export async function getAccount(url, address, fetchImpl) {
  * tab costs one RPC read per few seconds, not one per call.
  */
 export class ChainTabSource {
-  constructor({ rpc, programId, ttlMs = 3_000, fetchImpl }) {
+  constructor({ rpc, programId, ttlMs = 3_000, statusTtlMs = 3_000, statusMaxAgeMs = 30_000, fetchImpl }) {
     this.rpc = rpc; this.program = typeof programId === 'string' ? b58decode(programId) : Buffer.from(programId); this.ttl = ttlMs; this.fetch = fetchImpl;
-    this.freshFloorMs = 400;
+    this.freshFloorMs = 400; this.statusTtlMs = statusTtlMs; this.statusMaxAgeMs = statusMaxAgeMs;
     this.cache = new Map();
   }
   /** `fresh`: skip the cache (the caller just saw a reservation run out), but never read more often than every `freshFloorMs`. */
@@ -112,16 +122,44 @@ export class ChainTabSource {
     if (this.cache.size > 10_000) this.cache.delete(this.cache.keys().next().value);
     return v;
   }
-  /** This notary's index (its meter slot on a Tab is index + 1), from the Notary account ["notary", key]; null until it is ACTIVE
-   *  (a proposed, retired or faulted notary reserves nothing, so it admits no tab call). */
+  /**
+   * This notary's own account, re-read every `statusTtlMs` (audit A2-24: a fault or a retirement must stop the gateway within
+   * seconds, so the status is never read once and kept). Returns { index, status, nextSeq, maxMergeSlots, at } or null when the
+   * account does not exist; a failed read keeps the last answer for `statusMaxAgeMs`, then throws (callers fail closed).
+   */
+  async notaryState(notaryPub, { fresh = false } = {}) {
+    const now = Date.now();
+    if (this.nst && !fresh && now - this.nst.at < this.statusTtlMs) return this.nst.v;
+    if (this.nstPending) return this.nstPending;
+    this.nstPending = (async () => {
+      try {
+        const [addr] = findProgramAddress([Buffer.from('notary'), Buffer.from(notaryPub)], this.program);
+        const a = await getAccount(this.rpc, addr, this.fetch);
+        const v = a && a.owner === b58encode(this.program) ? { ...decodeNotaryHead(a.data), at: Date.now() } : null;
+        this.nst = { at: Date.now(), v };
+        return v;
+      } catch (e) {
+        if (this.nst && Date.now() - this.nst.at < this.statusMaxAgeMs) return this.nst.v;
+        throw e;
+      } finally { this.nstPending = null; }
+    })();
+    return this.nstPending;
+  }
+  /** The program's live params the meter depends on (fee_per_call, day_slots, exempt_quota), re-read every minute: set_params must
+   *  not desync the reservation offers. A failed read keeps the last answer; none yet: throws. */
+  async params() {
+    if (this.par && Date.now() - this.par.at < 60_000) return this.par.v;
+    try {
+      const [addr] = findProgramAddress([Buffer.from('config')], this.program);
+      const a = await getAccount(this.rpc, addr, this.fetch);
+      if (!a || a.owner !== b58encode(this.program)) throw Error('no Config account');
+      this.par = { at: Date.now(), v: decodeConfigParams(a.data) };
+    } catch (e) { if (!this.par) throw e; }
+    return this.par.v;
+  }
+  /** The index of this notary while it is ACTIVE on chain (its meter slot on a Tab is index + 1), else null. Never sticky. */
   async notaryIndex(notaryPub) {
-    if (this.idx !== undefined && this.idx !== null) return this.idx;
-    if (this.idxAt && Date.now() - this.idxAt < 30_000) return null;
-    this.idxAt = Date.now();
-    const [addr] = findProgramAddress([Buffer.from('notary'), Buffer.from(notaryPub)], this.program);
-    const a = await getAccount(this.rpc, addr, this.fetch);
-    const head = a && a.owner === b58encode(this.program) ? decodeNotaryHead(a.data) : null;
-    this.idx = head && head.status === 1 ? head.index : null;
-    return this.idx;
+    const st = await this.notaryState(notaryPub);
+    return st && st.status === 1 ? st.index : null;
   }
 }

@@ -326,11 +326,44 @@ test('FZ-02: verifyProof refuses negative, fractional and out-of-range indexes',
   assert.equal(verifyProof(L[7], 7, 8, [...p, ...Array(30).fill(rt)], rt), false, 'paths longer than 32');
 });
 
-test('A2-04/A2-16: a notary admits paid calls only inside its own on-chain reservation; reserve offers; A2-05 meter slot; unsettled cap', async () => {
+test('reserve rule vectors (A2-04 + A2-19 + FZ-17): max_reserved = reserved + min(free, daily cap left, 500 calls - unspent)', async () => {
+  const fs = await import('node:fs');
+  const { maxReserved, RESERVE_MAX_CALLS } = await import('../src/meter.mjs');
+  const run = rule => {
+    assert.equal(BigInt(rule.max_calls), RESERVE_MAX_CALLS);
+    for (const c of rule.cases) {
+      const meters = c.meters.map(m => ({ reserved: BigInt(m.reserved), charged: BigInt(m.charged) }));
+      const tab = { deposit: BigInt(c.deposit), settled: BigInt(c.settled), dailyCap: BigInt(c.daily_cap), day: BigInt(c.day), spentToday: BigInt(c.spent_today), meters };
+      const fee = BigInt(c.fee_tab) < BigInt(c.fee_config) ? BigInt(c.fee_tab) : BigInt(c.fee_config);
+      assert.equal(String(maxReserved(tab, meters[c.slot], { fee, day: BigInt(c.now_day) })), c.max_reserved, c.label || JSON.stringify(c));
+    }
+    return rule.cases.length;
+  };
+  assert.equal(run(JSON.parse(fs.readFileSync(new URL('./vectors/reserve-rule.json', import.meta.url), 'utf8'))), 11);
+  // the program's own cases of the same rule (program/test/vectors.json `reserve_rule`: {deposit, settled, others = the other
+  // notaries' unspent, mine = this notary's unspent, add, fee, reservedToday, dailyCap, result: null = accepted | the error})
+  const pv = new URL('../../program/test/vectors.json', import.meta.url);
+  const V = fs.existsSync(pv) ? JSON.parse(fs.readFileSync(pv, 'utf8')) : {};
+  if (V.reserve_rule) {
+    assert.equal(BigInt(V.reserve_rule.max_calls), RESERVE_MAX_CALLS);
+    let n = 0;
+    for (const c of V.reserve_rule.cases) {
+      const mine = { reserved: BigInt(c.mine), charged: 0n }, others = { reserved: BigInt(c.others), charged: 0n };
+      const tab = { deposit: BigInt(c.deposit), settled: BigInt(c.settled), dailyCap: BigInt(c.dailyCap), day: 3n, spentToday: BigInt(c.reservedToday), meters: [mine, others] };
+      const most = maxReserved(tab, mine, { fee: BigInt(c.fee), day: 3n }) - mine.reserved;
+      const add = BigInt(c.add);
+      assert.equal(add > 0n && add <= most, c.result === null, `program case ${JSON.stringify(c)}: the gateway's most is ${most}`);
+      n++;
+    }
+    assert.ok(n >= 8);
+  }
+});
+
+test('A2-04/A2-16/A2-19/FZ-17: paid calls only inside the on-chain reservation; small proportional steps; daily cap and 500-call cap respected', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
   const os = await import('node:os');
-  const { Meter, FileTabSource } = await import('../src/meter.mjs');
+  const { Meter, FileTabSource, maxReserved } = await import('../src/meter.mjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'meter-'));
   const program = Buffer.alloc(32, 1), domain = Buffer.alloc(32, 4);
   const { privateKey } = crypto.generateKeyPairSync('ed25519');
@@ -340,70 +373,115 @@ test('A2-04/A2-16: a notary admits paid calls only inside its own on-chain reser
   const exp = Buffer.alloc(8); exp.writeBigUInt64LE(10_000n);
   const token = b64u(Buffer.concat([tab, sp, exp, R.sign(privateKey, R.tabMessage(program, domain, tab, sp, 10_000n))]));
   const file = path.join(dir, 'tabs.json');
-  // deposit worth 20 calls (fee 50,000)
-  const put = (meters, extra = {}) => fs.writeFileSync(file, JSON.stringify({ [tabB58]: { session_key_hash: R.sha256(sp).toString('hex'), deposit: '1000000', settled: '0', fee: '50000', daily_cap: '10000000', opened_slot: '5', meters, ...extra } }));
+  // deposit worth 20 calls (fee 50,000); slot 100 is day 0
+  const put = (meters, extra = {}) => fs.writeFileSync(file, JSON.stringify({ [tabB58]: { session_key_hash: R.sha256(sp).toString('hex'), deposit: '1000000', settled: '0', fee: '50000', daily_cap: '100000000000', opened_slot: '5', meters, ...extra } }));
   const slot = (n, o = {}) => ({ notary: n, paid: '0', exempt: '0', tokens_in: '0', tokens_out: '0', reserved: '0', charged: '0', ...o });
-  const nA = mk(), nB = mk();
-  const A = new Meter({ dir: path.join(dir, 'a'), tabs: new FileTabSource(file, { notaryIndex: 0 }), notary: nA, reserveCalls: 8, reserveLowCalls: 2 });
-  const B = new Meter({ dir: path.join(dir, 'b'), tabs: new FileTabSource(file, { notaryIndex: 1 }), notary: nB, reserveCalls: 100, reserveLowCalls: 2 });
+  let dirs = 0;
+  const meter = (idx, o = {}) => new Meter({ dir: path.join(dir, 'm' + dirs++), tabs: new FileTabSource(file, { notaryIndex: idx }), notary: mk(), ...o });
   const leaf = Buffer.alloc(32, 9);
   const admit = async (m, n) => { let k = 0; for (let i = 0; i < n; i++) { try { m.charge(await m.authorize(token, 100), leaf); k++; } catch (e) { return [k, e.code]; } } return [k, null]; };
 
-  // no reservation yet: no paid call; the offer is the signed cumulative reserve message
+  // no reservation yet: no paid call; the offer is a signed cumulative reserve message for a small step (a quarter of what is free)
   put([]);
+  const A = meter(0), B = meter(1, { reserveCalls: 2 });
   assert.deepEqual(await admit(A, 1), [0, 'tab_reserve']);
   const oA = await A.reserveFor(token, 100);
   assert.equal(oA.needed, true);
-  assert.equal(oA.reserved, String(8 * 50_000));
-  const msg = R.reserveMessage({ programId: program, domain, tab, generation: 5n, reserved: 400_000n });
-  assert.equal(msg.length, 131);
+  assert.equal(oA.reserved, String(5 * 50_000), 'a 20-call tab is asked for 5 calls, not for all 20 (A2-16 residual)');
+  const msg = R.reserveMessage({ programId: program, domain, tab, generation: 5n, reserved: 250_000n });
   assert.equal(oA.reserve_msg, msg.toString('hex'));
-  assert.ok(R.verify(nA.pub, msg, Buffer.from(oA.reserve_sig, 'hex')));
+  assert.ok(R.verify(A.notary.pub, msg, Buffer.from(oA.reserve_sig, 'hex')));
+  assert.equal((await B.reserveFor(token, 100)).reserved, String(2 * 50_000), 'the step is at most APOSTILLE_RESERVE_CALLS');
+  // a big tab: the step is capped by reserveCalls (200), not by the quarter
+  put([], { deposit: '1000000000' });
+  assert.equal((await meter(0).reserveFor(token, 100)).reserved, String(200 * 50_000));
 
-  // the chain took A's reservation (8 calls) and B's (the 12 left): each admits its own part, 20 in all for a 20-call deposit
-  const oB0 = await B.reserveFor(token, 100);
-  assert.equal(oB0.reserved, String(1_000_000), 'B is offered what is free (the whole deposit before A reserved)');
-  put([slot(1, { reserved: '400000' })]);
-  assert.equal((await B.reserveFor(token, 100)).reserved, String(600_000), 'B is offered only what A does not hold');
-  put([slot(1, { reserved: '400000' }), slot(2, { reserved: '600000' })]);
-  assert.deepEqual(await admit(A, 30), [8, 'tab_empty']);
-  assert.deepEqual(await admit(B, 30), [12, 'tab_empty']);
-  assert.equal((await A.reserveFor(token, 100)).needed, false, 'nothing free: no offer');
+  // A holds 5 calls, B 2: each admits its own part, then asks again
+  put([slot(1, { reserved: '250000' }), slot(2, { reserved: '100000' })]);
+  assert.deepEqual(await admit(A, 30), [5, 'tab_reserve']);
+  assert.deepEqual(await admit(B, 30), [2, 'tab_reserve']);
+  assert.equal((await A.reserveFor(token, 100)).reserved, String(250_000 + 3 * 50_000), 'cumulative; a quarter of the 13 free calls');
+  // the last calls of a tab stay reservable, one at a time
+  put([slot(1, { reserved: '950000', charged: '950000', paid: '19' })], { settled: '950000' });
+  const L = meter(0);
+  assert.equal((await L.reserveFor(token, 100)).reserved, String(1_000_000));
+  put([slot(1, { reserved: '1000000', charged: '950000', paid: '19' })], { settled: '950000' });
+  assert.deepEqual(await admit(L, 5), [1, 'tab_empty']);
+  // nothing free (others hold it): tab_empty and no offer
+  put([slot(1, { reserved: '250000' }), slot(2, { reserved: '750000' })]);
+  const X = meter(0);
+  assert.deepEqual(await admit(X, 30), [5, 'tab_empty']);
+  assert.equal((await X.reserveFor(token, 100)).needed, false);
 
-  // A settled its 8 calls (charged 400,000, paid 8) and the owner topped up: A is offered a new step and admits again after it lands
-  put([slot(1, { reserved: '400000', charged: '400000', paid: '8' }), slot(2, { reserved: '600000' })], { deposit: '1500000', settled: '400000' });
-  assert.deepEqual(await admit(A, 1), [0, 'tab_reserve']);
-  const top = await A.reserveFor(token, 100);
-  assert.equal(top.reserved, String(400_000 + 8 * 50_000));
-  put([slot(1, { reserved: '800000', charged: '400000', paid: '8' }), slot(2, { reserved: '600000' })], { deposit: '1500000', settled: '400000' });
-  assert.deepEqual(await admit(A, 30), [8, 'tab_reserve']);
-  const known = await A.offerKnown(tabB58);
-  assert.equal(known.reserved, String(800_000 + 100_000), 'the last 2 free calls are offered through /meter too');
+  // A2-19: the daily cap is taken at reserve: with the cap used up today there is no offer, 402 tab_daily_cap; a new day frees it
+  put([slot(1, { reserved: '100000' })], { daily_cap: '100000', day: '0', spent_today: '100000' });
+  const Cp = meter(0);
+  assert.deepEqual(await admit(Cp, 30), [2, 'tab_daily_cap']);
+  assert.equal((await Cp.reserveFor(token, 100)).needed, false, 'no offer the program would refuse (OverDailyCap)');
+  const used = slot(1, { reserved: '100000', charged: '100000', paid: '2' });
+  put([used], { settled: '100000', daily_cap: '100000', day: '0', spent_today: '50000' });
+  assert.equal((await meter(0).reserveFor(token, 100)).reserved, String(150_000), 'only what the cap leaves today');
+  const tomorrow = b64u(Buffer.concat([tab, sp, (() => { const e = Buffer.alloc(8); e.writeBigUInt64LE(900_000n); return e; })(), R.sign(privateKey, R.tabMessage(program, domain, tab, sp, 900_000n))]));
+  put([used], { settled: '100000', daily_cap: '100000', day: '0', spent_today: '100000' });
+  assert.equal((await meter(0).reserveFor(tomorrow, 216_000 + 5)).reserved, String(200_000), 'day 1: the cap counts from zero');
+
+  // FZ-17: one notary holds at most 500 calls' worth unspent; with all of it unsettled it must settle before reserving more
+  put([slot(1, { reserved: '25000000' })], { deposit: '1000000000' });
+  const Z = meter(0);
+  assert.deepEqual(await admit(Z, 600), [500, 'unsettled']);
+  assert.equal((await Z.reserveFor(token, 100)).needed, false, 'no offer the program would refuse (NoAllowance)');
+  put([slot(1, { reserved: '25000000', charged: '20000000', paid: '400' })], { deposit: '1000000000', settled: '20000000' });
+  const z2 = await Z.reserveFor(token, 100);
+  const t1 = await new FileTabSource(file).get(tabB58);
+  assert.equal(z2.reserved, String(25_000_000 + 200 * 50_000), 'after settling 400 calls: one more step');
+  assert.ok(BigInt(z2.reserved) <= maxReserved(t1, t1.meters[0], { fee: 50_000n, day: 0n }));
+  put([slot(1, { reserved: '25000000', charged: '2500000', paid: '50' })], { deposit: '1000000000', settled: '2500000' });
+  assert.equal((await Z.reserveFor(token, 100)).reserved, String(25_000_000 + 50 * 50_000), 'never past 500 calls unspent: 50 settled, 50 more');
+
+  // /meter offers the top-up only for tabs this gateway served
+  put([slot(1, { reserved: '250000' })]);
+  const S = meter(0);
+  assert.equal(await S.offerKnown(tabB58, 100), null);
+  assert.deepEqual(await admit(S, 30), [5, 'tab_reserve']);
+  assert.equal((await S.offerKnown(tabB58, 100)).reserved, String(250_000 + 3 * 50_000));
 
   // in-flight calls hold room: with room for 1 call, two concurrent authorisations give one ticket
-  put([slot(2, { reserved: '650000' })]);
-  const C = new Meter({ dir: path.join(dir, 'c'), tabs: new FileTabSource(file, { notaryIndex: 1 }), notary: nB });
-  await admit(C, 12);
+  put([slot(2, { reserved: '50000' })]);
+  const C = meter(1);
   const both = await Promise.allSettled([C.authorize(token, 100), C.authorize(token, 100)]);
   assert.deepEqual(both.map(x => x.status).sort(), ['fulfilled', 'rejected']);
 
   // A2-05: four slots held by others, none ours: refused
   put([slot(4, { reserved: '1' }), slot(5), slot(6), slot(7)]);
-  assert.deepEqual(await admit(A, 1), [0, 'tab_meter_full']);
-  // a notary that is not active on chain admits nothing
-  const D = new Meter({ dir: path.join(dir, 'd'), tabs: { get: (await import('../src/meter.mjs')).FileTabSource.prototype.get.bind(new FileTabSource(file)), notaryIndex: async () => null }, notary: mk() });
+  assert.deepEqual(await admit(meter(0), 1), [0, 'tab_meter_full']);
+  // A2-24: the source is asked every time: a notary that stops being active admits nothing from then on
+  put([slot(1, { reserved: '500000' })]);
+  let active = true;
+  const src = new FileTabSource(file);
+  const D = new Meter({ dir: path.join(dir, 'd'), tabs: { get: (...a) => src.get(...a), notaryIndex: async () => (active ? 0 : null) }, notary: mk() });
+  assert.deepEqual(await admit(D, 2), [2, null]);
+  active = false;
   assert.deepEqual(await admit(D, 1), [0, 'notary_inactive']);
+  assert.equal(await D.offerKnown(tabB58, 100), null, 'and signs no reservation');
+  // the program's params come from the source when it has them (set_params must not desync the offers)
+  put([]);
+  const P = new Meter({ dir: path.join(dir, 'p'), tabs: { get: (...a) => src.get(...a), notaryIndex: async () => 0, params: async () => ({ feePerCall: 10_000n, daySlots: 50n, exemptQuota: 7 }) }, notary: mk() });
+  assert.equal((await P.reserveFor(token, 100)).reserved, String(25 * 10_000), 'fee 10,000 from Config: 100 calls free, a quarter');
+  assert.deepEqual([P.daySlots, P.exemptQuota], [50n, 7]);
   // unsettled cap (the verifier's settler settles at half of it)
-  put([slot(1, { reserved: '1000000' })]);
-  const E = new Meter({ dir: path.join(dir, 'e'), tabs: new FileTabSource(file, { notaryIndex: 0 }), notary: mk(), maxUnsettled: 2 });
+  put([slot(1, { reserved: '500000' })]);
+  const E = meter(0, { maxUnsettled: 2 });
   assert.deepEqual(await admit(E, 5), [2, 'unsettled']);
   // a meter that lost its file continues from the chain's counts (a settle message never goes backwards)
-  put([slot(1, { reserved: '500000', charged: '250000', paid: '5', exempt: '2', tokens_in: '70', tokens_out: '30' })]);
-  const F = new Meter({ dir: path.join(dir, 'f'), tabs: new FileTabSource(file, { notaryIndex: 0 }), notary: mk() });
-  assert.deepEqual(await admit(F, 30), [5, 'tab_reserve'], 'room = unspent 250,000 = 5 calls');
+  put([slot(1, { reserved: '500000', charged: '250000', paid: '5', exempt: '2', tokens_in: '70', tokens_out: '30' })], { settled: '250000' });
+  const F = meter(0);
+  assert.deepEqual((await admit(F, 30))[0], 5, 'room = unspent 250,000 = 5 calls');
   const fv = F.view(tabB58);
   assert.deepEqual([fv.paid_calls, fv.exempt_calls, fv.tokens_in], ['10', '2', '70']);
-  // a lab file tab without `meters` is wholly reserved for the lab notary
-  fs.writeFileSync(file, JSON.stringify({ [tabB58]: { session_key_hash: R.sha256(sp).toString('hex'), deposit: '100000', settled: '0', fee: '50000', daily_cap: '10000000', opened_slot: '6' } }));
-  assert.deepEqual(await admit(A, 5), [2, 'tab_empty']);
+  // a lab file tab without `meters` is reserved for the lab notary up to its deposit and daily cap
+  const lab = o => fs.writeFileSync(file, JSON.stringify({ [tabB58]: { session_key_hash: R.sha256(sp).toString('hex'), deposit: '100000', settled: '0', fee: '50000', daily_cap: '10000000', opened_slot: '6', ...o } }));
+  lab({});
+  assert.deepEqual(await admit(meter(0), 5), [2, 'tab_empty']);
+  lab({ deposit: '1000000', daily_cap: '150000' });
+  assert.deepEqual(await admit(meter(0), 5), [3, 'tab_daily_cap']);
 });
