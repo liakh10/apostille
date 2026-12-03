@@ -550,6 +550,14 @@ export declare const CONSUMER_IDL: {
             }, {
                 readonly name: "tokens_out";
                 readonly type: "u64";
+            }, {
+                readonly name: "reserved";
+                readonly docs: readonly ["A2-04/A2-16: lamports of the deposit this notary reserved (cumulative, `reserve`); it settles at most `reserved - charged`"];
+                readonly type: "u64";
+            }, {
+                readonly name: "charged";
+                readonly docs: readonly ["lamports this notary settled from the tab"];
+                readonly type: "u64";
             }];
         };
     }, {

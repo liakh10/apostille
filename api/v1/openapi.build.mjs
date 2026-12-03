@@ -95,7 +95,7 @@ const paths = {
   "/v1/notaries": { get: { operationId: "listNotaries", summary: "Notaries and their grade and status", responses: { 200: ok({ type: "object", properties: { items: { type: "array", items: { type: "object" } } } }) } } },
   "/v1/witnesses": { get: { operationId: "listWitnesses", summary: "Witnesses and their cosigns", responses: { 200: ok({ type: "object", properties: { items: { type: "array", items: { type: "object" } } } }) } } },
   "/v1/programs": { get: { operationId: "listPrograms", summary: "Programs that called verify by CPI", responses: { 200: ok({ type: "object", properties: { items: { type: "array", items: { type: "object" } } } }) } } },
-  "/v1/tabs/{address}": { get: { operationId: "getTab", summary: "A tab: deposit, settled, remaining, caps, usage in the log", parameters: [p("address", b58)], responses: { 200: ok({ type: "object" }), 400: err, 404: err } } },
+  "/v1/tabs/{address}": { get: { operationId: "getTab", summary: "A tab: deposit, settled, remaining, caps, per-notary reservations (reserves: remaining, held, unreserved, meters[]), usage in the log", parameters: [p("address", b58)], responses: { 200: ok({ type: "object" }), 400: err, 404: err } } },
   "/v1/feeds": {
     get: { operationId: "listFeeds", summary: "Sealed agents and apps that registered their feed", parameters: [limit(200, 50)], responses: { 200: ok({ type: "object", properties: { items: { type: "array", items: ref("Feed") } } }) } },
     post: {

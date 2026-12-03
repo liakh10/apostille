@@ -618,6 +618,28 @@ export declare const APOSTILLE_IDL: {
             };
         }];
     }, {
+        readonly name: "notary_status";
+        readonly docs: readonly ["Read-only, free, for other programs (the stable external interface): a notary's status as return data (`NotaryStatus`), so", "nobody reads the Notary account's offsets. Check the return data's program id, as with `verify`."];
+        readonly discriminator: readonly [195, 173, 111, 188, 160, 172, 251, 144];
+        readonly accounts: readonly [{
+            readonly name: "notary";
+            readonly pda: {
+                readonly seeds: readonly [{
+                    readonly kind: "const";
+                    readonly value: readonly [110, 111, 116, 97, 114, 121];
+                }, {
+                    readonly kind: "account";
+                    readonly path: "notary";
+                }];
+            };
+        }];
+        readonly args: readonly [];
+        readonly returns: {
+            readonly defined: {
+                readonly name: "NotaryStatus";
+            };
+        };
+    }, {
         readonly name: "open_tab";
         readonly docs: readonly ["A prepaid SOL tab. The fee per call is snapshotted; `session_key_hash` = sha256(session public key) for tab tokens;", "`min_grade`: only notaries of this grade or above settle it (AP-11)."];
         readonly discriminator: readonly [76, 59, 11, 59, 218, 58, 30, 59];
@@ -1213,6 +1235,53 @@ export declare const APOSTILLE_IDL: {
         }];
         readonly args: readonly [];
     }, {
+        readonly name: "reserve";
+        readonly docs: readonly ["A2-04/A2-16: a notary reserves part of a tab's deposit for the calls it admits (its signed cumulative reservation, the Ed25519", "instruction right before this one, submitted by any payer): only from the deposit no other notary holds. A settle never moves", "more than the notary's unspent reservation, so each notary admits calls only up to what is reserved for it."];
+        readonly discriminator: readonly [92, 99, 244, 209, 28, 65, 213, 157];
+        readonly accounts: readonly [{
+            readonly name: "config";
+            readonly pda: {
+                readonly seeds: readonly [{
+                    readonly kind: "const";
+                    readonly value: readonly [99, 111, 110, 102, 105, 103];
+                }];
+            };
+        }, {
+            readonly name: "notary";
+            readonly pda: {
+                readonly seeds: readonly [{
+                    readonly kind: "const";
+                    readonly value: readonly [110, 111, 116, 97, 114, 121];
+                }, {
+                    readonly kind: "account";
+                    readonly path: "notary";
+                }];
+            };
+        }, {
+            readonly name: "tab";
+            readonly writable: true;
+            readonly pda: {
+                readonly seeds: readonly [{
+                    readonly kind: "const";
+                    readonly value: readonly [116, 97, 98];
+                }, {
+                    readonly kind: "account";
+                    readonly path: "tab.owner";
+                    readonly account: "Tab";
+                }, {
+                    readonly kind: "account";
+                    readonly path: "tab.id";
+                    readonly account: "Tab";
+                }];
+            };
+        }, {
+            readonly name: "instructions";
+        }];
+        readonly args: readonly [{
+            readonly name: "reserved";
+            readonly type: "u64";
+        }];
+    }, {
         readonly name: "retire_measurement";
         readonly discriminator: readonly [117, 174, 182, 13, 212, 162, 55, 246];
         readonly accounts: readonly [{
@@ -1754,6 +1823,9 @@ export declare const APOSTILLE_IDL: {
         readonly name: "PoolMoved";
         readonly discriminator: readonly [246, 230, 8, 27, 176, 141, 94, 86];
     }, {
+        readonly name: "Reserved";
+        readonly discriminator: readonly [113, 14, 94, 126, 13, 203, 14, 65];
+    }, {
         readonly name: "Settled";
         readonly discriminator: readonly [232, 210, 40, 17, 142, 124, 145, 238];
     }, {
@@ -2008,6 +2080,14 @@ export declare const APOSTILLE_IDL: {
         readonly msg: "not the SlotHashes sysvar, or the seed slot is not in it";
     }, {
         readonly code: 6060;
+        readonly name: "NoAllowance";
+        readonly msg: "not enough unreserved deposit for this reservation";
+    }, {
+        readonly code: 6061;
+        readonly name: "FreeBatchTooSoon";
+        readonly msg: "a batch with no witness budget sooner than batch_slots / 2 after the previous one";
+    }, {
+        readonly code: 6062;
         readonly name: "WrongRecipient";
         readonly msg: "wrong recipient";
     }];
@@ -2489,6 +2569,14 @@ export declare const APOSTILLE_IDL: {
             }, {
                 readonly name: "tokens_out";
                 readonly type: "u64";
+            }, {
+                readonly name: "reserved";
+                readonly docs: readonly ["A2-04/A2-16: lamports of the deposit this notary reserved (cumulative, `reserve`); it settles at most `reserved - charged`"];
+                readonly type: "u64";
+            }, {
+                readonly name: "charged";
+                readonly docs: readonly ["lamports this notary settled from the tab"];
+                readonly type: "u64";
             }];
         };
     }, {
@@ -2557,6 +2645,10 @@ export declare const APOSTILLE_IDL: {
                 readonly type: "u64";
             }, {
                 readonly name: "last_post_slot";
+                readonly type: "u64";
+            }, {
+                readonly name: "last_free_post_slot";
+                readonly docs: readonly ["A2-18: the slot of the last batch posted with a zero witness budget"];
                 readonly type: "u64";
             }, {
                 readonly name: "witness_accrued";
@@ -2643,6 +2735,51 @@ export declare const APOSTILLE_IDL: {
                 readonly type: "u64";
             }, {
                 readonly name: "ops";
+                readonly type: "u64";
+            }];
+        };
+    }, {
+        readonly name: "NotaryStatus";
+        readonly type: {
+            readonly kind: "struct";
+            readonly fields: readonly [{
+                readonly name: "version";
+                readonly type: "u8";
+            }, {
+                readonly name: "notary";
+                readonly type: "pubkey";
+            }, {
+                readonly name: "index";
+                readonly type: "u16";
+            }, {
+                readonly name: "grade";
+                readonly type: "u8";
+            }, {
+                readonly name: "status";
+                readonly docs: readonly ["0 proposed, 1 active, 2 retired, 3 faulted"];
+                readonly type: "u8";
+            }, {
+                readonly name: "faulted";
+                readonly type: "bool";
+            }, {
+                readonly name: "fault_seq";
+                readonly docs: readonly ["The seq from which its batches are void; u64::MAX when it is not faulted."];
+                readonly type: "u64";
+            }, {
+                readonly name: "fault_slot";
+                readonly type: "u64";
+            }, {
+                readonly name: "fault_kind";
+                readonly docs: readonly ["0 none, 1 omission, 2 late, 3 equivocation"];
+                readonly type: "u8";
+            }, {
+                readonly name: "next_seq";
+                readonly type: "u64";
+            }, {
+                readonly name: "activated_slot";
+                readonly type: "u64";
+            }, {
+                readonly name: "retired_slot";
                 readonly type: "u64";
             }];
         };
@@ -2864,6 +3001,24 @@ export declare const APOSTILLE_IDL: {
             }];
         };
     }, {
+        readonly name: "Reserved";
+        readonly type: {
+            readonly kind: "struct";
+            readonly fields: readonly [{
+                readonly name: "tab";
+                readonly type: "pubkey";
+            }, {
+                readonly name: "notary";
+                readonly type: "pubkey";
+            }, {
+                readonly name: "reserved";
+                readonly type: "u64";
+            }, {
+                readonly name: "added";
+                readonly type: "u64";
+            }];
+        };
+    }, {
         readonly name: "Settled";
         readonly type: {
             readonly kind: "struct";
@@ -3014,7 +3169,6 @@ export declare const APOSTILLE_IDL: {
         };
     }, {
         readonly name: "VerifyResult";
-        readonly docs: readonly ["What `verify` returns (borsh, set as return data; CONTRACT §2)."];
         readonly type: {
             readonly kind: "struct";
             readonly fields: readonly [{
@@ -3033,8 +3187,19 @@ export declare const APOSTILLE_IDL: {
                 readonly name: "notary";
                 readonly type: "pubkey";
             }, {
+                readonly name: "notary_index";
+                readonly type: "u16";
+            }, {
+                readonly name: "notary_status";
+                readonly docs: readonly ["1 active, 2 retired, 3 faulted (at the time of this verify)"];
+                readonly type: "u8";
+            }, {
                 readonly name: "notary_faulted";
                 readonly type: "bool";
+            }, {
+                readonly name: "notary_fault_seq";
+                readonly docs: readonly ["The seq from which the notary's batches are void; u64::MAX when it is not faulted."];
+                readonly type: "u64";
             }, {
                 readonly name: "batch_seq";
                 readonly type: "u64";
@@ -3052,11 +3217,19 @@ export declare const APOSTILLE_IDL: {
                 readonly docs: readonly ["The slot the batch was posted in."];
                 readonly type: "u64";
             }, {
+                readonly name: "via_epoch";
+                readonly docs: readonly ["true when the proof went through an epoch root (the batch left the ring)."];
+                readonly type: "bool";
+            }, {
                 readonly name: "witnesses";
                 readonly type: "u8";
             }, {
                 readonly name: "witnessed";
                 readonly type: "bool";
+            }, {
+                readonly name: "witness_budget";
+                readonly docs: readonly ["A2-18: the batch's witness budget (lamports; 0 when unknown or nothing was settled before it)."];
+                readonly type: "u64";
             }, {
                 readonly name: "signers_hash";
                 readonly docs: readonly ["h0 = 32 zero bytes, h(i+1) = sha256(h(i) || witness pubkey) in cosign order (FZ-04; also inside the batch leaf)."];
@@ -3064,22 +3237,21 @@ export declare const APOSTILLE_IDL: {
                     readonly array: readonly ["u8", 32];
                 };
             }, {
+                readonly name: "signers_bond";
+                readonly docs: readonly ["The sum of the cosigners' bonds when they cosigned (FZ-08; 0 through an epoch). The quorum's security is the capital of the", "witnesses' bonds: a consumer sets its own policy on it."];
+                readonly type: "u64";
+            }, {
                 readonly name: "signers_known";
-                readonly docs: readonly ["The cosigners' witness indexes, while the cosign ring still holds the batch (else empty and `signers_known` false)."];
+                readonly docs: readonly ["The cosigners' witness indexes are known while the cosign ring holds the batch: `signers[..signers_n]`, the rest zero."];
                 readonly type: "bool";
+            }, {
+                readonly name: "signers_n";
+                readonly type: "u8";
             }, {
                 readonly name: "signers";
                 readonly type: {
-                    readonly vec: "u32";
+                    readonly array: readonly ["u32", 16];
                 };
-            }, {
-                readonly name: "signers_bond";
-                readonly docs: readonly ["The sum of the cosigners' bonds at the time they cosigned (FZ-08: kept in the ring entry; 0 through an epoch). The quorum's", "security is the capital of the witnesses' bonds: a consumer sets its own policy on it."];
-                readonly type: "u64";
-            }, {
-                readonly name: "via_epoch";
-                readonly docs: readonly ["true when the proof went through an epoch root (the batch left the ring)."];
-                readonly type: "bool";
             }, {
                 readonly name: "provider_id";
                 readonly type: "u16";

@@ -497,7 +497,7 @@
   "/v1/tabs/{address}": {
    "get": {
     "operationId": "getTab",
-    "summary": "A tab: deposit, settled, remaining, caps, usage in the log",
+    "summary": "A tab: deposit, settled, remaining, caps, per-notary reservations (reserves: remaining, held, unreserved, meters[]), usage in the log",
     "parameters": [
      {
       "name": "address",

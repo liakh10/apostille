@@ -103,6 +103,7 @@ test("stats, census, batches, notaries, witnesses, programs, tabs, status", asyn
   assert.equal((await call("/v1/programs")).body.items[0].calls, 2);
   const t = (await call(`/v1/tabs/${w.tab}`)).body;
   assert.equal(t.remaining_lamports, "850000");
+  assert.deepEqual(t.reserves, { remaining: "850000", held: "250000", unreserved: "600000", free_slots: 1, meters: [{ notary_index: 0, reserved: "400000", charged: "150000", unspent: "250000", paid_calls: "3", exempt_calls: "1" }] });
   assert.equal(t.calls_logged, 5);
   assert.equal((await call(`/v1/tabs/xyz`)).status, 400);
   assert.equal((await call(`/v1/tabs/${w.owner.address}`)).status, 404);

@@ -42,7 +42,8 @@ export async function makeWorld({ batches = [5, 3], onchain = [true, false], cos
     batches: {},
     notaries: [{ pubkey: notary.address, grade: "B", status: "active", measurement: null, next_seq: batches.length }],
     witnesses: witnesses.map((w, i) => ({ pubkey: w.address, owner: w.address, earned: 10 * i, last_cosigned_seq: 0, cosigns: 1 })),
-    tabs: { [tab]: { owner: owner.address, id: 0, mint: "SOL", deposit: "1000000", settled: "150000", daily_cap: "500000", exempt_until_slot: "0", session_key_hash: await sdk.sessionKeyHash(session.address), closed: false } },
+    tabs: { [tab]: { owner: owner.address, id: 0, mint: "SOL", deposit: "1000000", settled: "150000", daily_cap: "500000", exempt_until_slot: "0", session_key_hash: await sdk.sessionKeyHash(session.address), closed: false,
+      meters: [{ notary: 1, paid: "3", exempt: "1", tokens_in: "0", tokens_out: "0", reserved: "400000", charged: "150000" }, { notary: 0, paid: "0", exempt: "0", tokens_in: "0", tokens_out: "0", reserved: "0", charged: "0" }] } },
     programs: { [sdk.encodeBase58(new Uint8Array(32).fill(0x77))]: { calls: 2, first_slot: 4000, last_slot: 4100 } },
     feeds: [],
   };

@@ -102,6 +102,44 @@ test("tab open prints the open_tab instruction for the wallet (no wallet key inv
   assert.equal((await run(["tab", "open", "--owner", owner])).code, 2);
 });
 
+test("tab show --rpc and notary --rpc read the chain accounts (reservations per notary, registered grade and status)", async () => {
+  const http = await import("node:http");
+  const owner = sdk.encodeBase58(new Uint8Array(32).fill(9));
+  const [tab] = await sdk.tabAddress(owner, 0);
+  const nkey = sdk.encodeBase58(await sdk.ed25519PublicKey(new Uint8Array(32).fill(5)));
+  const [npda] = await sdk.notaryAddress(nkey);
+  const Z = (name) => sdk.borsh.zeroValue(sdk.APOSTILLE_IDL, { defined: { name } });
+  const accounts = {
+    [tab]: sdk.borsh.encodeAccountPartial(sdk.APOSTILLE_IDL, "Tab", { owner, deposit: 900_000n, settled: 100_000n, daily_cap: 50_000n, min_grade: 1, opened_slot: 77n, meters: [{ ...Z("Meter"), notary: 3, reserved: 250_000n, charged: 100_000n, paid: 2n }, Z("Meter"), Z("Meter"), Z("Meter")] }),
+    [npda]: sdk.borsh.encodeAccountPartial(sdk.APOSTILLE_IDL, "Notary", { key: nkey, index: 2, grade: 1, status: 3, fault_seq: 40n, next_seq: 41n }),
+  };
+  const server = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const c of req) body += c;
+    const j = JSON.parse(body);
+    const data = accounts[j.params[0]];
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: j.id, result: { context: { slot: 1 }, value: data ? { data: [sdk.toBase64(data), "base64"], owner: sdk.PROGRAM_ID } : null } }));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const rpc = `http://127.0.0.1:${server.address().port}`;
+  try {
+    let r = await run(["tab", "show", tab, "--rpc", rpc]);
+    assert.equal(r.code, 0, r.stderr);
+    const t = JSON.parse(r.stdout);
+    assert.deepEqual([t.owner, t.deposit, t.min_grade, t.closing, t.opened_slot], [owner, "900000", "A", false, "77"]);
+    assert.deepEqual(t.reserves, { remaining: "800000", held: "150000", unreserved: "650000", free_slots: 3, meters: [{ notary_index: 2, reserved: "250000", charged: "100000", unspent: "150000", paid_calls: "2", exempt_calls: "0" }] });
+    r = await run(["notary", nkey, "--rpc", rpc]);
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout), { notary: nkey, index: 2, grade: "A", status: "faulted", faulted: true, fault_seq: "40", next_seq: "41", activated_slot: "0", retired_slot: "0" });
+    assert.equal((await run(["notary", owner, "--rpc", rpc])).code, 1, "no such notary");
+    assert.equal((await run(["tab", "show", owner, "--rpc", rpc])).code, 1, "no such tab");
+    assert.equal((await run(["notary", nkey])).code, 2, "an RPC is required");
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});
+
 test("stats, census, help, unknown command", async () => {
   assert.equal(JSON.parse((await run(["stats"])).stdout).calls_logged, 8);
   assert.ok(JSON.parse((await run(["census", "--window", "all"])).stdout).rows.length > 0);

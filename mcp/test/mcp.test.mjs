@@ -79,7 +79,7 @@ async function exercise(client, label, { full = true } = {}) {
   assert.equal(r.isError, true);
 
   r = await client.callTool({ name: "my_tab", arguments: { tab: w.tab } });
-  assert.match(r.content[0].text, /remaining 0\.00085 SOL/);
+  assert.match(r.content[0].text, /remaining 0\.00085 SOL; reserved by notaries: #0 holds 0\.00025 SOL, not reserved 0\.0006 SOL/);
   r = await client.callTool({ name: "get_stats", arguments: {} });
   assert.match(r.content[0].text, /^7 paid \+ 1 exempt calls sealed/);
   r = await client.callTool({ name: "model_census", arguments: { window: "all" } });

@@ -19,7 +19,7 @@ export const INDEXER_SHAPE = {
   epochs: "{ '<notary>/<n>': { root, first_seq, last_seq, slot } }",
   notaries: "[{ pubkey, grade, status, measurement, activate_after_slot, faulted_slot?, next_seq }]",
   witnesses: "[{ pubkey, owner, earned, last_cosigned_seq, cosigns }]",
-  tabs: "{ '<tab address>': { owner, id, mint, deposit, settled, daily_cap, exempt_until_slot, close_requested_slot, closed } }",
+  tabs: "{ '<tab address>': { owner, id, mint, deposit, settled, daily_cap, exempt_until_slot, close_requested_slot, closed, meters?: [{ notary (index + 1, 0 = free), paid, exempt, tokens_in, tokens_out, reserved, charged }] } }",
   programs: "{ '<program id>': { calls, first_slot, last_slot } }",
   feeds: "[{ id, name, url, tab, slot, sig }]",
 };

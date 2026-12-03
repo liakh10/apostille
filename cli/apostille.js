@@ -5,7 +5,8 @@
 //   apostille env  [--gateway <url>] [--tab <token>] [--path] [--publish]        print `export` lines for a shell
 //   apostille tab session [--out <file>]                                         a new session key (file chmod 600; prints only the pubkey + hash)
 //   apostille tab token --tab <address> --expires <slot> [--session <file>] [--domain <genesis hash>]   a tab token (TAB-2)
-//   apostille tab show [<address>]                                               the tab's balance and usage
+//   apostille tab show [<address>] [--rpc <url>]                                 the tab's balance, reservations per notary, usage
+//   apostille notary <notary key> --rpc <url>                                    a notary's registered grade, status and fault seq
 //   apostille tab open --owner <address> --id <n> --deposit <lamports> --cap <lamports> [--session <file>] [--min-grade A|B]
 //                                                                                  prints the open_tab instruction (JSON) for your wallet to sign
 //   apostille receipt <id> · apostille stats · apostille census [--window day|week|all]
@@ -94,7 +95,7 @@ async function main() {
         for (const c of v.checks) out(`${c.ok ? "ok  " : "FAIL"} ${c.name}${c.detail ? `  (${c.detail})` : ""}`);
         const s = v.summary;
         if (s) out(`\n${s.provider} ${s.model_requested} → ${s.model_reported} · ${s.tokens.in} in / ${s.tokens.out} out · after slot ${s.after_slot} · claimed grade ${v.claimed_grade}`);
-        if (v.chain) out(`chain: notary ${v.chain.notary_status}, registered grade ${v.chain.registered_grade}, batch ${v.chain.batch_on_chain ? `on chain at slot ${v.chain.posted_slot}, ${v.chain.cosigns} cosigns${v.chain.witnessed ? " (witnessed)" : ""}, cosigners' bonds ${Number(v.chain.signers_bond ?? 0) / 1e9} SOL` : "not in the ring"}`);
+        if (v.chain) out(`chain: notary #${v.chain.notary_index} ${v.chain.notary_status}, registered grade ${v.chain.registered_grade}, batch ${v.chain.batch_on_chain ? `on chain at slot ${v.chain.posted_slot}, ${v.chain.cosigns} cosigns${v.chain.witnessed ? " (witnessed)" : ""}, cosigners' bonds ${Number(v.chain.signers_bond ?? 0) / 1e9} SOL` : "not in the ring"}`);
         out(`${v.ok ? "VALID" : "INVALID"} · level ${v.level} · chain status ${bundle.status ?? "unknown"}`);
       }
       process.exit(v.ok ? 0 : 1);
@@ -142,11 +143,28 @@ async function main() {
       if (sub === "show") {
         let addr = pos[1];
         if (!addr && env.APOSTILLE_TAB) addr = sdk.parseTabToken(env.APOSTILLE_TAB).tab;
-        if (!addr) die("usage: apostille tab show <address> (or set APOSTILLE_TAB)");
+        if (!addr) die("usage: apostille tab show <address> [--rpc <url>] (or set APOSTILLE_TAB)");
+        const rpcUrl = f.rpc ?? env.APOSTILLE_RPC;
+        if (rpcUrl) {
+          // straight from the Tab account: balance and what each notary holds reserved (A2-04/A2-16)
+          const t = await sdk.readTab(sdk.httpRpc(rpcUrl), addr, f["program-id"] ?? env.APOSTILLE_PROGRAM_ID ?? sdk.PROGRAM_ID);
+          if (!t) die(`${addr}: no Tab account of this program`, 1);
+          out(JSON.stringify({ address: addr, owner: t.owner, id: t.id, deposit: t.deposit, settled: t.settled, daily_cap: t.daily_cap, min_grade: sdk.GRADES[t.min_grade] ?? t.min_grade, closing: BigInt(t.close_at) !== 0n, opened_slot: t.opened_slot, reserves: sdk.tabReserves(t) }, (k, v) => (typeof v === "bigint" ? v.toString() : v), 2));
+          return;
+        }
         out(JSON.stringify(await client(f).tab(addr), null, 2));
         return;
       }
       die("usage: apostille tab session | token | show");
+    }
+    case "notary": {
+      const rpcUrl = f.rpc ?? env.APOSTILLE_RPC;
+      if (!pos[0] || !rpcUrl) die("usage: apostille notary <notary key> --rpc <url>");
+      const n = await sdk.readNotary(sdk.httpRpc(rpcUrl), pos[0], f["program-id"] ?? env.APOSTILLE_PROGRAM_ID ?? sdk.PROGRAM_ID);
+      if (!n) die(`${pos[0]}: no Notary account of this program`, 1);
+      const faulted = n.status === 3;
+      out(JSON.stringify({ notary: pos[0], index: n.index, grade: n.grade_name, status: n.status_name, faulted, fault_seq: faulted ? n.fault_seq : null, next_seq: n.next_seq, activated_slot: n.activated_slot, retired_slot: n.retired_slot }, (k, v) => (typeof v === "bigint" ? v.toString() : v), 2));
+      return;
     }
     case "receipt":
       if (!pos[0]) die("usage: apostille receipt <id>");
@@ -164,7 +182,7 @@ async function main() {
     case undefined:
     case "help":
     case "--help":
-      out(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => l.startsWith("//")).slice(0, 15).map((l) => l.slice(3)).join("\n"));
+      out(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => l.startsWith("//")).slice(0, 16).map((l) => l.slice(3)).join("\n"));
       return;
     default:
       die(`unknown command ${cmd} (apostille help)`);

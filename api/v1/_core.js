@@ -327,7 +327,16 @@ export async function handleV1(req) {
           }
         }
       const remaining = t.deposit !== undefined && t.settled !== undefined ? String(BigInt(t.deposit) - BigInt(t.settled)) : null;
-      return json(200, { address: b, ...t, remaining_lamports: remaining, calls_logged: calls, tokens_in: tin, tokens_out: tout }, "no-store");
+      // per-notary reservations of the deposit (A2-04/A2-16) when the indexer carries the tab's meters
+      let reserves = null;
+      if (Array.isArray(t.meters) && t.deposit !== undefined && t.settled !== undefined) {
+        try {
+          reserves = sdk.tabReserves(t);
+        } catch {
+          reserves = null;
+        }
+      }
+      return json(200, { address: b, ...t, remaining_lamports: remaining, reserves, calls_logged: calls, tokens_in: tin, tokens_out: tout }, "no-store");
     }
     if (a === "feeds" && !b) return json(200, feedsView(src, q), cache(30));
     if (a === "status" && !b) {

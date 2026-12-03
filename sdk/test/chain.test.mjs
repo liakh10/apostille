@@ -71,7 +71,8 @@ test("verifyOnChain: registered grade, ring root, cosigns, faulted notary", asyn
   let v = await sdk.verifyOnChain(bundles[1], { rpc });
   assert.equal(v.ok, true, JSON.stringify(v.checks.filter((c) => !c.ok)));
   assert.equal(v.grade, "A");
-  assert.deepEqual(v.chain, { notary_status: "active", registered_grade: "A", batch_on_chain: true, root_matches: true, posted_slot: "1200", cosigns: 3, witnessed: true, signers_bond: "300000000", faulted_for_this_batch: false });
+  assert.deepEqual({ ...v.chain, notary_index: undefined }, { notary_status: "active", notary_index: undefined, registered_grade: "A", batch_on_chain: true, root_matches: true, posted_slot: "1200", cosigns: 3, witnessed: true, signers_bond: "300000000", faulted_for_this_batch: false });
+  assert.equal(v.chain.notary_index, 0);
   notaryData = mkNotary({ grade: 0 });
   v = await sdk.verifyOnChain(bundles[1], { rpc });
   assert.equal(v.ok, false, "claims A, registered B");
@@ -125,12 +126,129 @@ test("verifyOnChain: a batch that left the ring is anchored by its Epoch account
   assert.equal(v.ok, false, "epoch root differs on chain");
 });
 
-test("decodeVerifyResult reads verify's return data", () => {
-  const v = sdk.borsh.zeroValue(sdk.APOSTILLE_IDL, { defined: { name: "VerifyResult" } });
-  const bytes = sdk.borsh.encode(sdk.APOSTILLE_IDL, { defined: { name: "VerifyResult" } }, { ...v, version: 1, grade: 1, batch_seq: 9n, signers: [3, 7], signers_bond: 5n, witnesses: 2 });
-  const d = sdk.decodeVerifyResult(bytes);
-  assert.equal(d.grade, 1);
-  assert.equal(d.batch_seq, 9n);
-  assert.deepEqual(d.signers, [3, 7]);
-  assert.equal(d.signers_bond, 5n);
+test("VerifyResult v2 and NotaryStatus v1: the decoders follow the program's interface table offset by offset", () => {
+  const I = V.interface;
+  assert.equal(I.verify_result.version, sdk.VERIFY_RESULT_VERSION);
+  assert.equal(I.verify_result.length, sdk.VERIFY_RESULT_LEN);
+  assert.equal(I.notary_status.version, sdk.NOTARY_STATUS_VERSION);
+  assert.equal(I.notary_status.length, sdk.NOTARY_STATUS_LEN);
+  // fill every field of the table with a value derived from its own offset, then read it back through the decoder
+  const fill = (table, version) => {
+    const b = new Uint8Array(table.length);
+    const dv = new DataView(b.buffer);
+    const want = {};
+    for (const f of table.fields) {
+      const o = f.offset;
+      if (f.name === "version") { b[o] = version; continue; }
+      switch (f.type) {
+        case "u8": b[o] = 1 + (o % 2); want[f.name] = b[o]; break;
+        case "bool": b[o] = 1; want[f.name] = true; break;
+        case "u16": dv.setUint16(o, 1000 + o, true); want[f.name] = 1000 + o; break;
+        case "u32": dv.setUint32(o, 100000 + o, true); want[f.name] = 100000 + o; break;
+        case "u64": dv.setBigUint64(o, 10n ** 12n + BigInt(o), true); want[f.name] = (10n ** 12n + BigInt(o)).toString(); break;
+        case "[u8;32]": b.fill(o % 251, o, o + 32); want[f.name] = sdk.toHex(b.subarray(o, o + 32)); break;
+        case "pubkey": b.fill(1 + (o % 200), o, o + 32); want[f.name] = sdk.encodeBase58(b.subarray(o, o + 32)); break;
+        case "[u32;16]": for (let i = 0; i < 16; i++) dv.setUint32(o + 4 * i, 7 + i, true); break;
+        default: throw new Error(`unknown type ${f.type} in the interface table`);
+      }
+      assert.equal(o + f.size <= table.length, true);
+    }
+    return { b, dv, want };
+  };
+  const off = (table, name) => table.fields.find((f) => f.name === name).offset;
+
+  const vr = fill(I.verify_result, 2);
+  vr.b[off(I.verify_result, "signers_n")] = 3;
+  vr.b[off(I.verify_result, "grade")] = 1;
+  vr.b[off(I.verify_result, "notary_status")] = 3;
+  const r = sdk.decodeVerifyResult(vr.b);
+  const special = new Set(["grade", "notary_status", "signers_n", "notary_fault_seq"]);
+  for (const [k, v] of Object.entries(vr.want)) if (!special.has(k)) assert.deepEqual(r[k], v, `verify_result.${k}`);
+  assert.equal(r.grade, "A");
+  assert.equal(r.notary_status, "faulted");
+  assert.deepEqual(r.signers, [7, 8, 9]);
+  assert.equal(r.notary_fault_seq, vr.want.notary_fault_seq);
+  vr.dv.setBigUint64(off(I.verify_result, "notary_fault_seq"), (1n << 64n) - 1n, true);
+  assert.equal(sdk.decodeVerifyResult(vr.b).notary_fault_seq, null, "u64::MAX = not faulted");
+  // the same bytes the program writes: borsh of the IDL struct is the fixed layout
+  const zero = sdk.borsh.zeroValue(sdk.APOSTILLE_IDL, { defined: { name: "VerifyResult" } });
+  const enc = sdk.borsh.encode(sdk.APOSTILLE_IDL, { defined: { name: "VerifyResult" } }, { ...zero, version: 2, grade: 2, batch_seq: 9n, signers_n: 2, signers: [3, 7, ...new Array(14).fill(0)], signers_bond: 5n, witnesses: 2, witness_budget: 11n, notary_index: 4, notary_status: 1, notary_fault_seq: (1n << 64n) - 1n });
+  assert.equal(enc.length, 401);
+  const d = sdk.decodeVerifyResult(enc);
+  assert.deepEqual([d.grade, d.batch_seq, d.signers, d.signers_bond, d.witness_budget, d.notary_index, d.notary_status, d.notary_fault_seq], ["A+", "9", [3, 7], "5", "11", 4, "active", null]);
+  // a later version appends fields: a longer buffer of version 2 still reads; other versions and short data are refused
+  assert.equal(sdk.decodeVerifyResult(sdk.concat(enc, new Uint8Array(8))).batch_seq, "9");
+  assert.throws(() => sdk.decodeVerifyResult(enc.subarray(0, 400)), /401/);
+  assert.throws(() => sdk.decodeVerifyResult(Uint8Array.of(1, ...enc.subarray(1))), /version 1/);
+  assert.throws(() => sdk.decodeVerifyResult(new Uint8Array(0)), /empty/);
+  const bad = enc.slice();
+  bad[162] = 17;
+  assert.throws(() => sdk.decodeVerifyResult(bad), /signers_n/);
+
+  const ns = fill(I.notary_status, 1);
+  ns.b[off(I.notary_status, "grade")] = 0;
+  ns.b[off(I.notary_status, "status")] = 2;
+  ns.b[off(I.notary_status, "fault_kind")] = 3;
+  const n = sdk.decodeNotaryStatus(ns.b);
+  for (const [k, v] of Object.entries(ns.want)) if (!["grade", "status", "fault_kind"].includes(k)) assert.deepEqual(n[k], v, `notary_status.${k}`);
+  assert.deepEqual([n.grade, n.status, n.fault_kind, n.faulted], ["B", "retired", "equivocation", true]);
+  const nenc = sdk.borsh.encode(sdk.APOSTILLE_IDL, { defined: { name: "NotaryStatus" } }, { ...sdk.borsh.zeroValue(sdk.APOSTILLE_IDL, { defined: { name: "NotaryStatus" } }), version: 1, status: 1, index: 6, fault_seq: (1n << 64n) - 1n, next_seq: 12n });
+  assert.equal(nenc.length, 79);
+  assert.deepEqual([sdk.decodeNotaryStatus(nenc).status, sdk.decodeNotaryStatus(nenc).index, sdk.decodeNotaryStatus(nenc).fault_seq, sdk.decodeNotaryStatus(nenc).next_seq], ["active", 6, null, "12"]);
+  assert.throws(() => sdk.decodeNotaryStatus(nenc.subarray(0, 78)), /79/);
+  assert.throws(() => sdk.decodeNotaryStatus(Uint8Array.of(2, ...nenc.subarray(1))), /version 2/);
+});
+
+test("notary_status instruction and return data only from the Apostille program", async () => {
+  const i = await sdk.notaryStatusIx({ notary: V.keys.notary.public_b58 });
+  assert.deepEqual(i.keys, [{ pubkey: (await sdk.notaryAddress(V.keys.notary.public_b58))[0], isSigner: false, isWritable: false }]);
+  assert.deepEqual([...i.data], programIdl.instructions.find((x) => x.name === "notary_status").discriminator);
+  const data = sdk.toBase64(new Uint8Array(79).fill(1));
+  assert.equal(sdk.returnDataOf({ value: { returnData: { programId: sdk.PROGRAM_ID, data: [data, "base64"] } } }).length, 79);
+  assert.throws(() => sdk.returnDataOf({ value: { returnData: { programId: V.keys.notary.public_b58, data: [data, "base64"] } } }), /not the Apostille program/);
+  assert.throws(() => sdk.returnDataOf({ value: {} }), /no return data/);
+});
+
+test("reserve: the notary's 131-byte message, the exact Ed25519 layout, reserve and free_meter instructions, tab reserves", async () => {
+  const R = V.reserve;
+  const msg = sdk.reserveMessage(V.program_id, V.domain.genesis_b58, R.tab_b58, R.generation, R.reserved);
+  assert.equal(sdk.toHex(msg), R.msg);
+  assert.equal(msg.length, 131);
+  assert.equal(V.tags.reserve.ascii, sdk.TAG_RESERVE);
+  assert.ok(await sdk.ed25519Verify(sdk.fromHex(V.keys.notary.public_hex), msg, sdk.fromHex(R.sig)));
+  const [ed, res] = await sdk.reserveIxs({ notary: V.keys.notary.public_b58, tab: R.tab_b58, generation: R.generation, reserved: R.reserved, signature: R.sig, domain: V.domain.hex });
+  // the only layout the program's ext::signed accepts
+  assert.equal(ed.programId, "Ed25519SigVerify111111111111111111111111111");
+  assert.deepEqual(ed.keys, []);
+  assert.equal(ed.data.length, 112 + 131);
+  assert.deepEqual([...ed.data.subarray(0, 16)], [1, 0, 48, 0, 0xff, 0xff, 16, 0, 0xff, 0xff, 112, 0, 131, 0, 0xff, 0xff]);
+  assert.equal(sdk.toHex(ed.data.subarray(16, 48)), V.keys.notary.public_hex);
+  assert.equal(sdk.toHex(ed.data.subarray(48, 112)), R.sig);
+  assert.equal(sdk.toHex(ed.data.subarray(112)), R.msg);
+  const def = programIdl.instructions.find((x) => x.name === "reserve");
+  assert.deepEqual([...res.data.subarray(0, 8)], def.discriminator);
+  assert.equal(new DataView(res.data.buffer, res.data.byteOffset).getBigUint64(8, true), BigInt(R.reserved));
+  assert.deepEqual(res.keys.map((k) => [k.pubkey, k.isSigner, k.isWritable]), [
+    [(await sdk.configAddress())[0], false, false],
+    [(await sdk.notaryAddress(V.keys.notary.public_b58))[0], false, false],
+    [R.tab_b58, false, true],
+    ["Sysvar1nstructions1111111111111111111111111", false, false],
+  ]);
+  assert.throws(() => sdk.ed25519Ix(V.keys.notary.public_b58, msg, new Uint8Array(63)), /64 bytes/);
+  const fm = await sdk.freeMeterIx({ notary: V.keys.notary.public_b58, tab: R.tab_b58 });
+  assert.deepEqual([...fm.data], programIdl.instructions.find((x) => x.name === "free_meter").discriminator);
+  assert.deepEqual(fm.keys.map((k) => k.isWritable), [false, false, true]);
+
+  // a Tab account as the program writes it: two notaries hold reservations, two slots are free
+  const meter = (o) => ({ ...sdk.borsh.zeroValue(sdk.APOSTILLE_IDL, { defined: { name: "Meter" } }), ...o });
+  const tabData = sdk.borsh.encodeAccountPartial(sdk.APOSTILLE_IDL, "Tab", { deposit: 1_000_000n, settled: 200_000n, meters: [meter({ notary: 1, reserved: 300_000n, charged: 200_000n, paid: 4n }), meter({}), meter({ notary: 6, reserved: 50_000n, charged: 0n }), meter({})] });
+  const rpc = async () => ({ context: { slot: 1 }, value: { data: [sdk.toBase64(tabData), "base64"], owner: sdk.PROGRAM_ID } });
+  const t = await sdk.readTab(rpc, R.tab_b58);
+  assert.deepEqual(sdk.tabReserves(t), {
+    remaining: "800000", held: "150000", unreserved: "650000", free_slots: 2,
+    meters: [
+      { notary_index: 0, reserved: "300000", charged: "200000", unspent: "100000", paid_calls: "4", exempt_calls: "0" },
+      { notary_index: 5, reserved: "50000", charged: "0", unspent: "50000", paid_calls: "0", exempt_calls: "0" },
+    ],
+  });
 });

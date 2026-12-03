@@ -60,7 +60,7 @@ export const TOOLS = [
   {
     name: "my_tab",
     title: "My tab",
-    description: "The payment tab this server is configured with (or any tab address): deposit, settled fees, remaining balance, daily cap, holder exemption, calls in the log.",
+    description: "The payment tab this server is configured with (or any tab address): deposit, settled fees, remaining balance, what each notary holds reserved, daily cap, holder exemption, calls in the log.",
     inputSchema: { type: "object", properties: { tab: { type: "string", description: "tab address (base58); default: the configured tab token's tab" } }, additionalProperties: false },
     annotations: { title: "My tab", ...READ_ONLY },
   },
@@ -127,7 +127,7 @@ export async function callTool(name, args = {}, backend) {
       const failed = v.checks.filter((c) => !c.ok).map((c) => c.name);
       const levelText = { promised: "signed by the notary (promise), not yet in a verified batch", included: "inside a batch root the notary signed", epoch: "inside an epoch root", invalid: "INVALID" }[v.level];
       const text = v.ok
-        ? `VALID: ${levelText}. Chain status: ${bundle.status ?? "unknown"}. ${v.chain ? `Registered grade ${v.chain.registered_grade}, notary ${v.chain.notary_status}, ${v.chain.cosigns ?? 0} witness cosigns on chain (bonds ${Number(v.chain.signers_bond ?? 0) / 1e9} SOL).` : `Grade claimed ${v.claimed_grade} (registered grade is read from chain on the receipt page).`} ${v.checks.length} checks passed${reveal ? ", content matches the commits" : ""}.`
+        ? `VALID: ${levelText}. Chain status: ${bundle.status ?? "unknown"}. ${v.chain ? `Registered grade ${v.chain.registered_grade}, notary #${v.chain.notary_index} ${v.chain.notary_status}, ${v.chain.cosigns ?? 0} witness cosigns on chain (bonds ${Number(v.chain.signers_bond ?? 0) / 1e9} SOL).` : `Grade claimed ${v.claimed_grade} (registered grade is read from chain on the receipt page).`} ${v.checks.length} checks passed${reveal ? ", content matches the commits" : ""}.`
         : `INVALID: failed ${failed.join(", ")}.`;
       return { text, data: { ok: v.ok, level: v.level, status: bundle.status ?? null, grade: v.grade, claimed_grade: v.claimed_grade, chain: v.chain ?? null, checks: v.checks, summary: v.summary, id: bundle.id ?? args.id ?? null } };
     }
@@ -144,7 +144,8 @@ export async function callTool(name, args = {}, backend) {
       if (!sdk.isAddress(tab)) throw new ToolError("a tab address is base58, 32 bytes");
       const t = await backend.get(`tabs/${tab}`);
       if (t?.error) throw new ToolError(t.error.message);
-      const text = `Tab ${tab}: ${t.closed ? "closed" : "open"}; deposit ${sol(t.deposit)}, settled ${sol(t.settled)}, remaining ${sol(t.remaining_lamports ?? 0)}; daily cap ${sol(t.daily_cap)}; ${fmt(t.calls_logged)} calls in the log${Number(t.exempt_until_slot) > 0 ? `; holder-exempt until slot ${t.exempt_until_slot}` : ""}.`;
+      const res = t.reserves?.meters?.length ? `; reserved by notaries: ${t.reserves.meters.map((m) => `#${m.notary_index} holds ${sol(m.unspent)}`).join(", ")}, not reserved ${sol(t.reserves.unreserved)}` : "";
+      const text = `Tab ${tab}: ${t.closed ? "closed" : "open"}; deposit ${sol(t.deposit)}, settled ${sol(t.settled)}, remaining ${sol(t.remaining_lamports ?? 0)}${res}; daily cap ${sol(t.daily_cap)}; ${fmt(t.calls_logged)} calls in the log${Number(t.exempt_until_slot) > 0 ? `; holder-exempt until slot ${t.exempt_until_slot}` : ""}.`;
       return { text, data: t };
     }
     case "register_feed": {

@@ -13,6 +13,7 @@ export const TAG_COSIGN = "APOSTILLE-COSIGN-2";
 export const TAG_NOTARY = "APOSTILLE-NOTARY-1";
 export const TAG_BATCH = "APOSTILLE-BATCH-2";
 export const TAG_SETTLE = "APOSTILLE-SETTLE-2";
+export const TAG_RESERVE = "APOSTILLE-RESERVE-1";
 export const EPOCH_BATCHES = 576;
 export const MAX_MODEL_BYTES = 64;
 /** CONTRACT §3 field order. Edit here (and only here) when the program agent fixes the layout. */
@@ -244,6 +245,13 @@ export async function signersHash(witnesses) {
 /** The 186-byte settle message a notary signs: "APOSTILLE-SETTLE-2" ‖ program_id ‖ domain ‖ tab ‖ u64 generation, paid, exempt, tokens_in, tokens_out ‖ meter_root. */
 export function settleMessage(programId, domain, tab, generation, paid, exempt, tokensIn, tokensOut, meterRoot) {
     return concat(utf8(TAG_SETTLE), toAddressBytes(programId), domainBytes(domain), toAddressBytes(tab), ...[generation, paid, exempt, tokensIn, tokensOut].map((v) => u64le(BigInt(v))), hex32(meterRoot, "meter_root"));
+}
+/**
+ * The 131-byte reserve message a notary signs (audit2 A2-04/A2-16, program b1af25d): its cumulative reservation of a tab's deposit.
+ * "APOSTILLE-RESERVE-1" ‖ program_id ‖ domain ‖ tab ‖ u64 tab generation (Tab.opened_slot) ‖ u64 reserved
+ */
+export function reserveMessage(programId, domain, tab, generation, reserved) {
+    return concat(utf8(TAG_RESERVE), toAddressBytes(programId), domainBytes(domain), toAddressBytes(tab), u64le(BigInt(generation)), u64le(BigInt(reserved)));
 }
 /** Signatures travel as hex (128 chars) or base58 (Solana style). */
 export function decodeSig(s) {

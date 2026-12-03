@@ -1,5 +1,5 @@
 import { type AddressLike } from "./base58.js";
-import { type Grade } from "./receipt.js";
+import { type DomainLike, type Grade } from "./receipt.js";
 import { type Bundle, type VerifyResult, type Reveal } from "./verify.js";
 export declare const PROGRAM_ID: string;
 export declare const SYSTEM_PROGRAM_ID = "11111111111111111111111111111111";
@@ -96,11 +96,129 @@ export declare function ringEntry(data: Uint8Array, seq: bigint | number): {
     signers_hash: string;
     bond_sum: string;
 } | null;
-/** Decode `verify`'s return data (VerifyResult, borsh) — e.g. from simulateTransaction's returnData. */
-export declare function decodeVerifyResult(data: Uint8Array): Record<string, any>;
+export declare const VERIFY_RESULT_VERSION = 2;
+export declare const VERIFY_RESULT_LEN = 401;
+export declare const NOTARY_STATUS_VERSION = 1;
+export declare const NOTARY_STATUS_LEN = 79;
+/** What `verify` returns (the stable external interface, CONTRACT §3; VerifyResult version 2, 401 bytes, fixed offsets). */
+export interface VerifyResultV2 {
+    version: 2;
+    leaf: string;
+    grade: Grade | "unknown";
+    notary: string;
+    notary_index: number;
+    notary_status: (typeof NOTARY_STATUS)[number] | "unknown";
+    notary_faulted: boolean;
+    /** null when the notary is not faulted (u64::MAX on the wire) */
+    notary_fault_seq: string | null;
+    batch_seq: string;
+    leaf_index: number;
+    batch_size: number;
+    after_slot: string;
+    before_slot: string;
+    via_epoch: boolean;
+    witnesses: number;
+    witnessed: boolean;
+    witness_budget: string;
+    signers_hash: string;
+    signers_bond: string;
+    signers_known: boolean;
+    /** witness indexes of the cosigners (signers[..signers_n] on the wire) */
+    signers: number[];
+    provider_id: number;
+    endpoint_id: number;
+    model_requested_hash: string;
+    model_reported_hash: string;
+    request_commit: string;
+    response_commit: string;
+    usage_in: number;
+    usage_out: number;
+    tab: string;
+    flags: number;
+}
+/**
+ * Decode `verify`'s return data (e.g. simulateTransaction's returnData, after checking its programId is Apostille's).
+ * Fixed offsets as in program/test/vectors.json `interface.verify_result`: version must be 2, at least 401 bytes; bytes after
+ * 401 are fields of a later version and are ignored (new fields only ever come at the end).
+ */
+export declare function decodeVerifyResult(data: Uint8Array): VerifyResultV2;
+/** What the read-only `notary_status` instruction returns (NotaryStatus version 1, 79 bytes, fixed offsets). */
+export interface NotaryStatusV1 {
+    version: 1;
+    notary: string;
+    index: number;
+    grade: Grade | "unknown";
+    status: (typeof NOTARY_STATUS)[number] | "unknown";
+    faulted: boolean;
+    /** null when not faulted (u64::MAX on the wire) */
+    fault_seq: string | null;
+    fault_slot: string;
+    fault_kind: "none" | "omission" | "late" | "equivocation" | "unknown";
+    next_seq: string;
+    activated_slot: string;
+    retired_slot: string;
+}
+export declare function decodeNotaryStatus(data: Uint8Array): NotaryStatusV1;
+/** The read-only `notary_status` instruction (one account: the Notary PDA). Simulate it, or CPI it and read the return data. */
+export declare function notaryStatusIx(a: {
+    notary: AddressLike;
+    programId?: string;
+}): Promise<Instruction>;
+/**
+ * Read a simulated instruction's return data: `simulateTransaction` result → bytes, only when the program that set it is Apostille
+ * (the same rule a CPI consumer follows with get_return_data).
+ */
+export declare function returnDataOf(simulation: any, programId?: string): Uint8Array;
+export declare const ED25519_PROGRAM_ID = "Ed25519SigVerify111111111111111111111111111";
+export declare const INSTRUCTIONS_SYSVAR_ID = "Sysvar1nstructions1111111111111111111111111";
+/**
+ * The Ed25519 precompile instruction in the one layout the program accepts (the layout of web3.js
+ * `Ed25519Program.createInstructionWithPublicKey`): one signature, every instruction index 0xFFFF, key at 16, signature at 48,
+ * message at 112, nothing after the message. It goes right before the instruction that checks it.
+ */
+export declare function ed25519Ix(publicKey: AddressLike, message: Uint8Array, signature: Uint8Array | string): Instruction;
+/**
+ * `reserve`: any payer submits the notary's signed cumulative reservation of a tab's deposit. Returns the two instructions in order
+ * (the Ed25519 check, then `reserve`); keep them adjacent. `generation` is Tab.opened_slot, `reserved` is cumulative lamports.
+ * The gateway hands out the signature with its meter; this builder never signs.
+ */
+export declare function reserveIxs(a: {
+    notary: AddressLike;
+    tab: AddressLike;
+    generation: bigint | number | string;
+    reserved: bigint | number | string;
+    signature: Uint8Array | string;
+    domain: DomainLike;
+    programId?: string;
+}): Promise<Instruction[]>;
+/** `free_meter` (permissionless, A2-05): frees a tab's meter slot held by a faulted notary, or a retired one after its settle window. */
+export declare function freeMeterIx(a: {
+    notary: AddressLike;
+    tab: AddressLike;
+    programId?: string;
+}): Promise<Instruction>;
+/**
+ * A tab's money at a glance, from a decoded Tab account (readTab): what is left, what each notary holds reserved, and what no
+ * notary holds yet (the most a new reservation can take). Meter.notary is the notary's index + 1; 0 marks a free slot.
+ */
+export declare function tabReserves(tab: Record<string, any>): {
+    remaining: string;
+    held: string;
+    unreserved: string;
+    free_slots: number;
+    meters: {
+        notary_index: number;
+        reserved: string;
+        charged: string;
+        unspent: string;
+        paid_calls: string;
+        exempt_calls: string;
+    }[];
+};
 export interface ChainResult extends VerifyResult {
     chain: {
         notary_status: string | null;
+        notary_index: number | null;
         registered_grade: Grade | "unknown" | null;
         batch_on_chain: boolean;
         root_matches: boolean | null;

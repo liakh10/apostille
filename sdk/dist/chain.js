@@ -5,11 +5,10 @@
  */
 import { APOSTILLE_IDL } from "./idl/index.js";
 import { decodeAccount, encodeInstruction } from "./borsh.js";
-import * as BorshNS from "./borsh.js";
 import { findProgramAddress } from "./pda.js";
 import { encodeBase58, toAddress, toAddressBytes } from "./base58.js";
 import { fromBase64, toHex, u64le } from "./bytes.js";
-import { GRADES } from "./receipt.js";
+import { GRADES, decodeSig, reserveMessage } from "./receipt.js";
 import { verifyBundle } from "./verify.js";
 const IDL = APOSTILLE_IDL;
 export const PROGRAM_ID = IDL.address;
@@ -150,10 +149,171 @@ export function ringEntry(data, seq) {
     };
     return e.posted && e.seq === BigInt(seq) ? e : null;
 }
-/** Decode `verify`'s return data (VerifyResult, borsh) — e.g. from simulateTransaction's returnData. */
+export const VERIFY_RESULT_VERSION = 2;
+export const VERIFY_RESULT_LEN = 401;
+export const NOTARY_STATUS_VERSION = 1;
+export const NOTARY_STATUS_LEN = 79;
+const U64_MAX = (1n << 64n) - 1n;
+/**
+ * Decode `verify`'s return data (e.g. simulateTransaction's returnData, after checking its programId is Apostille's).
+ * Fixed offsets as in program/test/vectors.json `interface.verify_result`: version must be 2, at least 401 bytes; bytes after
+ * 401 are fields of a later version and are ignored (new fields only ever come at the end).
+ */
 export function decodeVerifyResult(data) {
-    const { Reader } = BorshNS;
-    return new Reader(data).read(IDL, { defined: { name: "VerifyResult" } });
+    if (data.length < 1)
+        throw new Error("verify result: empty return data");
+    if (data[0] !== VERIFY_RESULT_VERSION)
+        throw new Error(`verify result: version ${data[0]}, this SDK reads ${VERIFY_RESULT_VERSION}`);
+    if (data.length < VERIFY_RESULT_LEN)
+        throw new Error(`verify result: ${data.length} bytes, version 2 is ${VERIFY_RESULT_LEN}`);
+    const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const h = (o) => toHex(data.subarray(o, o + 32));
+    const k = (o) => encodeBase58(data.subarray(o, o + 32));
+    const u64 = (o) => dv.getBigUint64(o, true);
+    const n = data[162];
+    if (n > 16)
+        throw new Error("verify result: signers_n above 16");
+    const fault = u64(70);
+    return {
+        version: 2,
+        leaf: h(1),
+        grade: GRADES[data[33]] ?? "unknown",
+        notary: k(34),
+        notary_index: dv.getUint16(66, true),
+        notary_status: NOTARY_STATUS[data[68]] ?? "unknown",
+        notary_faulted: data[69] !== 0,
+        notary_fault_seq: fault === U64_MAX ? null : fault.toString(),
+        batch_seq: u64(78).toString(),
+        leaf_index: dv.getUint32(86, true),
+        batch_size: dv.getUint32(90, true),
+        after_slot: u64(94).toString(),
+        before_slot: u64(102).toString(),
+        via_epoch: data[110] !== 0,
+        witnesses: data[111],
+        witnessed: data[112] !== 0,
+        witness_budget: u64(113).toString(),
+        signers_hash: h(121),
+        signers_bond: u64(153).toString(),
+        signers_known: data[161] !== 0,
+        signers: Array.from({ length: n }, (_, i) => dv.getUint32(163 + 4 * i, true)),
+        provider_id: dv.getUint16(227, true),
+        endpoint_id: dv.getUint16(229, true),
+        model_requested_hash: h(231),
+        model_reported_hash: h(263),
+        request_commit: h(295),
+        response_commit: h(327),
+        usage_in: dv.getUint32(359, true),
+        usage_out: dv.getUint32(363, true),
+        tab: k(367),
+        flags: dv.getUint16(399, true),
+    };
+}
+const FAULT_KINDS = ["none", "omission", "late", "equivocation"];
+export function decodeNotaryStatus(data) {
+    if (data.length < 1)
+        throw new Error("notary status: empty return data");
+    if (data[0] !== NOTARY_STATUS_VERSION)
+        throw new Error(`notary status: version ${data[0]}, this SDK reads ${NOTARY_STATUS_VERSION}`);
+    if (data.length < NOTARY_STATUS_LEN)
+        throw new Error(`notary status: ${data.length} bytes, version 1 is ${NOTARY_STATUS_LEN}`);
+    const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const u64 = (o) => dv.getBigUint64(o, true);
+    const fault = u64(38);
+    return {
+        version: 1,
+        notary: encodeBase58(data.subarray(1, 33)),
+        index: dv.getUint16(33, true),
+        grade: GRADES[data[35]] ?? "unknown",
+        status: NOTARY_STATUS[data[36]] ?? "unknown",
+        faulted: data[37] !== 0,
+        fault_seq: fault === U64_MAX ? null : fault.toString(),
+        fault_slot: u64(46).toString(),
+        fault_kind: FAULT_KINDS[data[54]] ?? "unknown",
+        next_seq: u64(55).toString(),
+        activated_slot: u64(63).toString(),
+        retired_slot: u64(71).toString(),
+    };
+}
+/** The read-only `notary_status` instruction (one account: the Notary PDA). Simulate it, or CPI it and read the return data. */
+export async function notaryStatusIx(a) {
+    const programId = a.programId ?? PROGRAM_ID;
+    const [notary] = await notaryAddress(a.notary, programId);
+    return ix("notary_status", { notary }, {}, programId);
+}
+/**
+ * Read a simulated instruction's return data: `simulateTransaction` result → bytes, only when the program that set it is Apostille
+ * (the same rule a CPI consumer follows with get_return_data).
+ */
+export function returnDataOf(simulation, programId = PROGRAM_ID) {
+    const rd = simulation?.value?.returnData ?? simulation?.returnData;
+    if (!rd)
+        throw new Error("no return data in the simulation result");
+    if (rd.programId !== programId)
+        throw new Error(`return data is from ${rd.programId}, not the Apostille program`);
+    return fromBase64(Array.isArray(rd.data) ? rd.data[0] : rd.data);
+}
+// ---- reservations (audit2 A2-04/A2-16): each notary admits calls only up to what it reserved of the tab's deposit
+export const ED25519_PROGRAM_ID = "Ed25519SigVerify111111111111111111111111111";
+export const INSTRUCTIONS_SYSVAR_ID = "Sysvar1nstructions1111111111111111111111111";
+/**
+ * The Ed25519 precompile instruction in the one layout the program accepts (the layout of web3.js
+ * `Ed25519Program.createInstructionWithPublicKey`): one signature, every instruction index 0xFFFF, key at 16, signature at 48,
+ * message at 112, nothing after the message. It goes right before the instruction that checks it.
+ */
+export function ed25519Ix(publicKey, message, signature) {
+    const sig = typeof signature === "string" ? decodeSig(signature) : signature;
+    if (sig.length !== 64)
+        throw new Error("a signature is 64 bytes");
+    if (message.length > 0xffff)
+        throw new Error("message too long");
+    const data = new Uint8Array(112 + message.length);
+    const dv = new DataView(data.buffer);
+    data[0] = 1; // one signature; data[1] = padding 0
+    dv.setUint16(2, 48, true); // signature offset
+    dv.setUint16(4, 0xffff, true);
+    dv.setUint16(6, 16, true); // public key offset
+    dv.setUint16(8, 0xffff, true);
+    dv.setUint16(10, 112, true); // message offset
+    dv.setUint16(12, message.length, true);
+    dv.setUint16(14, 0xffff, true);
+    data.set(toAddressBytes(publicKey), 16);
+    data.set(sig, 48);
+    data.set(message, 112);
+    return { programId: ED25519_PROGRAM_ID, keys: [], data };
+}
+/**
+ * `reserve`: any payer submits the notary's signed cumulative reservation of a tab's deposit. Returns the two instructions in order
+ * (the Ed25519 check, then `reserve`); keep them adjacent. `generation` is Tab.opened_slot, `reserved` is cumulative lamports.
+ * The gateway hands out the signature with its meter; this builder never signs.
+ */
+export async function reserveIxs(a) {
+    const programId = a.programId ?? PROGRAM_ID;
+    const [config] = await configAddress(programId);
+    const [notary] = await notaryAddress(a.notary, programId);
+    const msg = reserveMessage(programId, a.domain, a.tab, a.generation, a.reserved);
+    return [ed25519Ix(a.notary, msg, a.signature), ix("reserve", { config, notary, tab: a.tab, instructions: INSTRUCTIONS_SYSVAR_ID }, { reserved: BigInt(a.reserved) }, programId)];
+}
+/** `free_meter` (permissionless, A2-05): frees a tab's meter slot held by a faulted notary, or a retired one after its settle window. */
+export async function freeMeterIx(a) {
+    const programId = a.programId ?? PROGRAM_ID;
+    const [config] = await configAddress(programId);
+    const [notary] = await notaryAddress(a.notary, programId);
+    return ix("free_meter", { config, notary, tab: a.tab }, {}, programId);
+}
+/**
+ * A tab's money at a glance, from a decoded Tab account (readTab): what is left, what each notary holds reserved, and what no
+ * notary holds yet (the most a new reservation can take). Meter.notary is the notary's index + 1; 0 marks a free slot.
+ */
+export function tabReserves(tab) {
+    const left = BigInt(tab.deposit) - BigInt(tab.settled);
+    const meters = tab.meters
+        .filter((m) => Number(m.notary) !== 0)
+        .map((m) => {
+        const reserved = BigInt(m.reserved), charged = BigInt(m.charged);
+        return { notary_index: Number(m.notary) - 1, reserved: reserved.toString(), charged: charged.toString(), unspent: (reserved > charged ? reserved - charged : 0n).toString(), paid_calls: BigInt(m.paid).toString(), exempt_calls: BigInt(m.exempt).toString() };
+    });
+    const held = meters.reduce((a, m) => a + BigInt(m.unspent), 0n);
+    return { remaining: left.toString(), held: held.toString(), unreserved: (left > held ? left - held : 0n).toString(), free_slots: tab.meters.length - meters.length, meters };
 }
 /**
  * Offline checks plus the chain: the notary's registered grade (wins over the claimed one), its status and fault seq, and the batch
@@ -212,6 +372,7 @@ export async function verifyOnChain(bundle, opts) {
         checks,
         chain: {
             notary_status: notary?.status_name ?? null,
+            notary_index: notary ? Number(notary.index) : null,
             registered_grade: registered,
             batch_on_chain: !!entry,
             root_matches: entry ? entry.root === bundle.batch?.root : null,

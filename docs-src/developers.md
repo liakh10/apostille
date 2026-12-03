@@ -142,7 +142,9 @@ the agent: `APOSTILLE_GATEWAY`, `APOSTILLE_TAB`, `ANTHROPIC_API_KEY` or `OPENAI_
 ## Tabs and tokens
 
 A tab is an on-chain deposit that pays the per-call fee; holders of 1,000,000 $APOSTILLE seal for free inside a daily quota.
-The gateway never sees your wallet: you open the tab once, then a throwaway session key signs short-lived tokens.
+The gateway never sees your wallet: you open the tab once, then a throwaway session key signs short-lived tokens. A notary admits
+calls only up to what it has reserved of the deposit on chain (its signed reservation, posted by any payer), so two notaries can never
+spend the same lamports; `apostille tab show <tab> --rpc <url>` prints what each notary holds and what is still unreserved.
 
 ```sh
 npx apostille tab session                                  # ~/.config/apostille/session.json (chmod 600); prints the pubkey and its hash
@@ -189,13 +191,25 @@ Hosted, read-only: `https://apostille.ai/mcp` (Streamable HTTP). Tools: `verify_
 
 ## Verify by CPI
 
-Any Solana program can require a sealed answer inside its own transaction: invoke `apostille::verify(receipt, batch_proof,
-epoch_proof?)` and read the return data (`leaf, grade, notary, seq, after_slot, before_slot, witnesses, model_hash, request_commit,
-response_commit`). Checklist for consumers: hard-code the Apostille program id; check the return data's program id; compare
-`request_commit` with the question you fixed and `model_hash` with the model you require; take the grade and witness count from the
-return data, never from the receipt you passed; keep a nullifier if one receipt must not pay twice. Three open examples live in
-`examples/`: a bounty that pays only on a sealed judge answer, an agent treasury that spends only on a sealed decision, a market
-resolver that reads a sealed answer.
+Any Solana program can require a sealed answer inside its own transaction. The stable interface is the return data of two read-only
+instructions, read with `get_return_data` after checking that its program id is Apostille's:
+
+- `apostille::verify(receipt, batch_proof, epoch_proof?)` → **VerifyResult version 2**, 401 bytes at fixed offsets: the leaf, the
+  notary's registered grade, the notary (key, index, status, faulted, fault seq), the batch (seq, size, after and before slots), the
+  witnesses (count, bonds, cosigner indexes), hashes of both model strings, both commits, token usage, the tab and the flags.
+- `apostille::notary_status()` (one account: the Notary PDA) → **NotaryStatus version 1**, 79 bytes: grade, status, faulted, fault seq.
+  A receipt is void when `batch_seq >= fault_seq`; ask again whenever a later decision depends on it.
+
+Check `version` first; later versions only append fields. Never read the offsets of Apostille's accounts from another program. In
+TypeScript the same bytes decode with `decodeVerifyResult` and `decodeNotaryStatus` (simulate `verifyIx` / `notaryStatusIx`, then
+`returnDataOf`).
+
+Checklist for consumers: hard-code the Apostille program id; check the return data's program id and version; compare
+`request_commit` with the question you fixed and `model_reported_hash` with the model you require; take the grade, the witness count and
+the faulted flag from the return data, never from the receipt you passed; keep a nullifier if one receipt must not pay twice. Three
+open examples: a bounty that pays only the first sealed answer to its question and only if it is the expected verdict
+(`program/programs/consumer`), an agent treasury that spends only on a sealed decision (`examples/programs/treasury`), and a question
+resolver that reads a sealed answer and drops it if its notary is faulted inside the challenge window (`examples/programs/resolver`).
 
 ## Public API
 
