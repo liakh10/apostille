@@ -24,7 +24,7 @@ import { DrillKit, DRILL_PARAMS } from '../../lib/drillkit.mjs';
 import { Settler } from '../../lib/settler.mjs';
 import http from 'node:http';
 import { readBatch, splitReceipts } from '../../lib/batch.mjs';
-import { headMsg, leafOf, batchLeaf } from '../../lib/receipt.mjs';
+import { headMsg, leafOf, batchLeaf, reserveMsg } from '../../lib/receipt.mjs';
 import { verifyInclusion, root as mroot } from '../../lib/merkle.mjs';
 import { signer, concat, u64le, fromHex, hex, enc } from '../../lib/bytes.mjs';
 import { Indexer } from '../../../indexer/lib/indexer.mjs';
@@ -163,7 +163,12 @@ async function main() {
   const ret = sim.returnData ? Buffer.from(sim.returnData.data[0], 'base64') : null;
   const vr = chain.coder.decode({ defined: { name: 'VerifyResult' } }, new Uint8Array(ret), 0)[0];
   assert.equal(hex(vr.leaf), leafHex); assert.equal(vr.witnesses, 2);
-  assert.equal(vr.signers_known, true); assert.equal(vr.signers.length, 2);
+  assert.equal(ret.length, 401, 'VerifyResult version 2 is 401 bytes'); assert.equal(vr.version, 2);
+  assert.equal(vr.signers_known, true); assert.equal(vr.signers_n, 2); assert.deepEqual([...vr.signers].slice(0, 2), [0, 1]);
+  assert.equal(vr.notary_status, 1); assert.equal(vr.notary_faulted, false); assert.equal(vr.notary_fault_seq, 2n ** 64n - 1n);
+  assert.equal(vr.notary_index, (await chain.notary(K.H.publicKey)).index); assert.equal(vr.witness_budget, 0n, 'batch 2 carried no witness budget');
+  const ns = await chain.notaryStatus(K.H.publicKey, K.prover.publicKey);
+  assert.equal(ns.raw.length, 79); assert.equal(ns.version, 1); assert.equal(ns.status, 1); assert.equal(ns.faulted, false); assert.equal(ns.next_seq, 4n);
   assert.equal(BigInt(vr.signers_bond), 2n * BigInt(params.witness_bond), 'FZ-08: the cosigners\' bonds at cosign time'); assert.equal(vr.witnessed, false, 'quorum is 3 at launch params; two witnesses here');
   // via the epoch hop as well
   const eix = chain.ix('verify', { receipt, proof: pr.proof.path.map(x => fromHex(x)), epoch_proof: { batch_size: pr.epoch.batch_size, posted_slot: BigInt(pr.epoch.posted_slot), cosigns: pr.epoch.cosigns, signers_hash: fromHex(pr.epoch.signers_hash), path: pr.epoch.path.map(x => fromHex(x)) } }, verifyAccounts(K.H.publicKey, logs.H, chain.epochPda(K.H.publicKey, 1n)));
@@ -177,7 +182,7 @@ async function main() {
   const csig = await chain.send([new web3.TransactionInstruction({ programId: consumer, data: Buffer.from(cdata.data), keys: cdata.keys.map(k => ({ ...k, pubkey: new PublicKey(k.pubkey) })) })], [K.prover]);
   await indexer.poll();
   assert.equal(indexer.state.programs[consumer.toBase58()]?.calls, 1);
-  step('proofs', { log_proof: 'ok', verify_one_hop: { witnesses: vr.witnesses, signers: vr.signers, signers_bond: String(vr.signers_bond), grade: vr.grade, before_slot: String(vr.before_slot) }, verify_epoch_hop: 'ok', bad_path: 'refused', consumer_cpi: csig });
+  step('proofs', { log_proof: 'ok', verify_one_hop: { version: vr.version, witnesses: vr.witnesses, signers: [...vr.signers].slice(0, vr.signers_n), notary_status: ns.status, signers_bond: String(vr.signers_bond), grade: vr.grade, before_slot: String(vr.before_slot) }, verify_epoch_hop: 'ok', bad_path: 'refused', consumer_cpi: csig });
 
   // ---- A2-01: no on-chain spacing; the batcher posted the four closed batches in one step, and reports the lag ----
   {
@@ -196,29 +201,35 @@ async function main() {
       { owner: K.user.publicKey, config: chain.configPda, tab, system_program: SystemProgram.programId })], [K.user]);
     const opened = (await chain.decoded('Tab', tab)).opened_slot;
     let counts = { paid: 120n, exempt: 0n, tin: 12000n, tout: 4800n, root: randomBytes(32) };
+    const feeR = BigInt(params.fee_per_call), reservedR = 125n * feeR; // the notary reserved 125 calls' worth of the deposit
+    const rmsg = reserveMsg({ programId: program.toBytes(), domain: DOMAIN, tab: tab.toBytes(), generation: BigInt(opened), reserved: reservedR });
     const srv = http.createServer((req, res) => {
       const msg = settleMessage({ programId: program.toBytes(), domain: DOMAIN, tab: tab.toBytes(), generation: opened, paid: counts.paid, exempt: counts.exempt, tokensIn: counts.tin, tokensOut: counts.tout, meterRoot: counts.root });
       res.end(JSON.stringify({ tab: tab.toBase58(), notary: K.H.publicKey.toBase58(), generation: String(opened), paid_calls: String(counts.paid), exempt_calls: '0', tokens_in: String(counts.tin), tokens_out: String(counts.tout),
-        meter_root: hex(counts.root), settle_msg: hex(msg), settle_sig: hex(simKey(K.H).sign(msg)) }));
+        meter_root: hex(counts.root), settle_msg: hex(msg), settle_sig: hex(simKey(K.H).sign(msg)), reserve: { reserved: String(reservedR), reserve_msg: hex(rmsg), reserve_sig: hex(simKey(K.H).sign(rmsg)) } }));
     });
     await new Promise(r => srv.listen(0, '127.0.0.1', r));
     const settler = new Settler({ chain, notary: K.H.publicKey.toBase58(), gateway: `http://127.0.0.1:${srv.address().port}`, payer: K.ops, stateFile: path.join(data, 'settler.json'), threshold: 100n });
     const fee = BigInt(params.fee_per_call);
     const s1 = await settler.step([tab.toBase58()]);
     assert.deepEqual(s1.map(x => x.why), ['threshold']);
+    assert.equal(settler.reservedNow.length, 1, 'the signed reservation went on chain before the settle');
+    const m1 = (await chain.decoded('Tab', tab)).meters.find(m => Number(m.notary) !== 0);
+    assert.equal(BigInt(m1.reserved), reservedR); assert.equal(BigInt(m1.charged), 120n * fee);
     assert.equal(BigInt((await chain.decoded('Tab', tab)).settled), 120n * fee);
     counts = { ...counts, paid: 130n, root: randomBytes(32) };
     assert.equal((await settler.step([tab.toBase58()])).length, 0, '10 unsettled calls, under the threshold, not a day yet: waits');
     await chain.send([chain.ix('request_close', {}, { owner: K.user.publicKey, config: chain.configPda, tab })], [K.user]);
     const s3 = await settler.step([tab.toBase58()]);
     assert.deepEqual(s3.map(x => x.why), ['closing']);
-    assert.equal(BigInt((await chain.decoded('Tab', tab)).settled), 130n * fee);
-    assert.equal((await settler.step([tab.toBase58()])).length, 0, 'nothing left');
+    assert.equal(settler.reservedNow.length, 0, 'the reservation is already on chain');
+    // the mock notary admitted 130 calls on a reservation of 125: a settle never moves more than the unspent reservation
+    assert.equal(BigInt((await chain.decoded('Tab', tab)).settled), 125n * fee);
     // a forged meter (signature by another key) is never relayed
     const bad = new Settler({ chain, notary: K.Q.publicKey.toBase58(), gateway: `http://127.0.0.1:${srv.address().port}`, payer: K.ops, threshold: 1n });
     assert.equal((await bad.step([tab.toBase58()])).length, 0);
     srv.close();
-    step('settler', { first: s1[0].why, then: s3[0].why, settled_lamports: String(130n * fee) });
+    step('settler', { reserved_lamports: String(reservedR), first: s1[0].why, then: s3[0].why, settled_lamports: String(125n * fee), over_admitted_calls_left_unsettled: 5 });
   }
 
   // ---- drill 1: omission. H promises leaf L at (4, 2), posts a batch holding another leaf there ----
@@ -235,6 +246,8 @@ async function main() {
   const proverGain = (await balance(K.prover.publicKey)) - proverBefore;
   const nH = await chain.notary(K.H.publicKey);
   assert.equal(nH.status, 3); assert.equal(BigInt(nH.fault_seq), 4n);
+  const nsH = await chain.notaryStatus(K.H.publicKey, K.prover.publicKey);
+  assert.equal(nsH.status, 3); assert.equal(nsH.faulted, true); assert.equal(nsH.fault_seq, 4n); assert.equal(nsH.fault_kind, 1);
   assert.ok(proverGain > 0, `the prover was paid (net of fee): ${proverGain}`);
   // the substituted leaf at seq 4 no longer verifies; seq 2 (before the fault) still does
   const sub = splitReceipts((await readBatch(store, K.H.publicKey.toBase58(), 4n)).receiptsRaw)[2];
@@ -271,7 +284,9 @@ async function main() {
     const root = randomBytes(32);
     const srv = http.createServer((req, res) => {
       const msg = settleMessage({ programId: program.toBytes(), domain: DOMAIN, tab: tab.toBytes(), generation: opened, paid: 4n, exempt: 3n, tokensIn: 700n, tokensOut: 280n, meterRoot: root });
-      res.end(JSON.stringify({ tab: tab.toBase58(), notary: X.kp.publicKey.toBase58(), generation: String(opened), paid_calls: '4', exempt_calls: '3', tokens_in: '700', tokens_out: '280', meter_root: hex(root), settle_msg: hex(msg), settle_sig: hex(simKey(X.kp).sign(msg)) }));
+      const rm = reserveMsg({ programId: program.toBytes(), domain: DOMAIN, tab: tab.toBytes(), generation: BigInt(opened), reserved: 4n * BigInt(params.fee_per_call) });
+      res.end(JSON.stringify({ tab: tab.toBase58(), notary: X.kp.publicKey.toBase58(), generation: String(opened), paid_calls: '4', exempt_calls: '3', tokens_in: '700', tokens_out: '280', meter_root: hex(root), settle_msg: hex(msg), settle_sig: hex(simKey(X.kp).sign(msg)),
+        reserve: { reserved: String(4n * BigInt(params.fee_per_call)), reserve_sig: hex(simKey(X.kp).sign(rm)) } }));
     });
     await new Promise(r => srv.listen(0, '127.0.0.1', r));
     const exBefore = (await chain.config()).counters.calls_exempt;

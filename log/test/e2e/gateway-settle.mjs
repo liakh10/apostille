@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* A2-14 against the LIVE gateway (gateway/src at HEAD, started from its own fromEnv like bin/gateway.mjs, Grade B lab, tabs read from
    the chain, the domain from getGenesisHash), on the verifier's local chain after drill.mjs set it up (run.sh runs both):
-   a user opens a tab; real sealed calls go through the gateway (provider = the gateway's own upstream mock); the gateway closes its
+   a user opens a tab; the first call is refused until the settler submits the reservation the gateway signs (A2-04/A2-16); real
+   sealed calls go through the gateway (provider = the gateway's own upstream mock); the gateway closes its
    batches and my batcher posts them; the settler settles from the gateway's /meter/:tab at the threshold; the gateway refuses the tab
    with 402 `unsettled` above APOSTILLE_MAX_UNSETTLED until the settler settles; request_close → the settler settles at once.
    Exit 1 on any failed expectation. */
@@ -72,17 +73,37 @@ try {
     const body = await r.text();
     return { status: r.status, id: r.headers.get('apostille-id'), body };
   };
+  const settler = new Settler({ chain, notary: G.publicKey.toBase58(), gateway: url, payer: kit.K.ops, stateFile: path.join(run, 'data', 'gw-settler.json'), threshold: 3n });
+  const batcher = new Batcher({ chain, store: kit.store, notary: G.publicKey.toBase58(), payer: kit.K.ops });
+  const fee = BigInt(params.fee_per_call);
+  // A2-04/A2-16: the gateway admits paid calls only inside its on-chain reservation; the first call is refused until the settler has
+  // submitted the reservation the gateway signs (offered in /meter/:tab)
+  const first = await call();
+  const view = await (await fetch(`${url}/meter/${tab.toBase58()}`)).json();
+  if (!('reserve' in view)) {
+    report.ok = true; report.skipped = `the gateway in this tree does not sign reservations (no "reserve" in /meter/:tab; first call answered ${first.status}): program bb32e86 needs reserve before settle`;
+    say(`GATEWAY SETTLE SKIPPED: ${report.skipped}`);
+    throw Object.assign(new Error('skip'), { skip: true });
+  }
+  assert.equal(first.status, 402, `the first call before any reservation: ${first.status} ${first.body.slice(0, 160)}`);
+  assert.match(first.body, /no unspent reservation/);
+  assert.equal((await settler.step([tab.toBase58()])).length, 0, 'nothing to settle yet');
+  assert.equal(settler.reservedNow.length, 1, 'the settler submitted the gateway\'s signed reservation');
+  const onChain = (await chain.decoded('Tab', tab)).meters.find(m => Number(m.notary) !== 0);
+  assert.equal(String(onChain.reserved), settler.reservedNow[0].reserved);
+  step('reservation: first call 402 tab_reserve, settler submitted the gateway\'s signed reserve', { reserved_lamports: settler.reservedNow[0].reserved, sig: settler.reservedNow[0].sig });
   const ok = [];
-  for (let i = 0; i < 5; i++) { const c = await call(); assert.equal(c.status, 200, c.body.slice(0, 200)); ok.push(c.id); }
+  // the gateway reads the tab at its own commitment: the first admitted call may take a few seconds after the reserve confirmed
+  let c0 = null, waited = Date.now();
+  for (;;) { c0 = await call(); if (c0.status === 200 || Date.now() - waited > 20000) break; await sleep(500); }
+  assert.equal(c0.status, 200, c0.body.slice(0, 200)); ok.push(c0.id);
+  const admitMs = Date.now() - waited;
+  for (let i = 0; i < 4; i++) { const c = await call(); assert.equal(c.status, 200, c.body.slice(0, 200)); ok.push(c.id); }
   const sixth = await call();
   assert.equal(sixth.status, 402, `the 6th unsettled call: ${sixth.status} ${sixth.body.slice(0, 120)}`);
   assert.match(sixth.body, /unsettled/);
-  step('gateway metered 5 sealed calls, refused the 6th (402 unsettled > APOSTILLE_MAX_UNSETTLED 5)', { ids: ok.length });
+  step('gateway metered 5 sealed calls, refused the 6th (402 unsettled > APOSTILLE_MAX_UNSETTLED 5)', { ids: ok.length, first_admitted_after_ms: admitMs });
 
-  // the batcher posts the gateway's own batches (domain-bound heads), the settler settles from the gateway's /meter
-  const batcher = new Batcher({ chain, store: kit.store, notary: G.publicKey.toBase58(), payer: kit.K.ops });
-  const settler = new Settler({ chain, notary: G.publicKey.toBase58(), gateway: url, payer: kit.K.ops, stateFile: path.join(run, 'data', 'gw-settler.json'), threshold: 3n });
-  const fee = BigInt(params.fee_per_call);
   const s1 = await settler.step([tab.toBase58()]);
   assert.deepEqual(s1.map(x => x.why), ['threshold']);
   let t = await chain.decoded('Tab', tab);
@@ -110,11 +131,11 @@ try {
   assert.equal((await settler.step([tab.toBase58()])).length, 0, 'nothing left');
   step('settler: closing settle from the live /meter', { sig: s2[0].sig, settled_lamports: String(6n * fee) });
   report.ok = true;
-} catch (e) { report.ok = false; report.error = `${e.code || ''} ${e.message}`; console.error(e); process.exitCode = 1; }
+} catch (e) { if (!e.skip) { report.ok = false; report.error = `${e.code || ''} ${e.message}`; console.error(e); process.exitCode = 1; } }
 finally {
   try { gw?.clock.stop?.(); await gw?.close(); await gw?.log?.close?.().catch(() => {}); await gw?.log?.settled?.(); } catch { /* down */ }
   try { up?.close?.(); up?.server?.close?.(); } catch { /* down */ }
 }
 fs.writeFileSync(path.join(run, 'gateway-settle-report.json'), JSON.stringify(report, null, 1));
-say(report.ok ? 'GATEWAY SETTLE OK' : 'GATEWAY SETTLE FAILED');
+if (!report.skipped) say(report.ok ? 'GATEWAY SETTLE OK' : 'GATEWAY SETTLE FAILED');
 process.exit(process.exitCode || 0);

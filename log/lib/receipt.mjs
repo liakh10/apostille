@@ -4,7 +4,7 @@
 import { concat, sha256, u8, u16le, u32le, u64le, enc, dec, equal, edVerify32, b58, fromB58 } from './bytes.mjs';
 
 export const TAG = {
-  LEAF: 'APOSTILLE-1', PROMISE: 'APOSTILLE-PROMISE-2', HEAD: 'APOSTILLE-HEAD-2', SETTLE: 'APOSTILLE-SETTLE-2', NOTARY: 'APOSTILLE-NOTARY-1',
+  LEAF: 'APOSTILLE-1', PROMISE: 'APOSTILLE-PROMISE-2', HEAD: 'APOSTILLE-HEAD-2', SETTLE: 'APOSTILLE-SETTLE-2', RESERVE: 'APOSTILLE-RESERVE-1', NOTARY: 'APOSTILLE-NOTARY-1',
   COSIGN: 'APOSTILLE-COSIGN-2', BATCH: 'APOSTILLE-BATCH-2', MEASURE: 'APOSTILLE-MEASURE-1',
 };
 export const FLAG = { STREAMED: 1, SALTED: 2, PUBLISHED: 4, GRADE_SHIFT: 3, GRADE_MASK: 0b11000, UPSTREAM_ERROR: 32, EXEMPT: 64, X402: 128 };
@@ -67,6 +67,10 @@ export const leafOf = receiptBytes => sha256(Uint8Array.of(0), TAG.LEAF, receipt
 export const promiseMsg = (programId, domain, notary, seq, index, leaf, issueSlot) =>
   concat(enc.encode(TAG.PROMISE), programId, dom(domain), notary, u64le(seq), u32le(index), leaf, u64le(issueSlot));
 export const verifyPromise = (programId, domain, notary, seq, index, leaf, issueSlot, sig) => edVerify32(notary, promiseMsg(programId, domain, notary, seq, index, leaf, issueSlot), sig);
+/** reserve (bytes.rs reserve_msg, 131 B): APOSTILLE-RESERVE-1 ‖ program_id ‖ domain ‖ tab ‖ u64 generation ‖ u64 reserved (the notary's
+    cumulative reservation of the tab's deposit, lamports; A2-04/A2-16) */
+export const reserveMsg = ({ programId, domain, tab, generation, reserved }) =>
+  concat(enc.encode(TAG.RESERVE), programId, dom(domain), tab, u64le(generation), u64le(reserved));
 function dom(d) { if (!d || d.length !== 32) throw new Error('the cluster domain (32 bytes) is required'); return d; }
 
 /** head (bytes.rs head_msg, 172 B): APOSTILLE-HEAD-2 ‖ program_id ‖ domain ‖ notary ‖ u64 seq ‖ u32 size ‖ root ‖ u64 first_after_slot ‖

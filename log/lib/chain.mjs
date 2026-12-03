@@ -47,6 +47,11 @@ export function parseBatchLog(d) {
     const e = { seq: readU64(data, at), root: data.slice(at + 8, at + 40), size: readU32(data, at + 40), cosigns: data[at + 44], posted: data[at + 45] === 1, posted_slot: readU64(data, at + 48), signers_hash: data.slice(at + 56, at + 88), bond_sum: readU64(data, at + 88) };
     return e.posted && e.seq === BigInt(seq) ? e : null;
   };
+  /** the raw cosign entry in the ring slot batch `seq` will reuse (whatever older batch sits there) */
+  const cosignSlot = seq => {
+    const at = cringAt + Number(BigInt(seq) % BigInt(cring)) * CENTRY_LEN;
+    return { seq: readU64(data, at), n: data[at + 72], earned: data[at + 73], budget: readU64(data, at + 80) };
+  };
   const cosigners = seq => {
     const at = cringAt + Number(BigInt(seq) % BigInt(cring)) * CENTRY_LEN;
     if (readU64(data, at) !== BigInt(seq)) return null;
@@ -54,7 +59,7 @@ export function parseBatchLog(d) {
     return { n, earned: data[at + 73], signers: Array.from({ length: Math.min(n, COSIGN_SLOTS) }, (_, i) => readU32(data, at + 8 + 4 * i)),
       budget: readU64(data, at + 80), seed: data.slice(at + 88, at + 120) };
   };
-  return { notary, ring, cring, entry, cosigners };
+  return { notary, ring, cring, entry, cosigners, cosignSlot };
 }
 
 export class Chain {
@@ -189,6 +194,20 @@ export class Chain {
   activateNotaryIx({ notary, measurement = null }) {
     const m = measurement && Uint8Array.from(measurement).some(x => x) ? this.measurementPda(measurement) : null;
     return this.ix('activate_notary', {}, { config: this.configPda, notary: this.notaryPda(notary), measurement: m });
+  }
+  /** A2-04/A2-16: the notary's signed cumulative reservation on a tab (Ed25519 instruction over the 131 B message first); any payer */
+  reserveIxs({ notary, tab, reserved, msg, sig }) {
+    return [Chain.ed25519(pk(notary).toBytes(), msg, sig),
+      this.ix('reserve', { reserved: BigInt(reserved) }, { config: this.configPda, notary: this.notaryPda(notary), tab: pk(tab), instructions: INSTRUCTIONS_SYSVAR })];
+  }
+  /** the stable read-only view of a notary (NotaryStatus v1, return data of `notary_status`), by simulation */
+  async notaryStatus(notary, payer) {
+    const { blockhash } = await this.conn.getLatestBlockhash(this.commitment);
+    const tx = new Transaction({ feePayer: pk(payer), recentBlockhash: blockhash }).add(this.ix('notary_status', {}, { notary: this.notaryPda(notary) }));
+    const r = (await this.conn.simulateTransaction(tx)).value;
+    if (r.err || !r.returnData) throw new Error(`notary_status: ${JSON.stringify(r.err)}`);
+    const raw = new Uint8Array(Buffer.from(r.returnData.data[0], 'base64'));
+    return { raw, ...this.coder.decode({ defined: { name: 'NotaryStatus' } }, raw, 0)[0] };
   }
   /** A2-16: frees a faulted (or retired past retire_settle_slots) notary's meter slot on a tab; permissionless */
   freeMeterIx({ notary, tab }) {

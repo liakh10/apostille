@@ -130,15 +130,16 @@ export class Witness {
       }
       return { refused: { seq: String(seq), codes } };
     }
-    // A2-18: a batch with no witness budget left pays nothing; cosign it only while it lacks the quorum and at most once per
-    // zeroEverySlots per notary (an honest gateway's rate), so a flood of empty-budget batches cannot drain this witness's fees
+    // A2-18: a batch with no witness budget left pays nothing; cosign it only while it lacks the quorum, and only when it was posted
+    // at least zeroEverySlots after the last such batch this witness cosigned for the notary (default batch_slots / 2, the program's
+    // own limit on budget-less batches), so empty-budget batches cannot drain this witness's fees
     const ce = ring.cosigners(BigInt(seq));
     const params = this.indexer.state.params || {};
     const paying = ce && ce.budget > 0n && ce.earned < Number(params.cosign_k ?? 7);
     if (!paying) {
-      const quorum = Number(params.witness_quorum ?? 3), every = BigInt(this.zeroEverySlots ?? params.batch_slots ?? 150);
+      const quorum = Number(params.witness_quorum ?? 3), every = this.zeroEverySlots !== null && this.zeroEverySlots !== undefined ? BigInt(this.zeroEverySlots) : BigInt(params.batch_slots ?? 150) / 2n;
       const last = BigInt(this.state.zeroCosign?.[notaryKey] ?? -1e18);
-      const now = BigInt(await this.chain.slot());
+      const now = e.posted_slot;
       if (e.cosigns >= quorum || now - last < every) { this.state.skipped = (this.state.skipped || 0) + 1; return { skipped: { notary: notaryKey, seq: String(seq), reason: 'zero budget' } }; }
       this.zeroNow = now;
     } else this.zeroNow = null;

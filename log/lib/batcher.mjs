@@ -40,6 +40,7 @@ export class Batcher {
     }
     if (n.status !== 1) { this.setStatus({ last_error: `notary status ${n.status} (1 = active)` }); return []; }
     const posted = [];
+    this.status.waiting = null;
     let seq = BigInt(n.next_seq);
     const programId = this.chain.program.toBytes();
     const domain = await this.chain.domain();
@@ -47,6 +48,9 @@ export class Batcher {
     for (let k = 0; k < this.maxPerStep; k++, seq++) {
       const batch = await readBatch(this.store, this.notary, seq);
       if (!batch) break;
+      // A2-18 (program): a batch with no witness budget is refused sooner than batch_slots / 2 after the previous such batch
+      const due = await this.freeBatchDue(k === 0 ? n : await this.chain.notary(this.notary), seq, params);
+      if (due !== null) { this.setStatus({ waiting: { seq: seq.toString(), until_slot: due.toString(), reason: 'no witness budget: one such batch per batch_slots / 2' } }); break; }
       const c = checkBatch({ programId, domain, notary: this.notary, seq, batch, notaryInfo: { grade: n.grade }, maxLeaves: params?.max_leaves ?? 4096 });
       if (!c.ok) {
         this.setStatus({ blocked: { seq: seq.toString(), problems: c.problems.slice(0, 20) }, next_seq: seq.toString() });
@@ -56,15 +60,35 @@ export class Batcher {
       const ixs = this.chain.postBatchIxs({ payer: (this.payer || this.notarySigner).publicKey, notary: this.notary, head: batch.head, headMessage: headMsg(programId, domain, fromB58(this.notary, 32), batch.head), batchLog: n.batch_log });
       const signers = [this.payer || this.notarySigner];
       if (this.chain.postBatchNeedsNotary && this.payer) signers.push(this.notarySigner);
-      const sig = await this.chain.send(ixs, signers);
+      let sig;
+      try { sig = await this.chain.send(ixs, signers); } catch (e) {
+        if (/FreeBatchTooSoon/.test(`${e.code} ${e.message}`)) { this.setStatus({ waiting: { seq: seq.toString(), until_slot: (BigInt(await this.chain.slot()) + 1n).toString(), reason: 'FreeBatchTooSoon' } }); break; }
+        throw e;
+      }
       posted.push({ seq: seq.toString(), size: batch.head.size, root: hex(batch.head.root), sig });
       this.log(`posted batch ${seq} (${batch.head.size} leaves) of ${this.notary}: ${sig}`);
-      this.setStatus({ blocked: null });
+      this.setStatus({ blocked: null, waiting: null });
     }
     this.status.posted = [...posted, ...this.status.posted].slice(0, 50);
     const slot = await this.chain.slot().catch(() => null);
     this.setStatus({ next_seq: seq.toString(), slot, last_error: null, lag: await this.lag(seq, slot, n) });
     return posted;
+  }
+
+  /** null when batch `seq` may post now; else the first slot it may (it would carry no witness budget and the previous free batch is
+   *  too recent). The budget is the notary's accrual plus what the reused cosign entry's batch left unearned (program post_batch). */
+  async freeBatchDue(n, seq, params) {
+    if (!params || n.last_free_post_slot === undefined || BigInt(n.witness_accrued ?? 0) > 0n || BigInt(n.last_free_post_slot) === 0n) return null;
+    const due = BigInt(n.last_free_post_slot) + BigInt(params.batch_slots) / 2n;
+    if (BigInt(await this.chain.slot()) >= due) return null;
+    const ring = await this.chain.batchLog(n.batch_log);
+    const prev = ring?.cosignSlot(seq);
+    if (prev && prev.budget > 0n) {
+      const k = BigInt(Math.max(1, Number(params.cosign_k)));
+      const earned = BigInt(Math.min(prev.earned, Number(params.cosign_k)));
+      if (prev.budget - (prev.budget / k) * earned > 0n) return null;
+    }
+    return due;
   }
 
   /** A2-01: slots since the oldest promise of the first unposted batch (open or closed); ALERT above alertLag, deadline margin */
@@ -82,10 +106,12 @@ export class Batcher {
     return { seq: seq.toString(), oldest_issue_slot: min.toString(), slots: Number(lag), deadline_margin: Number(margin), alert };
   }
 
-  /** steps every intervalMs (A2-01: the program has no on-chain spacing, a closed batch posts at the next step) */
-  async run({ intervalMs = 1000, stop = () => false, after = async () => {} } = {}) {
+  /** steps every intervalMs; while a free batch waits for its slot (A2-18) it polls the slot and posts in the first one allowed */
+  async run({ intervalMs = 1000, pollMs = 150, stop = () => false, after = async () => {} } = {}) {
     while (!stop()) {
       try { await this.step(); await after(); } catch (e) { this.setStatus({ last_error: `${e.code || ''} ${e.message}` }); this.log(`step failed: ${e.code || ''} ${e.message}`); }
+      const w = this.status.waiting?.until_slot;
+      if (w) { const t = Date.now(); while (!stop() && Date.now() - t < 60000 && BigInt(await this.chain.slot().catch(() => 0)) < BigInt(w)) await new Promise(r => setTimeout(r, pollMs)); continue; }
       for (let t = 0; t < intervalMs && !stop(); t += 100) await new Promise(r => setTimeout(r, 100));
     }
   }

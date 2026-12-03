@@ -50,3 +50,36 @@ test('batcher: posts every closed batch at once (no on-chain spacing, A2-01), AL
   await b.step();
   assert.equal(logs.filter(l => l.startsWith('ALERT')).length, 1, 'one alert per episode');
 });
+
+test('batcher: a batch with no witness budget waits batch_slots / 2 after the previous one (program A2-18); leftovers or accrual post at once', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apostille-batcher-'));
+  const store = new DirStore(dir);
+  const PROGRAM = randomBytes(32), key = newKey();
+  const sim = new SimNotary({ store, programId: PROGRAM, domain: DOMAIN, key });
+  for (let s = 0n; s < 3n; s++) await sim.writeBatch(s, 2, { afterSlot: 990n });
+  const chain = fakeChain(PROGRAM, { batchSlots: 10n });
+  let accrued = 0n, lastFree = 1000n, leftover = { budget: 0n, earned: 0 };
+  const base = chain.notary.bind(chain);
+  chain.notary = async () => ({ ...(await base()), witness_accrued: accrued, last_free_post_slot: lastFree });
+  chain.config = async () => ({ params: { batch_slots: 10n, max_leaves: 4096, cosign_k: 7 } });
+  chain.batchLog = async () => ({ cosignSlot: () => leftover });
+  const b = new Batcher({ chain, store, notary: key.address, payer: { publicKey: { toBase58: () => 'payer' } } });
+  chain.st.slot = 1002n;
+  assert.equal((await b.step()).length, 0);
+  assert.equal(b.status.waiting.until_slot, '1005'); assert.equal(b.status.blocked, null);
+  leftover = { budget: 700n, earned: 7 }; // fully earned: still nothing to pay
+  assert.equal((await b.step()).length, 0);
+  leftover = { budget: 700n, earned: 3 }; // 400 unearned comes back: the batch has a budget
+  assert.equal((await b.step()).length, 3, 'the reused entry returns budget: no wait');
+  for (let q = 3n; q < 5n; q++) await sim.writeBatch(q, 2, { afterSlot: 990n });
+  leftover = { budget: 0n, earned: 0 }; lastFree = 1002n;
+  chain.st.slot = 1006n;
+  assert.equal((await b.step()).length, 0);
+  assert.equal(b.status.waiting.until_slot, '1007');
+  chain.st.slot = 1007n;
+  assert.equal((await b.step()).length, 2);
+  assert.equal(b.status.waiting, null);
+  accrued = 5n; lastFree = 1007n; chain.st.slot = 1008n;
+  await sim.writeBatch(5n, 2, { afterSlot: 990n });
+  assert.equal((await b.step()).length, 1, 'an accrued witness share: no wait');
+});

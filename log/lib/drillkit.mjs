@@ -13,7 +13,7 @@ import { DirStore } from './store.mjs';
 import { SimNotary } from './sim.mjs';
 import { Batcher } from './batcher.mjs';
 import { assess, prove } from './prove.mjs';
-import { headMsg, settleMsg } from './receipt.mjs';
+import { headMsg, settleMsg, reserveMsg } from './receipt.mjs';
 import { signer, concat, u64le, enc, hex } from './bytes.mjs';
 
 const { Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL } = web3;
@@ -106,6 +106,9 @@ export class DrillKit {
       { owner: this.K.user.publicKey, config: ch.configPda, tab, system_program: SystemProgram.programId })], [this.K.user]);
     const t = await ch.decoded('Tab', tab);
     const meter = randomBytes(32);
+    const fee = BigInt((await ch.config()).params.fee_per_call);
+    const rmsg = reserveMsg({ programId: this.program.toBytes(), domain: await ch.domain(), tab: tab.toBytes(), generation: BigInt(t.opened_slot), reserved: BigInt(calls) * fee });
+    await ch.send(ch.reserveIxs({ notary: kp.publicKey, tab, reserved: BigInt(calls) * fee, msg: rmsg, sig: this.simKey(kp).sign(rmsg) }), [this.K.ops]);
     const msg = settleMsg({ programId: this.program.toBytes(), domain: await ch.domain(), tab: tab.toBytes(), generation: BigInt(t.opened_slot), paid: BigInt(calls), exempt: 0n, tokensIn: BigInt(calls * 100), tokensOut: BigInt(calls * 40), meterRoot: meter });
     await ch.send([Chain.ed25519(kp.publicKey.toBytes(), msg, this.simKey(kp).sign(msg)), ch.ix('settle', { paid_calls: BigInt(calls), exempt_calls: 0n, tokens_in: BigInt(calls * 100), tokens_out: BigInt(calls * 40), meter_root: meter },
       { config: ch.configPda, notary: ch.notaryPda(kp.publicKey), tab, witness_pool: ch.poolPda(1), fidelity: ch.poolPda(2), treasury: ch.poolPda(3), instructions: new PublicKey('Sysvar1nstructions1111111111111111111111111') })], [this.K.ops]);

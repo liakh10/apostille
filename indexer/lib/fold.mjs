@@ -104,10 +104,16 @@ export function apply(s, ev, ctx) {
       t.last_slot = ctx.slot;
       break;
     }
+    case 'Reserved': {
+      const t = s.tabs[d.tab] || (s.tabs[d.tab] = { owner: null, id: null, deposit: '0', settled: '0', closed: false });
+      (t.reserved ||= {})[d.notary] = str(d.reserved);
+      break;
+    }
     case 'Settled': {
       const t = s.tabs[d.tab] || (s.tabs[d.tab] = { owner: null, id: null, deposit: '0', settled: '0', closed: false });
       t.settled = (BigInt(t.settled || 0) + BigInt(d.amount)).toString();
       t.calls = (BigInt(t.calls || 0) + BigInt(d.calls)).toString();
+      if (d.exempt_dropped !== undefined && BigInt(d.exempt_dropped) > 0n) t.exempt_dropped = (BigInt(t.exempt_dropped || 0) + BigInt(d.exempt_dropped)).toString();
       break;
     }
     default: break;

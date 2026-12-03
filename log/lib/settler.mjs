@@ -5,12 +5,14 @@
      - the tab asked to close (Tab.close_at != 0): at once, so the final fees land before close_tab;
      - the unsettled paid calls reach `threshold` (the gateway refuses a tab above its own, higher, limit: CONTRACT §8);
      - `everySlots` (default params.day_slots) passed since the tab's last settle by this settler (or its opening).
+   Before any settle (A2-04/A2-16) it submits the notary's signed cumulative reservation when /meter carries one ahead of the chain
+   (`reserve: {reserved, reserve_msg, reserve_sig}`, the gateway's offer): a settle moves at most the notary's unspent reservation.
    Any payer submits it (the Ed25519 instruction over the message right before settle). Tabs come from the indexer state. */
 import fs from 'node:fs';
 import path from 'node:path';
 import { Chain, INSTRUCTIONS_SYSVAR } from './chain.mjs';
 import { fromB58, fromHex, hex, equal, edVerify32 } from './bytes.mjs';
-import { settleMsg } from './receipt.mjs';
+import { settleMsg, reserveMsg } from './receipt.mjs';
 
 export { settleMsg };
 
@@ -48,15 +50,26 @@ export class Settler {
     if (m.settle_msg && !equal(fromHex(m.settle_msg), msg)) throw new Error('the gateway\'s settle message differs from the recomputed one');
     if (!edVerify32(fromB58(this.notary, 32), msg, sig)) throw new Error('the settle signature is not the notary\'s');
     const tag = Number(n.index) + 1;
-    const on = (t.meters || []).find(x => Number(x.notary) === tag) || { paid: 0n, exempt: 0n, tokens_in: 0n, tokens_out: 0n };
+    const on = (t.meters || []).find(x => Number(x.notary) === tag) || { paid: 0n, exempt: 0n, tokens_in: 0n, tokens_out: 0n, reserved: 0n, charged: 0n };
+    // A2-04/A2-16: the notary's signed cumulative reservation, when it is ahead of the chain (sent at once: the gateway admits paid
+    // calls only up to its unspent reservation, and settle moves at most that)
+    let reserve = null;
+    const rv = m.reserve; // the gateway's offer: {reserved (cumulative lamports), reserve_msg, reserve_sig, ...} or null
+    if (rv && rv.reserve_sig && BigInt(rv.reserved) > BigInt(on.reserved ?? 0) && BigInt(t.close_at) === 0n) {
+      const rmsg = reserveMsg({ programId: this.chain.program.toBytes(), domain: await this.chain.domain(), tab: fromB58(tab, 32), generation, reserved: BigInt(rv.reserved) });
+      const rsig = fromHex(rv.reserve_sig, 64);
+      if (rv.reserve_msg && !equal(fromHex(rv.reserve_msg), rmsg)) throw new Error('the gateway\'s reserve message differs from the recomputed one');
+      if (!edVerify32(fromB58(this.notary, 32), rmsg, rsig)) throw new Error('the reserve signature is not the notary\'s');
+      reserve = { reserved: BigInt(rv.reserved), msg: rmsg, sig: rsig };
+    }
     const unsettled = args.paid - BigInt(on.paid);
     const moves = unsettled > 0n || args.exempt > BigInt(on.exempt) || args.tokensIn > BigInt(on.tokens_in) || args.tokensOut > BigInt(on.tokens_out);
-    if (!moves) return null;
+    if (!moves) return reserve ? { reserve } : null;
     const every = this.everySlots ?? BigInt(params.day_slots);
     const last = BigInt(this.state.last[tab] ?? t.opened_slot);
     const why = BigInt(t.close_at) !== 0n ? 'closing' : unsettled >= this.threshold ? 'threshold' : slot >= last + every ? 'daily' : null;
     const exempt = args.exempt > BigInt(on.exempt);
-    return why ? { why, args, msg, sig, unsettled, exempt, owner: t.owner } : { wait: { unsettled: unsettled.toString(), next_daily_slot: (last + every).toString() } };
+    return why ? { why, args, msg, sig, unsettled, exempt, owner: t.owner, reserve } : { reserve, wait: { unsettled: unsettled.toString(), next_daily_slot: (last + every).toString() } };
   }
 
   /** A2-16 crank: frees the meter slots that faulted notaries (at once) and retired ones (after retire_settle_slots) still hold on
@@ -94,11 +107,21 @@ export class Settler {
     const params = (await this.chain.config()).params;
     const slot = BigInt(await this.chain.slot());
     const out = [];
+    this.reservedNow = [];
     for (const tab of tabs) {
       let p;
       try { p = await this.plan(tab, n, params, slot); } catch (e) { this.log(`settle ${tab}: ${e.message}`); continue; }
-      if (!p || p.skip || p.wait) continue;
+      if (!p || p.skip) continue;
       const ch = this.chain;
+      if (p.reserve) {
+        try {
+          const rs = await ch.send(ch.reserveIxs({ notary: this.notary, tab: fromB58(tab, 32), reserved: p.reserve.reserved, msg: p.reserve.msg, sig: p.reserve.sig }), [this.payer]);
+          this.state.reserved = [{ tab, reserved: p.reserve.reserved.toString(), sig: rs, slot: slot.toString() }, ...(this.state.reserved || [])].slice(0, 200);
+          this.reservedNow.push({ tab, reserved: p.reserve.reserved.toString(), sig: rs });
+          this.log(`reserved ${p.reserve.reserved} lamports of ${tab} for ${this.notary}: ${rs}`);
+        } catch (e) { this.log(`reserve ${tab} failed: ${e.code || e.message}`); }
+      }
+      if (!p.why) continue;
       const ix = ch.ix('settle', { paid_calls: p.args.paid, exempt_calls: p.args.exempt, tokens_in: p.args.tokensIn, tokens_out: p.args.tokensOut, meter_root: p.args.meterRoot },
         { config: ch.configPda, notary: ch.notaryPda(this.notary), tab: fromB58(tab, 32), witness_pool: ch.poolPda(1), fidelity: ch.poolPda(2), treasury: ch.poolPda(3), instructions: INSTRUCTIONS_SYSVAR });
       // A2-17: exempt calls count only with the owner's Holder record as remaining account 0 (writable); without it they are dropped

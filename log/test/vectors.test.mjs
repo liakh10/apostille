@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fromHex, hex, fromB58, edVerify32 } from '../lib/bytes.mjs';
-import { encodeReceipt, decodeReceipt, leafOf, promiseMsg, headMsg, settleMsg, batchLeaf, signersHash, sampleIndex, reportData } from '../lib/receipt.mjs';
+import { encodeReceipt, decodeReceipt, leafOf, promiseMsg, headMsg, settleMsg, reserveMsg, batchLeaf, signersHash, sampleIndex, reportData } from '../lib/receipt.mjs';
 import { root, inclusionPath, verifyInclusion } from '../lib/merkle.mjs';
 
 const f = new URL('../../program/test/vectors.json', import.meta.url);
@@ -60,6 +60,10 @@ test('vectors: trees of every listed size, epoch batch leaves v2 with signers_ha
   const st = v.settle;
   const sm = settleMsg({ programId: fromB58(v.program_id, 32), domain: fromHex(v.domain.hex, 32), tab: fromB58(st.tab_b58, 32), generation: BigInt(st.generation), paid: BigInt(st.paid_calls), exempt: BigInt(st.exempt_calls), tokensIn: BigInt(st.tokens_in), tokensOut: BigInt(st.tokens_out), meterRoot: fromHex(st.meter_root, 32) });
   assert.equal(hex(sm), st.msg); assert.equal(sm.length, 186);
+  const rv = v.reserve;
+  const rm = reserveMsg({ programId: fromB58(v.program_id, 32), domain: fromHex(v.domain.hex, 32), tab: fromB58(rv.tab_b58, 32), generation: BigInt(rv.generation), reserved: BigInt(rv.reserved) });
+  assert.equal(hex(rm), rv.msg); assert.equal(rm.length, 131);
+  assert.ok(edVerify32(fromHex(v.keys.notary.public_hex), rm, fromHex(rv.sig)));
   const rd = v.notary_report_data;
   assert.equal(hex(reportData(fromB58(rd.program_id), fromHex(rd.notary)).slice(0, 32)), rd.report_data);
 });
