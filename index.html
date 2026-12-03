@@ -46,9 +46,9 @@
     <p class="stamp-meta" data-meta><span class="k">Reading the log</span></p>
     <p class="k seal-head" id="how">How a call is sealed</p>
     <ol class="seal-steps" aria-labelledby="how">
-      <li><b>One base URL</b><span>your client keeps its own provider key and points at the gateway</span></li>
+      <li><b>One base URL</b><span>your client keeps its own provider key and points at the gateway with your tab token</span></li>
       <li><b>A promise on the way back</b><span>the answer returns byte for byte with a signed promise of its batch and leaf</span></li>
-      <li><b>Anchored on Solana</b><span>the notary posts the batch root, witnesses recompute it and co-sign</span></li>
+      <li><b>Anchored on Solana</b><span>the batch root lands under the notary's signature, bonded witnesses recompute it and co-sign</span></li>
     </ol>
   </div>
   <div class="side">
@@ -73,7 +73,7 @@
         <button type="button" role="tab" aria-selected="false" data-env="claude-code">Claude Code</button>
       </div>
       <div class="envline"><code data-envline>ANTHROPIC_BASE_URL=<i>https://&lt;gateway&gt;</i></code><button class="btn-copy" type="button" data-envcopy hidden>Copy</button></div>
-      <p>Your provider key stays yours: it goes to the provider for one request and is never stored. The response is byte for byte the provider's, plus an <code>Apostille-Id</code>.</p>
+      <p>Your provider key stays yours: it goes to the provider for one request and is never stored. The response is byte for byte the provider's, plus an <code>Apostille-Id</code>. Calls are paid from your tab: send its token as <code>Apostille-Tab</code> or in the path.</p>
     </div>
     <div class="tiles" aria-label="More counters">
       <div class="tile"><span class="k">Tokens sealed</span><b data-c="tokens">&nbsp;</b></div>

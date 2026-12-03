@@ -186,7 +186,8 @@ used up or held by other notaries: top up.
 
 Token bytes: `base64url(tab ‖ session_pubkey ‖ u64 expires_slot ‖ signature)`, the signature over
 `"APOSTILLE-TAB-2" ‖ program_id ‖ domain ‖ tab ‖ session_pubkey ‖ expires_slot` (domain = the cluster's genesis hash), so a token
-works on one deployment and one cluster only. A tab is served by one notary.
+works on one deployment and one cluster only. Several notaries can serve one tab (up to four), each inside the part of the
+deposit it has reserved.
 
 ## Verify with the SDK
 

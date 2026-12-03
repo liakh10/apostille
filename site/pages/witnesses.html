@@ -20,11 +20,12 @@
 </section>
 <section class="section" aria-labelledby="rh">
   <h2 id="rh">Run a witness</h2>
-  <p style="max-width:760px">One container, one Solana key with a little SOL for fees. It fetches each batch from the public log, recomputes the root, checks every promise and the notary's attestation, then co-signs with a sample proof derived from the root. The first seven valid cosigners of a batch share its part of the witness pool.</p>
-  <div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>docker run -d --name apostille-witness \
-  -v ~/.config/apostille/witness.json:/key.json:ro \
-  -e APOSTILLE_LOG={{API}}/log \
-  -e SOLANA_RPC=https://api.mainnet-beta.solana.com \
-  apostille/witness</code></pre></div>
-  <p class="mute" style="font-size:17px">A cosign proves the witness held the batch data; it does not prove it ran every check. Vouches are public so you can judge each witness yourself. Details in <a href="/docs/fidelity" style="color:var(--violet)">Fidelity Fund and faults</a>.</p>
+  <p style="max-width:760px">One container and one Solana key that holds the witness bond (0.1 SOL at launch) and a little SOL for fees. It follows the program's transactions over your own RPC, fetches each batch from the log, recomputes the root, checks every receipt and promise and a Grade A notary's attestation, then co-signs with the receipt at a sample index that is drawn only after the batch is posted. The first seven cosigners of a batch split its witness budget: 15% of the fees that notary settled since its previous batch. The bond returns 216,000 slots after the witness asks to leave.</p>
+  <div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>git clone https://github.com/liakh10/apostille &amp;&amp; cd apostille
+docker build -f witness/Dockerfile -t apostille-witness .
+docker run -d --name apostille-witness --restart unless-stopped \
+  -v $HOME/.config/apostille/witness.json:/keys/witness.json:ro -v apostille-witness:/data \
+  apostille-witness --rpc https://&lt;your rpc&gt; --log-store https://&lt;log mirror&gt;/log/raw \
+  --key /keys/witness.json --owner &lt;payout wallet&gt;</code></pre></div>
+  <p class="mute" style="font-size:17px">The owner must be a wallet; it receives the earnings, the bond and any fault bounty. A cosign proves the witness held the batch data; it does not prove it ran every check. Vouches are public so you can judge each witness yourself. Bonds, vouching and pay are in <a href="/docs/fidelity" style="color:var(--violet)">Fidelity Fund and faults</a>.</p>
 </section>

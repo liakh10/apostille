@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Apostille</title>
-<meta name="description" content="What a sealed call costs, how tabs work and where the fees go.">
+<meta name="description" content="What a sealed call costs, how tabs, reservations and settles work, and where the fees go.">
 <link rel="canonical" href="/docs/fees">
 <meta name="theme-color" content="#e3e9e4">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -17,7 +17,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Apostille">
 <meta property="og:title" content="Apostille">
-<meta property="og:description" content="What a sealed call costs, how tabs work and where the fees go.">
+<meta property="og:description" content="What a sealed call costs, how tabs, reservations and settles work, and where the fees go.">
 <meta property="og:url" content="/docs/fees">
 <meta property="og:image" content="/api/card?id=home">
 <meta property="og:image:width" content="1200">
@@ -37,11 +37,23 @@
   <div class="links" data-links></div>
 </header>
 <main id="main" class="">
-<div class="doc"><aside><span class="k">Docs</span><a href="/docs">Trust points</a><a href="/docs/receipt">The receipt, byte by byte</a><a href="/docs/fidelity">Fidelity Fund and faults</a><a href="/docs/fees" aria-current="page">Fees and tabs</a><a href="/docs/privacy">Privacy</a></aside><article class="prose"><h1 id="fees-and-tabs">Fees and tabs</h1>
-<p>You pay your provider as you always do, with your own key. Apostille adds a small fee per sealed call, settled from a <strong>tab</strong>: a deposit the program holds for you.</p>
-<div class="table"><table><thead><tr><th></th><th>Launch setting</th></tr></thead><tbody><tr><td>Fee per sealed call</td><td>0.00005 SOL</td></tr><tr><td>Free for holders</td><td>2,000 calls per tab per day with 1,000,000 $APOSTILLE in the tab owner's account</td></tr><tr><td>Split of each fee</td><td>55% operations, 15% witnesses, 20% Fidelity Fund, 10% treasury</td></tr><tr><td>Close</td><td>any time; the tab closes after a notice window in slots, during which a final settle may land</td></tr></tbody></table></div>
-<p>Every parameter has a hard cap in the program. Settles are capped per tab per day and per settle, and every leaf in the log names its tab, so a tab owner can recount every fee. Agents that speak x402 can pay per call with an <code>upto</code> payment instead of a tab.</p>
-<p>Holder exemption is checked against the token account you pass, never by scanning accounts.</p></article></div>
+<div class="doc"><aside><span class="k">Docs</span><a href="/docs">Trust points</a><a href="/docs/receipt">The receipt, byte by byte</a><a href="/docs/fidelity">Fidelity Fund and faults</a><a href="/docs/fees" aria-current="page">Fees and tabs</a><a href="/docs/privacy">Privacy</a><span class="k">On this page</span><a href="#reservations">Reservations</a><a href="#settles">Settles</a><a href="#holders-and-x402">Holders and x402</a></aside><article class="prose"><h1 id="fees-and-tabs">Fees and tabs</h1>
+<p>You pay your provider as you always do, with your own key. Apostille adds a small fee per sealed call, settled from a <strong>tab</strong>: a deposit the program holds for you. The gateway never sees your wallet: you open the tab once, then a throwaway session key signs short-lived tab tokens.</p>
+<div class="table"><table><thead><tr><th></th><th>Launch setting</th></tr></thead><tbody><tr><td>Fee per sealed call</td><td>0.00005 SOL. A tab keeps the fee it opened with: a later cut reaches it, a rise does not</td></tr><tr><td>Tab deposit</td><td>0.001 to 100 SOL, with a daily cap you choose when you open it</td></tr><tr><td>Free for holders</td><td>2,000 calls per owner per day on the one tab the owner points at, with 1,000,000 $APOSTILLE in the owner's token account</td></tr><tr><td>Split of each fee</td><td>55% operations, 15% witnesses, 20% Fidelity Fund, 10% treasury</td></tr><tr><td>One settle</td><td>moves at most 1 SOL, and never more than the daily cap has left</td></tr><tr><td>Leaving</td><td>any time: you ask, and after a notice window of 9,000 slots everything left returns to you; a final settle may land inside the window</td></tr></tbody></table></div>
+<p>Every parameter has a hard cap in the program. Every leaf in the log names its tab, so a tab owner can recount every fee.</p>
+<h2 id="reservations">Reservations<a class="anchor" href="#reservations" aria-label="Link to this section">#</a></h2>
+<p>A notary serves paid calls only inside the part of your deposit it has <strong>reserved</strong> on chain, and a settle never moves more than that notary's unspent reservation. Several notaries can serve one tab (up to four), each inside its own part, so two notaries can never spend the same lamports.</p>
+<p>Right after you open or top up a tab no reservation exists yet, and the first paid call answers <code>402</code> with the header <code>Apostille-Error: tab_reserve</code>. Nothing is sent to your provider. One transaction fixes it, and any payer may send it:</p>
+<ol><li><code>GET /reserve</code> on the gateway with your tab token returns the notary's signed reservation: the 131-byte reserve message on <a href="/docs/receipt">The receipt, byte by byte</a>.</li><li>Send the program's <code>reserve</code> instruction with the Ed25519 check of that signature right before it. <code>npx apostille tab reserve</code> and the SDK's <code>reservingFetch</code> do both steps.</li></ol>
+<p>With the gateway's defaults one reservation covers about 200 calls and the next one is offered when about 50 are left; the settler posts it together with its settles, so after the first one you do nothing. <code>402 tab_empty</code> means the deposit is used up or held by other notaries: top up. Holder-exempt calls need no reservation.</p>
+<h2 id="settles">Settles<a class="anchor" href="#settles" aria-label="Link to this section">#</a></h2>
+<p>The notary signs a cumulative meter for your tab: paid calls, exempt calls, tokens and a running hash over the tab's leaves. Anyone may submit it. Paid calls are charged the tab's fee each, as many as fit in the deposit, the daily cap and the settle cap; the rest waits for a later settle. A replayed meter moves nothing, and a reopened tab starts a new generation, so an old meter cannot be used on it.</p>
+<p>Where a settled fee goes:</p>
+<ul><li><strong>Operations, 55%.</strong> To the settling notary's account: first its bond, up to 2 SOL, then operating income. On a proven fault the bond and the income not yet drawn move into the Fidelity Fund.</li><li><strong>Witnesses, 15%.</strong> It becomes the witness budget of that notary's next batch; each of the first seven cosigners of the batch earns a seventh. A batch posted with nothing settled since the previous one pays witnesses nothing.</li><li><strong>Fidelity Fund, 20%</strong>, and <strong>treasury, 10%</strong>.</li></ul>
+<p>A retired notary can settle only for 9,000 slots after it retires, and the witness part of those settles goes to the treasury. Once that window has passed, or once a notary is faulted, anyone can free its slot on a tab, which releases its unspent reservation back to the deposit.</p>
+<h2 id="holders-and-x402">Holders and x402<a class="anchor" href="#holders-and-x402" aria-label="Link to this section">#</a></h2>
+<p>The holder exemption is checked against the token account the owner passes, never by scanning accounts, in a transaction the tab owner signs. It lasts about a day (216,000 slots) and then needs a refresh. The balance is read at the refresh only, so one bag moved between wallets can refresh more than one owner within a day; each owner is still bound by the daily quota.</p>
+<p>Agents that speak x402 can pay per call with an <code>upto</code> payment instead of a tab: one payment buys one call, and a refused or unsealed call moves nothing.</p></article></div>
 </main>
 <footer class="foot">
   <div class="foot-grid">

@@ -43,6 +43,7 @@
   <a href="#base-url">Base URL</a>
   <a href="#claude-code">Claude Code and Cursor</a>
   <a href="#tabs">Tabs and tokens</a>
+  <a href="#reserve">The first paid call</a>
   <a href="#sdk">Verify with the SDK</a>
   <a href="#cli">CLI</a>
   <a href="#mcp">MCP server</a>
@@ -52,7 +53,7 @@
 </aside>
 <article class="prose">
 <h1>One setting, then every call is sealed</h1>
-<p>Point an OpenAI- or Anthropic-compatible client at the gateway and keep your own provider key. The response comes back byte for byte, with an <code>Apostille-Id</code> header; the receipt is at <code>/r/&lt;id&gt;</code> after the last byte, and its batch lands on Solana within a few hundred slots.</p>
+<p>Point an OpenAI- or Anthropic-compatible client at the gateway, add your tab token, and keep your own provider key. The response comes back byte for byte, with an <code>Apostille-Id</code> header; the receipt is at <code>/r/&lt;id&gt;</code> after the last byte, and its batch lands on Solana within a few hundred slots.</p>
 
 <h2 id="base-url">Base URL<a class="anchor" href="#base-url" aria-label="Link to this section">#</a></h2>
 <div class="table"><table>
@@ -61,10 +62,10 @@
 <tr><td>Anthropic</td><td><code>ANTHROPIC_BASE_URL=https://&lt;gateway&gt;</code></td><td>Messages (also at <code>/anthropic/v1/messages</code>)</td></tr>
 <tr><td>OpenAI</td><td><code>OPENAI_BASE_URL=https://&lt;gateway&gt;/openai/v1</code></td><td>Chat Completions, Responses</td></tr>
 <tr><td>Google</td><td><code>https://&lt;gateway&gt;/google</code></td><td><code>generateContent</code> and its OpenAI-compatible path</td></tr>
-<tr><td>xAI</td><td><code>https://&lt;gateway&gt;/xai/v1</code></td><td>Chat Completions</td></tr>
-<tr><td>OpenRouter</td><td><code>OPENAI_BASE_URL=https://&lt;gateway&gt;/openrouter/v1</code></td><td>Chat Completions; the receipt records the routed provider it reports</td></tr>
+<tr><td>xAI</td><td><code>https://&lt;gateway&gt;/xai/v1</code></td><td>Chat Completions, Responses, Messages</td></tr>
+<tr><td>OpenRouter</td><td><code>OPENAI_BASE_URL=https://&lt;gateway&gt;/openrouter/v1</code></td><td>Chat Completions, Responses; the receipt records the routed provider it reports</td></tr>
 </tbody></table></div>
-<p>Streaming passes through chunk by chunk. The receipt id is assigned before the first byte; the response's own salt arrives in <code>Apostille-Salt</code> and stays with you: the log holds only salted hashes.</p>
+<p>Your tab rides in a header, <code>Apostille-Tab: &lt;token&gt;</code>, or in the path when a client cannot add headers: <code>https://&lt;gateway&gt;/t/&lt;token&gt;/openai/v1</code>. Prefer the header: paths end up in logs. Streaming passes through chunk by chunk. The receipt id is assigned before the first byte and a stream is sealed in its trailer, after the last byte; the response's own salt arrives in <code>Apostille-Salt</code> and stays with you: the log holds only salted hashes.</p>
 <div class="code" data-lang="ts"><span class="code-lang">ts</span><button class="code-copy" type="button">Copy</button><pre><code>import Anthropic from "@anthropic-ai/sdk";
 
 const client = new Anthropic({
@@ -81,26 +82,44 @@ export ANTHROPIC_CUSTOM_HEADERS="Apostille-Tab: $APOSTILLE_TAB"
 # or, header-free:
 export ANTHROPIC_BASE_URL=https://&lt;gateway&gt;/t/$APOSTILLE_TAB
 
-# one command for a child process
-npx apostille wrap -- claude</code></pre></div>
+# one command for a child process: sets the base URLs and the tab header for every provider
+npx apostille wrap --gateway https://&lt;gateway&gt; --tab "$APOSTILLE_TAB" -- claude</code></pre></div>
 
 <h2 id="tabs">Tabs and tokens<a class="anchor" href="#tabs" aria-label="Link to this section">#</a></h2>
-<p>A tab is a small SOL deposit held by the program. Each sealed call costs a fixed fee settled from it, capped per day; holders of 1,000,000 $APOSTILLE seal a daily quota free. You can close a tab at any time; it closes after a notice window in slots. x402 agents can pay per call with an <code>upto</code> payment instead.</p>
-<div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>npx apostille tab session --out ~/.config/apostille/session.json   # prints only the public key and its hash
-npx apostille tab token --tab &lt;tab address&gt; --expires &lt;slot&gt;
-npx apostille tab show &lt;tab address&gt;</code></pre></div>
-<p>Fees, caps and the split are on <a href="/docs/fees">Fees and tabs</a>.</p>
+<p>A tab is a SOL deposit held by the program. Each sealed call costs a fixed fee settled from it, capped per day; holders of 1,000,000 $APOSTILLE seal a daily quota free. The gateway never sees your wallet: you open the tab once, then a throwaway session key signs short-lived tab tokens. You can leave at any time; what is left returns after a notice window in slots. x402 agents can pay per call with an <code>upto</code> payment instead.</p>
+<div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>npx apostille tab session          # a new session key (file chmod 600); prints only the public key and its hash
+npx apostille tab open --owner &lt;wallet&gt; --id 0 --deposit &lt;lamports&gt; --cap &lt;lamports&gt;   # prints open_tab for your wallet to sign
+npx apostille tab token --tab &lt;tab address&gt; --expires &lt;slot&gt; --program-id &lt;program id&gt; --domain &lt;cluster genesis hash&gt;
+npx apostille tab reserve --payer fee-payer.json --rpc &lt;rpc&gt;     # once after open or top-up, see below
+npx apostille tab show &lt;tab address&gt; --rpc &lt;rpc&gt;                 # deposit, settled, what each notary holds, calls</code></pre></div>
+<p>A token is <code>base64url(tab ‖ session_pubkey ‖ expires_slot ‖ signature)</code>, signed over <code>"APOSTILLE-TAB-2" ‖ program_id ‖ domain ‖ tab ‖ session_pubkey ‖ expires_slot</code>. The domain is the cluster's genesis hash, so a token works on one deployment and one cluster only.</p>
+
+<h3 id="reserve">The first paid call: reserve<a class="anchor" href="#reserve" aria-label="Link to this section">#</a></h3>
+<p>A notary serves paid calls only inside what it has reserved of the tab's deposit on chain, so two notaries can never spend the same lamports; several notaries can serve one tab, each inside its own part. Right after <code>open_tab</code> or <code>top_up</code> no reservation exists yet, and a paid call answers <strong>402 with the header <code>Apostille-Error: tab_reserve</code></strong>. Nothing is sent to the provider. The fix is one transaction that any payer may send:</p>
+<ol>
+<li><code>GET https://&lt;gateway&gt;/reserve</code> with your tab token returns the notary's signed cumulative reservation (<code>reserved</code>, <code>generation</code>, <code>reserve_sig</code>; <code>needed: false</code> when it already holds enough).</li>
+<li>Send the program's <code>reserve</code> instruction with the Ed25519 instruction right before it. The SDK rebuilds the 131-byte message itself and checks the notary's signature before anything is sent.</li>
+</ol>
+<div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>npx apostille tab reserve --payer fee-payer.json --rpc &lt;rpc&gt;        # sends it; without --payer it prints the two instructions
+npx apostille wrap --payer fee-payer.json --rpc &lt;rpc&gt; -- &lt;command&gt;  # does it before starting the command</code></pre></div>
+<div class="code" data-lang="ts"><span class="code-lang">ts</span><button class="code-copy" type="button">Copy</button><pre><code>import { reservingFetch, payerSender, httpRpc } from "@apostille/sdk";
+
+const fetchWithReserve = reservingFetch({ gateway, tabToken, programId, domain, send: payerSender({ rpc: httpRpc(RPC), payerSecretKey }) });
+const client = new Anthropic({ baseURL: gateway, fetch: fetchWithReserve, defaultHeaders: { "Apostille-Tab": tabToken } });</code></pre></div>
+<p><code>reservingFetch</code> runs that round on a 402 <code>tab_reserve</code> and repeats the call once. <code>send</code> is any function that signs and sends instructions: a wallet adapter, web3.js, or <code>payerSender</code> with a fee-payer key. The fee payer only pays the transaction fee: use a small dedicated key. With the gateway's defaults one reservation covers about 200 calls and the next step is offered when about 50 are left; the settler posts it together with its settles, so in steady state you do nothing. <code>402 tab_empty</code> means the deposit is used up or held by other notaries: top up. Holder-exempt calls need no reservation.</p>
+<p>Fees, caps, settles and the split are on <a href="/docs/fees">Fees and tabs</a>.</p>
 
 <h2 id="sdk">Verify with the SDK<a class="anchor" href="#sdk" aria-label="Link to this section">#</a></h2>
-<p><code>@apostille/sdk</code> verifies a receipt with no network: the leaf, the notary's promise, the inclusion proof, the signed batch head, the epoch fold and, if you pass the salt and texts, both commits. The receipt page runs the same code in your browser.</p>
+<p><code>@apostille/sdk</code> verifies a receipt with no network: the receipt bytes, the leaf, the notary's promise (bound to the program id, the cluster, the notary, the batch place and the issue slot), the inclusion proof, the signed batch head, the epoch fold and, if you pass the salt and texts, both commits. The receipt page runs the same code in your browser.</p>
 <div class="code" data-lang="ts"><span class="code-lang">ts</span><button class="code-copy" type="button">Copy</button><pre><code>import { ApostilleClient, verifyBundle } from "@apostille/sdk";
 
-const api = new ApostilleClient({ api: "/v1" });
-const bundle = await api.get(`/receipts/${id}`);
-const notary = (await api.get("/notaries")).items.find(n =&gt; n.pubkey === bundle.receipt.notary);
-const res = await verifyBundle(bundle, { registeredGrade: notary?.grade });
-// res.ok, res.level: "promised" | "included" | "epoch", res.grade (registered), res.checks</code></pre></div>
-<p>The grade that counts is the notary's registered grade on chain, never the bits the receipt claims about itself.</p>
+const client = new ApostilleClient({ api: "/v1", programId: PROGRAM_ID, domain: MAINNET_DOMAIN });
+const r = await client.verify(id, { salt, request, response });   // fetch, then check everything locally
+// r.ok, r.level: "promised" | "included" | "epoch", r.checks
+
+// or check a bundle you already hold, with no network at all
+const res = await verifyBundle(bundle, { programId: PROGRAM_ID, domain: MAINNET_DOMAIN });</code></pre></div>
+<p>Pass the program id and the cluster domain (the genesis hash; <code>MAINNET_DOMAIN</code> for mainnet): promises and heads are bound to one deployment on one cluster, and a bundle without them does not verify. The grade that counts is the notary's registered grade on chain, never the bits the receipt claims about itself; offline it reads <code>unverified</code> until you pass the registered one.</p>
 
 <h2 id="cli">CLI<a class="anchor" href="#cli" aria-label="Link to this section">#</a></h2>
 <div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>npx apostille verify &lt;id | bundle.json&gt; [--salt &lt;hex&gt; --request req.json --response res.json]
@@ -109,7 +128,7 @@ npx apostille stats
 npx apostille census --window day</code></pre></div>
 
 <h2 id="mcp">MCP server<a class="anchor" href="#mcp" aria-label="Link to this section">#</a></h2>
-<p>Tools: <code>verify_receipt</code>, <code>get_receipt</code>, <code>seal_call</code> (run a call through the gateway), <code>my_tab</code>, <code>register_feed</code>. Over stdio with the CLI, or over Streamable HTTP. The Claude skill tells an agent to attach the receipt link to every public claim it makes from a model answer.</p>
+<p>Tools: <code>verify_receipt</code>, <code>get_receipt</code>, <code>seal_call</code> (run a call through the gateway), <code>my_tab</code>, <code>register_feed</code>, <code>get_stats</code>, <code>model_census</code>. Over stdio with the CLI, or over Streamable HTTP at <code>/mcp</code>, where the hosted server holds no keys and lists the read tools only. With <code>APOSTILLE_PAYER</code>, <code>APOSTILLE_RPC</code> and <code>APOSTILLE_DOMAIN</code> set, the stdio server sends the reservation for a fresh tab itself. The Claude skill tells an agent to attach the receipt link to every public claim it makes from a model answer.</p>
 <div class="code" data-lang="json"><span class="code-lang">json</span><button class="code-copy" type="button">Copy</button><pre><code>{
   "mcpServers": {
     "apostille": { "command": "npx", "args": ["-y", "apostille", "mcp"] }
@@ -117,17 +136,45 @@ npx apostille census --window day</code></pre></div>
 }</code></pre></div>
 
 <h2 id="verify-by-cpi">Verify by CPI<a class="anchor" href="#verify-by-cpi" aria-label="Link to this section">#</a></h2>
-<p>Any Solana program can require a sealed answer before it pays or acts. <code>verify</code> is read-only and free; it returns the leaf, the notary's registered grade, the batch, the slot window and the witnesses as return data, and fails on unknown batches, bad proofs, a grade above the notary's, or a faulted notary's batches from its fault on.</p>
-<div class="code" data-lang="rust"><span class="code-lang">rust</span><button class="code-copy" type="button">Copy</button><pre><code>let accounts = apostille::cpi::accounts::Verify { config, notary, batch_log, epoch };
+<p>Any Solana program can require a sealed answer before it pays or acts. The stable interface is the return data of two read-only, free instructions, read with <code>get_return_data</code> after checking that its program id is Apostille's. Never read the offsets of Apostille's accounts from another program: account layouts change between versions, the return data does not.</p>
+<div class="code" data-lang="rust"><span class="code-lang">rust</span><button class="code-copy" type="button">Copy</button><pre><code>use apostille::state::{VerifyResult, VERIFY_RESULT_VERSION};
+const VERIFY_RESULT_LEN: usize = 401;
+
+let accounts = apostille::cpi::accounts::Verify { config, notary, batch_log, epoch };
 let ctx = CpiContext::new(apostille_program.key(), accounts);
 apostille::cpi::verify(ctx, receipt_bytes, proof, epoch_proof)?;
 
-// read the return data and check it came from Apostille itself
+// read the return data, check it came from Apostille itself, then check the version before any field
 let (program, data) = get_return_data().ok_or(MyError::NoReturn)?;
 require_keys_eq!(program, apostille::ID, MyError::NoReturn);
-let r = VerifyResult::try_from_slice(&amp;data)?;
-require!(r.grade &gt;= 1 &amp;&amp; r.witnesses &gt;= 3, MyError::Policy);</code></pre></div>
-<p>A full example, a bounty that pays only on a sealed judge answer, is <code>program/programs/consumer</code> in the repository.</p>
+require!(data.len() &gt;= VERIFY_RESULT_LEN &amp;&amp; data[0] == VERIFY_RESULT_VERSION, MyError::NoReturn);
+let r = VerifyResult::deserialize(&amp;mut &amp;data[..])?;
+require!(r.request_commit == my_question &amp;&amp; r.model_reported_hash == my_model, MyError::Policy);
+require!(r.grade &gt;= 1 &amp;&amp; r.witnesses &gt;= 3 &amp;&amp; !r.notary_faulted, MyError::Policy);</code></pre></div>
+<p><code>verify(receipt, proof, epoch_proof)</code> returns <strong>VerifyResult version 2</strong>, 401 bytes, every field fixed-size and little-endian. It fails, with no return data, on a proposed notary, a batch from the notary's fault on, grade bits above the notary's, an unknown batch or a bad proof.</p>
+<div class="table"><table>
+<thead><tr><th>Offset</th><th>Field</th><th>Type</th></tr></thead>
+<tbody>
+<tr><td>0</td><td><code>version</code> (2)</td><td>u8</td></tr>
+<tr><td>1</td><td><code>leaf</code></td><td>32 bytes</td></tr>
+<tr><td>33</td><td><code>grade</code>, the notary's registered grade</td><td>u8</td></tr>
+<tr><td>34, 66</td><td><code>notary</code>, <code>notary_index</code></td><td>pubkey, u16</td></tr>
+<tr><td>68, 69, 70</td><td><code>notary_status</code> (1 active, 2 retired, 3 faulted), <code>notary_faulted</code>, <code>notary_fault_seq</code></td><td>u8, bool, u64</td></tr>
+<tr><td>78, 86, 90</td><td><code>batch_seq</code>, <code>leaf_index</code>, <code>batch_size</code></td><td>u64, u32, u32</td></tr>
+<tr><td>94, 102</td><td><code>after_slot</code>, <code>before_slot</code> (the slot the batch was posted)</td><td>u64, u64</td></tr>
+<tr><td>110</td><td><code>via_epoch</code></td><td>bool</td></tr>
+<tr><td>111, 112, 113</td><td><code>witnesses</code>, <code>witnessed</code>, <code>witness_budget</code></td><td>u8, bool, u64</td></tr>
+<tr><td>121, 153</td><td><code>signers_hash</code>, <code>signers_bond</code></td><td>32 bytes, u64</td></tr>
+<tr><td>161, 162, 163</td><td><code>signers_known</code>, <code>signers_n</code>, <code>signers</code> (witness indexes)</td><td>bool, u8, 16 × u32</td></tr>
+<tr><td>227, 229</td><td><code>provider_id</code>, <code>endpoint_id</code></td><td>u16, u16</td></tr>
+<tr><td>231, 263</td><td><code>model_requested_hash</code>, <code>model_reported_hash</code> (sha256 of the strings)</td><td>32 bytes each</td></tr>
+<tr><td>295, 327</td><td><code>request_commit</code>, <code>response_commit</code></td><td>32 bytes each</td></tr>
+<tr><td>359, 363</td><td><code>usage_in</code>, <code>usage_out</code></td><td>u32, u32</td></tr>
+<tr><td>367, 399</td><td><code>tab</code>, <code>flags</code></td><td>pubkey, u16</td></tr>
+</tbody></table></div>
+<p><code>notary_status()</code>, with one account, the Notary PDA <code>["notary", key]</code>, returns <strong>NotaryStatus version 1</strong>, 79 bytes: <code>version</code> @0, <code>notary</code> @1, <code>index</code> @33, <code>grade</code> @35, <code>status</code> @36 (0 proposed, 1 active, 2 retired, 3 faulted), <code>faulted</code> @37, <code>fault_seq</code> @38, <code>fault_slot</code> @46, <code>fault_kind</code> @54 (1 omission, 2 late, 3 equivocation), <code>next_seq</code> @55, <code>activated_slot</code> @63, <code>retired_slot</code> @71. A receipt is void when <code>batch_seq &gt;= fault_seq</code>, and a fault proven later can only lower that line, so ask again whenever a later decision depends on an answer you accepted earlier.</p>
+<p>Checklist for consumers: hard-code the Apostille program id; check the return data's program id and version; later versions only append fields. Compare <code>request_commit</code> with the question you fixed and <code>model_reported_hash</code> with the model you require. Take the grade, the witness count and the faulted flag from the return data, never from the receipt you passed. Keep a nullifier if one receipt must not pay twice. In TypeScript the same bytes decode with <code>decodeVerifyResult</code> and <code>decodeNotaryStatus</code> from the SDK.</p>
+<p>Three open examples in the repository: a bounty that pays only the first sealed answer to its question, with a window in which anyone can show an earlier one (<code>program/programs/consumer</code>); an agent treasury that spends only on a sealed decision (<code>examples/programs/treasury</code>); and a question resolver that drops a sealed answer if its notary is faulted inside the challenge window (<code>examples/programs/resolver</code>).</p>
 
 <h2 id="api">Public API<a class="anchor" href="#api" aria-label="Link to this section">#</a></h2>
 <div class="table"><table>
@@ -139,8 +186,9 @@ require!(r.grade &gt;= 1 &amp;&amp; r.witnesses &gt;= 3, MyError::Policy);</code
 <tr><td><code>GET /v1/batches</code>, <code>/v1/batches/:notary/:seq</code></td><td>batches, their roots, slots and cosigns</td></tr>
 <tr><td><code>GET /v1/stats</code>, <code>/v1/census</code></td><td>the counters and the model census</td></tr>
 <tr><td><code>GET /v1/notaries</code>, <code>/v1/witnesses</code>, <code>/v1/programs</code></td><td>the registries from program events</td></tr>
-<tr><td><code>GET /v1/tabs/:address</code></td><td>a tab's balance and usage</td></tr>
-<tr><td><code>GET|POST /v1/feeds</code></td><td>the sealed-agents wall</td></tr>
+<tr><td><code>GET /v1/tabs/:address</code></td><td>a tab's balance, what each notary has reserved and charged, and usage</td></tr>
+<tr><td><code>GET|POST /v1/feeds</code></td><td>the sealed-agents wall (<code>POST</code> with your tab token)</td></tr>
+<tr><td><code>GET /v1/status</code></td><td>the state of each part, as on <a href="/status">Status</a></td></tr>
 </tbody></table></div>
 <p>The OpenAPI 3.1 document is at <a href="/v1/openapi.json">/v1/openapi.json</a>; a plain summary for agents is at <a href="/llms.txt">/llms.txt</a>.</p>
 
