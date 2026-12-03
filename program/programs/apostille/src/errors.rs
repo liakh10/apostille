@@ -122,6 +122,10 @@ pub enum ApostilleError {
     NotEligible,
     #[msg("not the SlotHashes sysvar, or the seed slot is not in it")]
     BadSlotHashes,
+    #[msg("not enough unreserved deposit for this reservation")]
+    NoAllowance,
+    #[msg("a batch with no witness budget sooner than batch_slots / 2 after the previous one")]
+    FreeBatchTooSoon,
     #[msg("wrong recipient")]
     WrongRecipient,
 }

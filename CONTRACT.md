@@ -37,6 +37,7 @@ Program id (local and planned mainnet): `3JxefZgJaz6XTuzcZ9qvBQbBnBDTVWsebvtgANr
 | `APOSTILLE-PROMISE-2` | 19 | promise message (v2: + cluster domain, A2-09) |
 | `APOSTILLE-HEAD-2` | 16 | signed batch head = what `post_batch` posts (v2: + domain) |
 | `APOSTILLE-SETTLE-2` | 18 | the notary's signed meter = what `settle` applies (v2: + domain) |
+| `APOSTILLE-RESERVE-1` | 19 | a notary's signed reservation of a tab's deposit (A2-04) |
 | `APOSTILLE-BATCH-2` | 17 | batch leaf folded into an epoch (v2 commits the cosigner set, FZ-04) |
 | `APOSTILLE-COSIGN-2` | 18 | cosign sample index (v2: seeded by a slot hash after the post, AP-16) |
 | `APOSTILLE-NOTARY-1` | 18 | attestation report_data binding |
@@ -97,6 +98,8 @@ The IDL is the list (args, accounts, errors, events). Rules that are not visible
 - **Retired notaries** (A2-07): settle only within retire_settle_slots (9,000) after retire_notary; their witness share (and the
   accrual unassigned at retirement) goes to the treasury. `free_meter` (permissionless) frees a tab's meter slot of a faulted notary, or
   of a retired one after that window (A2-05). Admin closing (`close_notary`) needs no unbond wait (disclosed, A2-13).
+- **Free batches** (A2-18): a batch posted with a zero witness budget (nothing settled since the notary's previous batch) is refused
+  sooner than batch_slots / 2 after the previous such batch; `verify` returns the batch's `witness_budget`.
 - **Witness pay** (AP-26): the witness share of every settle accrues to the settling notary (`Notary.witness_accrued`); each batch it
   posts takes all of it as the batch's budget (cosign entry); each of the first cosign_k cosigners earns budget / cosign_k. A batch posted
   with nothing settled since pays witnesses 0; the unearned rest returns to the notary's accrual when the cosign entry is reused.
@@ -128,6 +131,7 @@ head msg    = "APOSTILLE-HEAD-2" ‖ program_id ‖ domain ‖ notary ‖ u64 se
               u64 last_after_slot                                                                                     172 B
 settle msg  = "APOSTILLE-SETTLE-2" ‖ program_id ‖ domain ‖ tab ‖ u64 generation (= Tab.opened_slot) ‖ u64 paid_calls ‖
               u64 exempt_calls ‖ u64 tokens_in ‖ u64 tokens_out ‖ meter_root                                          186 B
+reserve msg = "APOSTILLE-RESERVE-1" ‖ program_id ‖ domain ‖ tab ‖ u64 generation ‖ u64 reserved (cumulative lamports)     131 B
 domain      = Config.domain = the cluster's genesis hash (32 bytes), set by init_config (A2-09); vectors use mainnet-beta's
 batch leaf  = sha256(0x00 ‖ "APOSTILLE-BATCH-2" ‖ u64 seq ‖ u32 size ‖ root ‖ u64 posted_slot ‖ u8 cosigns ‖ signers_hash)
 signers_hash: h0 = 32 zero bytes, h(i+1) = sha256(h(i) ‖ witness_pubkey(i)) in cosign order (kept per batch in the ring)
@@ -231,6 +235,10 @@ Also (gateway behaviour, A2-08/A2-10): failed log writes retry, then the batch c
 the body, body cap and timeout, per-address concurrency cap.
 
 ## §8 Tabs and settle (on-chain half)
+- **Reservations** (A2-04, A2-16): a notary admits paid calls only up to what it reserved of the tab's deposit (`reserve`, its signed
+  cumulative reservation, from the deposit no other notary holds unspent); a settle never moves more than that notary's unspent
+  reservation (`Meter.reserved − Meter.charged`). Several notaries serve one tab, each within its own part; a freed meter slot
+  (`free_meter`) releases its unspent reservation.
 - `Tab` holds lamports = rent + deposit − settled, always. `min_grade` (0..2) chosen at open: only notaries of that grade or above settle
   it. A settle applies the notary's signed cumulative meter (per notary, up to 4 notaries per tab): paid calls are charged
   `min(tab.fee, config fee)` each, as many as fit in min(deposit − settled, daily_cap − spent_today, max_settle); the rest stays for a
@@ -268,3 +276,5 @@ Changes:
 - 2026-12-02 · program · fuzz round 2: FZ-11 owner_account (system-owned) in register_witness; FZ-12 activated notaries only settle /
   draw; FZ-14 vouch only by witnesses registered before the proposal; departed witnesses' vouches disclosed; FZ-15 wind-down exits non-zero
   while program accounts remain or the config cannot be read.
+- 2026-12-02 · program · audit2 r2: A2-04/A2-16 per-notary reservations (`reserve`, APOSTILLE-RESERVE-1 131 B, Meter.reserved/charged);
+  A2-18 free batches rate-limited, verify returns witness_budget.

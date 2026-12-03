@@ -345,6 +345,8 @@ pub struct Notary {
     pub leaves: u64,
     pub retired_slot: u64,
     pub last_post_slot: u64,
+    /// A2-18: the slot of the last batch posted with a zero witness budget
+    pub last_free_post_slot: u64,
     /// AP-26: witness-pool lamports from this notary's settles not yet assigned to a batch's witness budget.
     pub witness_accrued: u64,
     /// AP-14: lamports held in this account above rent = bond + ops_earned. The ops share of every settle fills the bond up to
@@ -417,6 +419,16 @@ pub struct Meter {
     pub exempt: u64,
     pub tokens_in: u64,
     pub tokens_out: u64,
+    /// A2-04/A2-16: lamports of the deposit this notary reserved (cumulative, `reserve`); it settles at most `reserved - charged`
+    pub reserved: u64,
+    /// lamports this notary settled from the tab
+    pub charged: u64,
+}
+
+impl Meter {
+    pub fn unspent(&self) -> u64 {
+        self.reserved.saturating_sub(self.charged)
+    }
 }
 
 /// `["tab", owner, id u64]`: a prepaid tab in SOL. Lamports = rent + deposit - settled, always.
@@ -475,6 +487,8 @@ pub struct VerifyResult {
     pub before_slot: u64,
     pub witnesses: u8,
     pub witnessed: bool,
+    /// A2-18: the batch's witness budget (lamports, from its cosign entry; 0 when unknown or nothing was settled before it)
+    pub witness_budget: u64,
     /// h0 = 32 zero bytes, h(i+1) = sha256(h(i) || witness pubkey) in cosign order (FZ-04; also inside the batch leaf).
     pub signers_hash: [u8; 32],
     /// The cosigners' witness indexes, while the cosign ring still holds the batch (else empty and `signers_known` false).
@@ -618,6 +632,13 @@ pub struct TabEvent {
     pub action: u8,
     pub lamports: u64,
     pub slot: u64,
+}
+#[event]
+pub struct Reserved {
+    pub tab: Pubkey,
+    pub notary: Pubkey,
+    pub reserved: u64,
+    pub added: u64,
 }
 #[event]
 pub struct Settled {

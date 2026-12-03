@@ -13,6 +13,7 @@ pub const TAG_NOTARY: &[u8] = b"APOSTILLE-NOTARY-1";
 pub const TAG_COSIGN: &[u8] = b"APOSTILLE-COSIGN-2";
 pub const TAG_BATCH: &[u8] = b"APOSTILLE-BATCH-2";
 pub const TAG_SETTLE: &[u8] = b"APOSTILLE-SETTLE-2";
+pub const TAG_RESERVE: &[u8] = b"APOSTILLE-RESERVE-1";
 
 pub const RECEIPT_VERSION: u8 = 1;
 pub const MODEL_MAX: usize = 64;
@@ -27,6 +28,7 @@ pub const PROOF_MAX: usize = 32;
 pub const PROMISE_LEN: usize = 19 + 32 + 32 + 32 + 8 + 4 + 32 + 8;
 pub const HEAD_LEN: usize = 16 + 32 + 32 + 32 + 8 + 4 + 32 + 8 + 8;
 pub const SETTLE_LEN: usize = 18 + 32 + 32 + 32 + 8 + 8 * 4 + 32;
+pub const RESERVE_LEN: usize = 19 + 32 + 32 + 32 + 8 + 8;
 
 /// flags (u16): bit 0 streamed, 1 salted, 2 published, 3-4 grade (0 B, 1 A, 2 A+), 5 upstream_error, 6 exempt (holder quota),
 /// 7 x402 (paid per call, no tab); bits 8-15 reserved and zero in version 1.
@@ -271,6 +273,20 @@ pub fn settle_msg(program: &Pubkey, domain: &[u8; 32], tab: &Pubkey, generation:
         w.put(&v.to_le_bytes());
     }
     w.put(meter_root);
+    m
+}
+
+/// reserve message (131 bytes) = "APOSTILLE-RESERVE-1" || program_id || domain || tab || tab generation u64 || reserved u64 (the
+/// notary's cumulative reservation of the tab's deposit, A2-04/A2-16).
+pub fn reserve_msg(program: &Pubkey, domain: &[u8; 32], tab: &Pubkey, generation: u64, reserved: u64) -> [u8; RESERVE_LEN] {
+    let mut m = [0u8; RESERVE_LEN];
+    let mut w = W { m: &mut m, at: 0 };
+    w.put(TAG_RESERVE);
+    w.put(program.as_ref());
+    w.put(domain);
+    w.put(tab.as_ref());
+    w.put(&generation.to_le_bytes());
+    w.put(&reserved.to_le_bytes());
     m
 }
 

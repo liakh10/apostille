@@ -502,6 +502,11 @@ pub mod apostille {
             n.witness_accrued += prev.budget - (prev.budget / k) * prev.earned.min(c.params.cosign_k) as u64;
         }
         let budget = n.witness_accrued;
+        if budget == 0 {
+            // A2-18: a batch nobody is paid to witness: at most one per batch_slots / 2 (half the gateway's window: no lag builds up)
+            require!(n.last_free_post_slot == 0 || slot >= n.last_free_post_slot + c.params.batch_slots / 2, E::FreeBatchTooSoon);
+            n.last_free_post_slot = slot;
+        }
         n.witness_accrued = 0;
         log::cput(&mut d, seq, &log::CEntry { seq, budget, ..Default::default() });
         n.next_seq += 1;
@@ -641,6 +646,7 @@ pub mod apostille {
         let signers: Vec<u32> = if found.is_some() && cos.seq == r.batch_seq { cos.signers[..cos.n as usize].to_vec() } else { vec![] };
         let signers_known = found.is_some() && cos.seq == r.batch_seq;
         let signers_bond = found.map_or(0, |e| e.bond_sum);
+        let witness_budget = if signers_known { cos.budget } else { 0 };
         let (size, posted_slot, cosigns, signers_hash, via_epoch) = match found {
             Some(e) => {
                 require!(root_from_proof(r.leaf_index as u64, e.size as u64, &leaf, &proof) == Some(e.root), E::BadProof);
@@ -672,6 +678,7 @@ pub mod apostille {
             before_slot: posted_slot,
             witnesses: cosigns,
             witnessed: cosigns >= ctx.accounts.config.params.witness_quorum,
+            witness_budget,
             signers_hash,
             signers_known,
             signers,
@@ -827,12 +834,13 @@ pub mod apostille {
         let calls = if fee == 0 {
             d_paid
         } else {
-            let room = (t.deposit - t.settled).min(t.daily_cap.saturating_sub(t.spent_today)).min(p.max_settle);
+            let room = (t.deposit - t.settled).min(t.daily_cap.saturating_sub(t.spent_today)).min(p.max_settle).min(m.unspent());
             d_paid.min(room / fee)
         };
         let amount = calls * fee;
         require!(calls > 0 || d_exempt > 0 || d_in > 0 || d_out > 0, E::NothingToSettle);
         m.paid += calls;
+        m.charged += amount;
         m.exempt = exempt_calls;
         m.tokens_in = tokens_in;
         m.tokens_out = tokens_out;
@@ -867,6 +875,31 @@ pub mod apostille {
         k.tokens_out += d_out;
         k.fees_settled += amount;
         emit!(Settled { tab: a.tab.key(), notary: a.notary.key, calls, amount, exempt: exempt_ok, exempt_dropped: d_exempt - exempt_ok, tokens_in: d_in, tokens_out: d_out, unsettled_calls: d_paid - calls, meter_root });
+        Ok(())
+    }
+
+    /// A2-04/A2-16: a notary reserves part of a tab's deposit for the calls it admits (its signed cumulative reservation, the Ed25519
+    /// instruction right before this one, submitted by any payer): only from the deposit no other notary holds. A settle never moves
+    /// more than the notary's unspent reservation, so each notary admits calls only up to what is reserved for it.
+    pub fn reserve(ctx: Context<Reserve>, reserved: u64) -> Result<()> {
+        let n = &ctx.accounts.notary;
+        require!(n.status == N_ACTIVE && n.activated_slot != 0, E::NotaryState);
+        let t = &mut ctx.accounts.tab;
+        require!(n.grade >= t.min_grade, E::BadGrade);
+        require!(t.close_at == 0, E::TabClosing);
+        let tab_key = t.key();
+        ext::signed(&ctx.accounts.instructions, 1, &n.key, &reserve_msg(&crate::ID, &ctx.accounts.config.domain, &tab_key, t.opened_slot, reserved))?;
+        let tag = n.index as u32 + 1;
+        let i = t.meters.iter().position(|m| m.notary == tag).or_else(|| t.meters.iter().position(|m| m.notary == 0)).ok_or(E::MeterFull)?;
+        let mut m = t.meters[i];
+        m.notary = tag;
+        let added = reserved.checked_sub(m.reserved).ok_or(E::MeterBackwards)?;
+        require!(added > 0, E::NothingToSettle);
+        let held: u64 = t.meters.iter().map(|x| x.unspent()).sum();
+        require!(added <= (t.deposit - t.settled).saturating_sub(held), E::NoAllowance);
+        m.reserved = reserved;
+        t.meters[i] = m;
+        emit!(Reserved { tab: tab_key, notary: n.key, reserved, added });
         Ok(())
     }
 
@@ -1334,6 +1367,18 @@ pub struct Settle<'info> {
     pub fidelity: Box<Account<'info, Pool>>,
     #[account(mut, seeds = [POOL_SEED, &[POOL_TREASURY]], bump = treasury.bump)]
     pub treasury: Box<Account<'info, Pool>>,
+    /// CHECK: the instructions sysvar (address checked in `ext::signed`)
+    pub instructions: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
+pub struct Reserve<'info> {
+    #[account(seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(seeds = [NOTARY_SEED, notary.key.as_ref()], bump = notary.bump)]
+    pub notary: Box<Account<'info, Notary>>,
+    #[account(mut, seeds = [TAB_SEED, tab.owner.as_ref(), &tab.id.to_le_bytes()], bump = tab.bump)]
+    pub tab: Box<Account<'info, Tab>>,
     /// CHECK: the instructions sysvar (address checked in `ext::signed`)
     pub instructions: UncheckedAccount<'info>,
 }

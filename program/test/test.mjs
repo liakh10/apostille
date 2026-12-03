@@ -57,7 +57,7 @@ ok(cfg && cfg.admin.equals(admin.publicKey) && cfg.dev.equals(admin.publicKey) &
 const P = { ...cfg.params };
 const test = {
   ...P, closeDelay: new BN(5), maxMergeSlots: new BN(8), cosignWindow: new BN(15), epochBatches: 4, measurementDelay: new BN(3), notaryDelay: new BN(3),
-  unbondSlots: new BN(3), retireSettleSlots: new BN(500), witnessUnbond: new BN(3), vouchAge: new BN(0), maxLeaves: 8, bondTarget: new BN(SOL / 10), daySlots: new BN(100_000), exemptSlots: new BN(1_000),
+  unbondSlots: new BN(3), retireSettleSlots: new BN(500), witnessUnbond: new BN(3), vouchAge: new BN(0), maxLeaves: 8, batchSlots: new BN(1), bondTarget: new BN(SOL / 10), daySlots: new BN(100_000), exemptSlots: new BN(1_000),
 };
 await refused(send(admin, [await m.setParams({ ...test, opsBps: 5000 }).accountsPartial({ admin: admin.publicKey, config: K.config }).instruction()], 'bad split'), 'BadParams', 'set_params: the split must sum to 10,000');
 await refused(send(admin, [await m.setParams({ ...test, faultBps: 5000 }).accountsPartial({ admin: admin.publicKey, config: K.config }).instruction()], 'bad fault'), 'BadParams', 'set_params: fault_bps capped at 2,500');
@@ -176,6 +176,12 @@ let L = await ap.batchLog(logB);
 let e0 = L.find(0);
 ok(e0 && Buffer.from(e0.root).equals(b0.root) && e0.size === 5 && e0.cosigns === 0 && L.ring === 16 && L.size === batchLogSpace('quick'), 'post_batch: batch 0 in the ring (root, size, quick ring 16)');
 ok(Number((await ap.fetch('notary', K.notary(nB.publicKey))).nextSeq) === 1 && Number((await ap.fetch('config', K.config)).counters.batches) === 1, 'post_batch: next_seq and the batches counter advance');
+{
+  // A2-18: batches nobody is paid to witness are rate-limited to one per batch_slots / 2
+  await send(admin, [await m.setParams({ ...test, batchSlots: new BN(2000) }).accountsPartial({ admin: admin.publicKey, config: K.config }).instruction()], 'slow');
+  await refused(post(nB, logB, 1, mkBatch(nB.publicKey, 1, 2, () => ({ after: 2 }))), 'FreeBatchTooSoon', 'post_batch: a second batch with no witness budget sooner than batch_slots / 2 is refused (A2-18)');
+  await send(admin, [await m.setParams(test).accountsPartial({ admin: admin.publicKey, config: K.config }).instruction()], 'fast');
+}
 
 /* ---------------- verify ---------------- */
 section('verify');
@@ -223,10 +229,18 @@ const settleIxs = async (nkp, tk, gen, paid, exempt, tin, tout, signer = nkp, ho
     await m.settle(new BN(paid), new BN(exempt), new BN(tin), new BN(tout), [...mr]).accountsPartial({ config: K.config, notary: K.notary(nkp.publicKey), tab: tk, witnessPool: K.pool(1), fidelity: K.pool(2), treasury: K.pool(3), instructions: K.instructions }).remainingAccounts(holder ? [{ pubkey: holder, isWritable: true, isSigner: false }] : []).instruction()];
 };
 const gen = async tk => Number((await ap.fetch('tab', tk)).openedSlot);
+const reserveIxs = async (nkp, tk, reserved, signer = nkp) => [ap.ed25519(signer, A.reserveMsg(PID, DOMAIN, tk, await gen(tk), reserved)),
+  await m.reserve(new BN(reserved)).accountsPartial({ config: K.config, notary: K.notary(nkp.publicKey), tab: tk, instructions: K.instructions }).instruction()];
+const meterOf = async (tk, nk) => { const n = await ap.fetch('notary', K.notary(nk)); return (await ap.fetch('tab', tk)).meters.find(x => x.notary === n.index + 1); };
 const pools = async () => Promise.all([1, 2, 3].map(k => lam(K.pool(k))));
 const p0 = await pools(), nb0 = await lam(K.notary(nB.publicKey));
 await refused(send(opsB, await settleIxs(nB, tab0, await gen(tab0), 10, 0, 1000, 200, other), 'other'), 'WrongSigner', 'settle: only the notary\'s signed meter');
 await refused(send(opsB, await settleIxs(nB, tab0, (await gen(tab0)) + 1, 10, 0, 1000, 200), 'gen'), 'WrongMessage', 'settle: a message for another tab generation is refused (AP-12)');
+await refused(send(opsB, await settleIxs(nB, tab0, await gen(tab0), 10, 0, 0, 0), 'no reserve'), 'NothingToSettle', 'settle: no paid call settles before the notary reserved part of the deposit (A2-04)');
+await refused(send(opsB, await reserveIxs(nB, tab0, 11_000_000, other), 'res other'), 'WrongSigner', 'reserve: only the notary\'s signed reservation');
+await refused(send(opsB, await reserveIxs(nB, tab0, 11_000_001), 'res over'), 'NoAllowance', 'reserve: not more than the deposit');
+await send(opsB, await reserveIxs(nB, tab0, 11_000_000), 'reserve');
+ok(Number((await meterOf(tab0, nB.publicKey)).reserved) === 11_000_000, 'reserve: notary B holds the whole deposit of tab 0');
 await send(opsB, await settleIxs(nB, tab0, await gen(tab0), 10, 0, 1000, 200), 'settle 10');
 const p1 = await pools(), nb1 = await lam(K.notary(nB.publicKey));
 ok(p1[0] - p0[0] === 75_000n && p1[1] - p0[1] === 100_000n && p1[2] - p0[2] === 50_000n && nb1 - nb0 === 275_000n, 'settle 10 calls = 500,000: 275,000 notary (ops), 75,000 witnesses, 100,000 Fidelity, 50,000 treasury');
@@ -241,14 +255,28 @@ T0 = await ap.fetch('tab', tab0);
 ok(Number(T0.meters[0].paid) === 100 && Number(T0.spentToday) === 5_000_000 && Number(T0.settled) === 5_000_000, 'settle: the daily cap (5,000,000) stops at 100 calls, the other 100 stay unsettled');
 await refused(send(opsB, await settleIxs(nB, tab0, await gen(tab0), 200, 0, 1000, 200), 'cap'), 'NothingToSettle', 'settle: nothing more today');
 await refused(send(opsB, await settleIxs(nB, tab1, await gen(tab1), 1, 0, 0, 0), 'grade'), 'BadGrade', 'settle: a grade B notary cannot settle a min_grade A tab (AP-11)');
+await send(opsA, await reserveIxs(nA, tab1, 1_000_000), 'A reserves tab1');
 await send(opsA, await settleIxs(nA, tab1, await gen(tab1), 3, 0, 10, 10), 'A settles tab1');
 ok(Number((await ap.fetch('tab', tab1)).settled) === 150_000, 'settle: the grade A notary settles the min_grade A tab');
 await send(opsB, await settleIxs(nB, tab0, await gen(tab0), 200, 1, 1000, 200), 'exempt, no holder');
 ok(Number((await ap.fetch('config', K.config)).counters.callsExempt) === 0 && Number((await ap.fetch('tab', tab0)).meters[0].exempt) === 1, 'settle: an exempt call without the owner\'s holder record is dropped, never blocking the meter (A2-02)');
 // a big tab: ops beyond the bond target (0.1 SOL in the test params) becomes ops earnings
+await send(opsB, await reserveIxs(nB, tab2, SOL), 'reserve big');
 await send(opsB, await settleIxs(nB, tab2, await gen(tab2), 10_000, 0, 0, 0), 'big');
+{
+  // A2-04 / A2-16: two notaries on one tab, each within its own reservation
+  await send(owner, [await openIx(owner, 3, 1_000_000, 1_000_000, 0)], 'tab3');
+  const tab3 = K.tab(owner.publicKey, 3);
+  await send(opsB, await reserveIxs(nB, tab3, 600_000), 'B res');
+  await send(opsA, await reserveIxs(nA, tab3, 400_000), 'A res');
+  await refused(send(opsA, await reserveIxs(nA, tab3, 400_001), 'A over'), 'NoAllowance', 'reserve: a second notary reserves only what the first does not hold (A2-04)');
+  await send(opsB, await settleIxs(nB, tab3, await gen(tab3), 15, 0, 0, 0), 'B 15');
+  await send(opsA, await settleIxs(nA, tab3, await gen(tab3), 8, 0, 0, 0), 'A 8');
+  const mB = await meterOf(tab3, nB.publicKey), mA = await meterOf(tab3, nA.publicKey), T3 = await ap.fetch('tab', tab3);
+  ok(Number(mB.paid) === 12 && Number(mB.charged) === 600_000 && Number(mA.paid) === 8 && Number(mA.charged) === 400_000 && Number(T3.settled) === 1_000_000, 'settle: each notary settles only within its own reservation (B 12 of 15, A 8 of 8): no notary\'s admitted calls are left without money by another (A2-04/A2-16)');
+}
 NB = await ap.fetch('notary', K.notary(nB.publicKey));
-ok(Number(NB.bond) === SOL / 10 && Number(NB.opsEarned) === 0.55 * 0.5 * SOL + 100 * 27_500 - SOL / 10, 'settle: ops share past bond_target goes to ops earnings');
+ok(Number(NB.bond) === SOL / 10 && Number(NB.opsEarned) === 0.55 * 0.5 * SOL + 112 * 27_500 - SOL / 10, 'settle: ops share past bond_target goes to ops earnings');
 await refused(send(other, [await m.drawOps(new BN(1000)).accountsPartial({ opsPayer: other.publicKey, config: K.config, notary: K.notary(nB.publicKey) }).instruction()], 'draw'), 'NotOpsPayer', 'draw_ops: only the notary\'s ops payer');
 {
   const before = await lam(opsB.publicKey);
@@ -303,7 +331,7 @@ await post(nB, logB, 1, b1);
   await refused(send(w[0], [await cosignIx(w[0], nB.publicKey, logB, 1, b1.receipts[i0], proofOf(b1, wrong))], 'proof'), 'BadProof', 'cosign: the sample leaf must prove into the root');
   const pool0 = await ap.fetch('pool', K.pool(1));
   const budget = (await ap.batchLog(logB)).cosign(1).budget, b0budget = (await ap.batchLog(logB)).cosign(0).budget;
-  ok(b0budget === 0n && budget === 75_000n + 90n * 7_500n + 75_000_000n, `AP-26: batch 0 (posted before any settle) has no witness budget; batch 1 takes the witness share settled since: ${budget}`);
+  ok(b0budget === 0n && budget === 75_000n + 90n * 7_500n + 75_000_000n + 12n * 7_500n, `AP-26: batch 0 (posted before any settle) has no witness budget; batch 1 takes the witness share settled since: ${budget}`);
   await send(w[0], [await cosignFor(w[0], nB.publicKey, logB, 1)], 'cosign w0');
   const W0 = await ap.fetch('witness', K.witness(w[0].publicKey)), pool1 = await ap.fetch('pool', K.pool(1));
   const expect = budget / 7n;
@@ -520,6 +548,7 @@ for (const f of F) await send(other, [await activateIx(f.publicKey)], 'act F');
 const owner2 = await fresh(10);
 await send(owner2, [await openIx(owner2, 0, SOL, SOL, 0)], 'tab o2');
 const tabF = K.tab(owner2.publicKey, 0);
+await send(opsF, await reserveIxs(F[0], tabF, SOL), 'reserve F0');
 await send(opsF, await settleIxs(F[0], tabF, await gen(tabF), 1000, 0, 0, 0), 'settle F0');
 const faultAcc = (f, log, recipient, epoch = null) => ({ prover: other.publicKey, recipient, config: K.config, notary: K.notary(f.publicKey), batchLog: log, fidelity: K.pool(2), instructions: K.instructions, epoch });
 const promiseIx = (f, seq, index, leaf, issue, signer = f) => ap.ed25519(signer, A.promiseMsg(PID, DOMAIN, f.publicKey, seq, index, leaf, issue));
@@ -671,7 +700,7 @@ section('closing (one run, no waiting)');
   await send(admin, [await m.closeBegin().accountsPartial(adminOnly).instruction()], 'close_begin');
   await refused(send(owner, [await openIx(owner, 9, 10_000_000, 5_000_000, 0)], 'open'), 'Closing', 'no new tab while closing');
   const o0 = await lam(owner.publicKey);
-  for (const tk of [tab0, tab2]) await send(admin, [await m.closeTab().accountsPartial({ config: K.config, tab: tk, owner: owner.publicKey }).instruction()], 'close tab');
+  for (const tk of [tab0, tab2, K.tab(owner.publicKey, 3)]) await send(admin, [await m.closeTab().accountsPartial({ config: K.config, tab: tk, owner: owner.publicKey }).instruction()], 'close tab');
   await send(admin, [await m.closeTab().accountsPartial({ config: K.config, tab: tabF, owner: owner2.publicKey }).instruction()], 'close tabF');
   ok((await lam(owner.publicKey)) > o0, 'closing: tabs close at once, their money to their owners');
   await refused(send(admin, [await m.closeConfig().accountsPartial({ ...adminOnly, witnessPool: K.pool(1), fidelity: K.pool(2), treasury: K.pool(3), dev: admin.publicKey }).instruction()], 'early'), 'StillLive', 'close_config: not while anything is live');
