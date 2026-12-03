@@ -7,12 +7,13 @@
 //! in slots, and, only for models that accept it, `"temperature":0` in the request (Claude 5.5 models refuse `temperature`, so the
 //! flag is off by default).
 //!
-//! Resampling until a yes does not pay (A2-12): the earliest receipt of this request_commit in the log decides, by (after_slot, seq,
-//! index). `submit` (the claimer whose own tab paid the call, AP-31) opens a receipt: it stages the canonical request and response and
+//! Resampling until a yes does not pay (A2-12): the earliest receipt of this request_commit in the log decides, by (after_slot, leaf)
+//! (A2-21: one order across notaries; a notary's own batch seq is not comparable with another's). `submit` (the claimer whose own tab paid the call, AP-31) opens a receipt: it stages the canonical request and response and
 //! reveals the salt, so both commits are checked and the verdict read. `contest` (anyone) shows an earlier receipt of the same
-//! request_commit with its proof only: it needs no plaintext, and an unopened answer never pays. During the window the earliest receipt
-//! shown replaces the current one; after it, `finish` pays the claimer if the earliest receipt is an opened yes, else returns the escrow
-//! to the creator. Every receipt is checked by CPI into `apostille::verify`, and its return data is read straight from the runtime with
+//! request_commit with its proof only: it needs no plaintext, and an unopened answer never pays; the claimer's `submit` of that same
+//! receipt opens it (A2-20: nobody voids a yes by showing it first). During the window the earliest receipt shown replaces the current
+//! one; after it, `finish` pays the claimer if the earliest receipt is an opened yes, else returns the escrow to the creator. If no
+//! receipt is ever shown, the creator takes the escrow back after `deadline_slots` (`cancel`, A2-21). Every receipt is checked by CPI into `apostille::verify`, and its return data is read straight from the runtime with
 //! its program id checked.
 //! `check` runs the same CPI without money and logs what came back (the lab uses it).
 //!
@@ -68,6 +69,8 @@ pub enum ConsumerError {
     NotEarlier,
     #[msg("the receipt is older than the bounty")]
     BeforeBounty,
+    #[msg("a receipt was shown, or the deadline has not passed")]
+    NotCancellable,
 }
 
 fn verify_cpi<'info>(
@@ -96,8 +99,9 @@ pub mod consumer {
     /// `verdict`: the exact first text field of a paying answer (1..=32 bytes, e.g. `YES`). `window_slots`: the challenge window, counted
     /// from the first receipt shown (set it above the notary's merge window so earlier calls are on chain in time).
     #[allow(clippy::too_many_arguments)]
-    pub fn open_bounty(ctx: Context<OpenBounty>, id: u64, model_hash: [u8; 32], min_grade: u8, min_witnesses: u8, request_commit: [u8; 32], verdict: Vec<u8>, require_temperature_zero: bool, window_slots: u64, lamports: u64) -> Result<()> {
-        require!(!verdict.is_empty() && verdict.len() <= VERDICT_MAX && window_slots >= WINDOW_MIN, ConsumerError::Policy);
+    /// `deadline_slots`: if no receipt was shown this long after the opening, the creator may `cancel`.
+    pub fn open_bounty(ctx: Context<OpenBounty>, id: u64, model_hash: [u8; 32], min_grade: u8, min_witnesses: u8, request_commit: [u8; 32], verdict: Vec<u8>, require_temperature_zero: bool, window_slots: u64, deadline_slots: u64, lamports: u64) -> Result<()> {
+        require!(!verdict.is_empty() && verdict.len() <= VERDICT_MAX && window_slots >= WINDOW_MIN && deadline_slots >= window_slots, ConsumerError::Policy);
         anchor_lang::system_program::transfer(
             CpiContext::new(ctx.accounts.system_program.key(), anchor_lang::system_program::Transfer { from: ctx.accounts.creator.to_account_info(), to: ctx.accounts.bounty.to_account_info() }),
             lamports,
@@ -113,6 +117,7 @@ pub mod consumer {
         b.verdict[..verdict.len()].copy_from_slice(&verdict);
         b.require_temperature_zero = require_temperature_zero;
         b.window_slots = window_slots;
+        b.deadline_slots = deadline_slots;
         b.opened_slot = Clock::get()?.slot;
         b.lamports = lamports;
         b.bump = ctx.bumps.bounty;
@@ -178,6 +183,14 @@ pub mod consumer {
         Ok(())
     }
 
+    /// A2-21: nobody showed a receipt by the deadline (a policy nobody can meet): the escrow and the rent back to the creator.
+    pub fn cancel(ctx: Context<Cancel>) -> Result<()> {
+        let b = &ctx.accounts.bounty;
+        require!(!b.shown && Clock::get()?.slot > b.opened_slot + b.deadline_slots, ConsumerError::NotCancellable);
+        emit!(Finished { bounty: ctx.accounts.bounty.key(), paid_to: b.creator, yes: false, lamports: b.lamports });
+        Ok(())
+    }
+
     /// The same CPI without money: logs what Apostille returned.
     pub fn check<'info>(ctx: Context<'info, Check<'info>>, receipt: Vec<u8>, proof: Vec<[u8; 32]>, epoch_proof: Option<EpochProof>) -> Result<()> {
         let a = &ctx.accounts;
@@ -195,24 +208,27 @@ fn policy(b: &Bounty, r: &VerifyResult) -> Result<()> {
     Ok(())
 }
 
-/// The earliest receipt shown decides: (after_slot, batch_seq, leaf_index) strictly smaller than the current one replaces it.
+/// The earliest receipt shown decides: (after_slot, leaf) strictly smaller than the current one replaces it; an opened `submit` of
+/// the very receipt that is the current, unopened entry opens it (A2-20).
 fn take(b: &mut Bounty, r: &VerifyResult, yes: bool, claimer: Pubkey) -> Result<()> {
     let slot = Clock::get()?.slot;
-    let key = (r.after_slot, r.batch_seq, r.leaf_index);
+    let key = (r.after_slot, r.leaf);
+    let opened = claimer != Pubkey::default();
     if b.shown {
         require!(slot <= b.first_shown_slot + b.window_slots, ConsumerError::WindowOver);
-        require!(key < (b.best_after_slot, b.best_seq, b.best_index), ConsumerError::NotEarlier);
+        let best = (b.best_after_slot, b.best_leaf);
+        let opens_same = key == best && opened && b.best_claimer == Pubkey::default();
+        require!(key < best || opens_same, ConsumerError::NotEarlier);
     } else {
         b.shown = true;
         b.first_shown_slot = slot;
     }
     b.best_after_slot = r.after_slot;
-    b.best_seq = r.batch_seq;
-    b.best_index = r.leaf_index;
+    b.best_leaf = r.leaf;
     b.best_notary = r.notary;
     b.best_yes = yes;
     b.best_claimer = claimer;
-    emit!(Shown { leaf: r.leaf, after_slot: r.after_slot, batch_seq: r.batch_seq, leaf_index: r.leaf_index, opened: claimer != Pubkey::default(), yes });
+    emit!(Shown { leaf: r.leaf, after_slot: r.after_slot, batch_seq: r.batch_seq, leaf_index: r.leaf_index, opened, yes });
     Ok(())
 }
 
@@ -229,14 +245,14 @@ pub struct Bounty {
     pub verdict_len: u8,
     pub require_temperature_zero: bool,
     pub window_slots: u64,
+    pub deadline_slots: u64,
     pub opened_slot: u64,
     pub lamports: u64,
     /// the deciding (earliest) receipt shown so far
     pub shown: bool,
     pub first_shown_slot: u64,
     pub best_after_slot: u64,
-    pub best_seq: u64,
-    pub best_index: u32,
+    pub best_leaf: [u8; 32],
     pub best_notary: Pubkey,
     pub best_yes: bool,
     pub best_claimer: Pubkey,
@@ -354,6 +370,15 @@ pub struct Finish<'info> {
     /// CHECK: the claimer of the deciding yes, or the creator (checked in `finish`)
     #[account(mut)]
     pub payee: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
+pub struct Cancel<'info> {
+    #[account(mut, close = creator, has_one = creator, seeds = [b"bounty", creator.key().as_ref(), &bounty.id.to_le_bytes()], bump = bounty.bump)]
+    pub bounty: Account<'info, Bounty>,
+    /// CHECK: the bounty's creator (gets the escrow and the rent back)
+    #[account(mut)]
+    pub creator: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]

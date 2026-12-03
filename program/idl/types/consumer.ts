@@ -14,6 +14,60 @@ export type Consumer = {
   },
   "instructions": [
     {
+      "name": "cancel",
+      "docs": [
+        "A2-21: nobody showed a receipt by the deadline (a policy nobody can meet): the escrow and the rent back to the creator."
+      ],
+      "discriminator": [
+        232,
+        219,
+        223,
+        41,
+        219,
+        236,
+        220,
+        190
+      ],
+      "accounts": [
+        {
+          "name": "bounty",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  117,
+                  110,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator"
+              },
+              {
+                "kind": "account",
+                "path": "bounty.id",
+                "account": "bounty"
+              }
+            ]
+          }
+        },
+        {
+          "name": "creator",
+          "writable": true,
+          "relations": [
+            "bounty"
+          ]
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "check",
       "docs": [
         "The same CPI without money: logs what Apostille returned."
@@ -230,7 +284,8 @@ export type Consumer = {
       "name": "openBounty",
       "docs": [
         "`verdict`: the exact first text field of a paying answer (1..=32 bytes, e.g. `YES`). `window_slots`: the challenge window, counted",
-        "from the first receipt shown (set it above the notary's merge window so earlier calls are on chain in time)."
+        "from the first receipt shown (set it above the notary's merge window so earlier calls are on chain in time).",
+        "`deadline_slots`: if no receipt was shown this long after the opening, the creator may `cancel`."
       ],
       "discriminator": [
         70,
@@ -321,6 +376,10 @@ export type Consumer = {
         },
         {
           "name": "windowSlots",
+          "type": "u64"
+        },
+        {
+          "name": "deadlineSlots",
           "type": "u64"
         },
         {
@@ -686,6 +745,11 @@ export type Consumer = {
       "code": 6009,
       "name": "beforeBounty",
       "msg": "the receipt is older than the bounty"
+    },
+    {
+      "code": 6010,
+      "name": "notCancellable",
+      "msg": "a receipt was shown, or the deadline has not passed"
     }
   ],
   "types": [
@@ -750,6 +814,10 @@ export type Consumer = {
             "type": "u64"
           },
           {
+            "name": "deadlineSlots",
+            "type": "u64"
+          },
+          {
             "name": "openedSlot",
             "type": "u64"
           },
@@ -773,12 +841,13 @@ export type Consumer = {
             "type": "u64"
           },
           {
-            "name": "bestSeq",
-            "type": "u64"
-          },
-          {
-            "name": "bestIndex",
-            "type": "u32"
+            "name": "bestLeaf",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
           },
           {
             "name": "bestNotary",
@@ -1064,6 +1133,9 @@ export type Consumer = {
           },
           {
             "name": "dailyCap",
+            "docs": [
+              "A2-19: lamports notaries may RESERVE per day (taken at `reserve`; a settle inside a reservation ignores a cap lowered later)."
+            ],
             "type": "u64"
           },
           {
@@ -1072,6 +1144,9 @@ export type Consumer = {
           },
           {
             "name": "spentToday",
+            "docs": [
+              "lamports reserved today"
+            ],
             "type": "u64"
           },
           {

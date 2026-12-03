@@ -319,8 +319,8 @@
    "length": 18
   },
   "tab": {
-   "ascii": "APOSTILLE-TAB-1",
-   "hex": "41504f5354494c4c452d5441422d31",
+   "ascii": "APOSTILLE-TAB-2",
+   "hex": "41504f5354494c4c452d5441422d32",
    "length": 15
   },
   "cosign": {
@@ -1237,6 +1237,100 @@
   "msg": "41504f5354494c4c452d524553455256452d3122512bab00bee88272c9d81ce160c633bed177df0f4bed0da9cc5a8a615ba28445296998a6f8e2a784db5d9f95e18fc23f70441a1039446801089879b08c7ef0539ca2faba195e5ce3d28ec38eb8ff3a8b09d0fa8a80c3802e0a72ac34ed524c40c6e61700000000808d5b0000000000",
   "length": 131,
   "sig": "a6616f198bfa1f306a5da1753047568d071b514794cc5970fd090047e7519797a3061b26493c31a15c3842608698d143b5c7edf0da34f11efd57e2334cb94a01"
+ },
+ "reserve_rule": {
+  "about": "reserve(reserved) with add = reserved - Meter.reserved is accepted when: add <= deposit - settled - unspent of every notary; this notary unspent + add <= 500 x min(tab fee, config fee); reserved_today + add <= daily_cap (A2-04, A2-19, FZ-17). result null = accepted, else the error.",
+  "max_calls": 500,
+  "cases": [
+   {
+    "deposit": 1000000,
+    "settled": 0,
+    "others": 400000,
+    "mine": 0,
+    "add": 600000,
+    "fee": 50000,
+    "reservedToday": 400000,
+    "dailyCap": 1000000,
+    "result": null
+   },
+   {
+    "deposit": 1000000,
+    "settled": 0,
+    "others": 400000,
+    "mine": 0,
+    "add": 600001,
+    "fee": 50000,
+    "reservedToday": 400000,
+    "dailyCap": 2000000,
+    "result": "NoAllowance"
+   },
+   {
+    "deposit": 100000000,
+    "settled": 0,
+    "others": 0,
+    "mine": 0,
+    "add": 25000000,
+    "fee": 50000,
+    "reservedToday": 0,
+    "dailyCap": 100000000,
+    "result": null
+   },
+   {
+    "deposit": 100000000,
+    "settled": 0,
+    "others": 0,
+    "mine": 0,
+    "add": 25000001,
+    "fee": 50000,
+    "reservedToday": 0,
+    "dailyCap": 100000000,
+    "result": "NoAllowance"
+   },
+   {
+    "deposit": 100000000,
+    "settled": 20000000,
+    "others": 0,
+    "mine": 5000000,
+    "add": 20000000,
+    "fee": 50000,
+    "reservedToday": 25000000,
+    "dailyCap": 100000000,
+    "result": null
+   },
+   {
+    "deposit": 100000000,
+    "settled": 0,
+    "others": 0,
+    "mine": 0,
+    "add": 10000000,
+    "fee": 50000,
+    "reservedToday": 0,
+    "dailyCap": 9999999,
+    "result": "OverDailyCap"
+   },
+   {
+    "deposit": 100000000,
+    "settled": 0,
+    "others": 0,
+    "mine": 0,
+    "add": 10000000,
+    "fee": 50000,
+    "reservedToday": 5000000,
+    "dailyCap": 15000000,
+    "result": null
+   },
+   {
+    "deposit": 100000000,
+    "settled": 0,
+    "others": 0,
+    "mine": 10000000,
+    "add": 0,
+    "fee": 50000,
+    "reservedToday": 0,
+    "dailyCap": 100000000,
+    "result": "NothingToSettle"
+   }
+  ]
  },
  "settle": {
   "tab_b58": "6dPNQppNZnVfuBFMLeXKZXJGC1KmWgUBdsbCwknGfaDq",

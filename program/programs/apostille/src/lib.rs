@@ -504,7 +504,10 @@ pub mod apostille {
         let budget = n.witness_accrued;
         if budget == 0 {
             // A2-18: a batch nobody is paid to witness: at most one per batch_slots / 2 (half the gateway's window: no lag builds up)
-            require!(n.last_free_post_slot == 0 || slot >= n.last_free_post_slot + c.params.batch_slots / 2, E::FreeBatchTooSoon);
+            // (a full batch posts at once, FZ-18: heavy x402 / exempt traffic never waits; A2-11: the wait never passes half of this
+            // notary's own merge window)
+            let wait = c.params.batch_slots.min(n.max_merge_slots) / 2;
+            require!(n.last_free_post_slot == 0 || size == c.params.max_leaves || slot >= n.last_free_post_slot + wait, E::FreeBatchTooSoon);
             n.last_free_post_slot = slot;
         }
         n.witness_accrued = 0;
@@ -832,10 +835,6 @@ pub mod apostille {
         let d_in = tokens_in.checked_sub(m.tokens_in).ok_or(E::MeterBackwards)?;
         let d_out = tokens_out.checked_sub(m.tokens_out).ok_or(E::MeterBackwards)?;
         let day = slot / p.day_slots;
-        if t.day != day {
-            t.day = day;
-            t.spent_today = 0;
-        }
         // A2-02/03: exempt calls never block the paid part; those not admitted (no fresh holder record on this tab, or over today's
         // quota, which is clamped) are dropped
         let mut exempt_ok = 0u64;
@@ -860,7 +859,8 @@ pub mod apostille {
         let calls = if fee == 0 {
             d_paid
         } else {
-            let room = (t.deposit - t.settled).min(t.daily_cap.saturating_sub(t.spent_today)).min(p.max_settle).min(m.unspent());
+            // A2-19: the daily cap was taken when this was reserved
+            let room = (t.deposit - t.settled).min(p.max_settle).min(m.unspent());
             d_paid.min(room / fee)
         };
         let amount = calls * fee;
@@ -872,7 +872,6 @@ pub mod apostille {
         m.tokens_out = tokens_out;
         t.meters[i] = m;
         t.settled += amount;
-        t.spent_today += amount;
         let mut parts = split(amount, &p);
         if retired {
             // A2-07: no batch of a retired notary will carry a witness budget: its witness share goes to the treasury
@@ -906,7 +905,8 @@ pub mod apostille {
 
     /// A2-04/A2-16: a notary reserves part of a tab's deposit for the calls it admits (its signed cumulative reservation, the Ed25519
     /// instruction right before this one, submitted by any payer): only from the deposit no other notary holds. A settle never moves
-    /// more than the notary's unspent reservation, so each notary admits calls only up to what is reserved for it.
+    /// more than the notary's unspent reservation, so each notary admits calls only up to what is reserved for it. A notary's unspent
+    /// reservation is at most RESERVE_MAX_CALLS calls' worth (FZ-17); reservations of a day stay within the tab's daily cap (A2-19).
     pub fn reserve(ctx: Context<Reserve>, reserved: u64) -> Result<()> {
         let n = &ctx.accounts.notary;
         require!(n.status == N_ACTIVE && n.activated_slot != 0, E::NotaryState);
@@ -924,6 +924,17 @@ pub mod apostille {
         let held: u64 = t.meters.iter().map(|x| x.unspent()).sum();
         require!(added <= (t.deposit - t.settled).saturating_sub(held), E::NoAllowance);
         m.reserved = reserved;
+        // FZ-17: no notary holds more than RESERVE_MAX_CALLS calls' worth unspent: one notary cannot lock a tab away from the others
+        let p = ctx.accounts.config.params;
+        require!(m.unspent() <= RESERVE_MAX_CALLS * t.fee.min(p.fee_per_call), E::NoAllowance);
+        // A2-19: the daily cap is taken here; a settle inside this reservation does not depend on a cap lowered later
+        let day = now()? / p.day_slots;
+        if t.day != day {
+            t.day = day;
+            t.spent_today = 0;
+        }
+        require!(t.spent_today.checked_add(added).ok_or(E::Overflow)? <= t.daily_cap, E::OverDailyCap);
+        t.spent_today += added;
         t.meters[i] = m;
         emit!(Reserved { tab: tab_key, notary: n.key, reserved, added });
         Ok(())

@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 
 export const TAGS = {
   leaf: 'APOSTILLE-1', promise: 'APOSTILLE-PROMISE-2', head: 'APOSTILLE-HEAD-2', notary: 'APOSTILLE-NOTARY-1',
-  tab: 'APOSTILLE-TAB-1', cosign: 'APOSTILLE-COSIGN-2', batch: 'APOSTILLE-BATCH-2', settle: 'APOSTILLE-SETTLE-2', reserve: 'APOSTILLE-RESERVE-1',
+  tab: 'APOSTILLE-TAB-2', cosign: 'APOSTILLE-COSIGN-2', batch: 'APOSTILLE-BATCH-2', settle: 'APOSTILLE-SETTLE-2', reserve: 'APOSTILLE-RESERVE-1',
 };
 export const MODEL_MAX = 64;
 export const RECEIPT_FIXED = 277;
@@ -103,6 +103,19 @@ export const signersHash = witnesses => witnesses.reduce((h, w) => sha256(h, pk(
 /** AP-16: seed = SlotHashes hash of the oldest slot >= posted_slot + cosign_delay (the cosign entry keeps it from the first cosign) */
 export const sampleIndex = (seed, root, witness, size) => sha256(TAGS.cosign, h32(seed, 'seed'), h32(root, 'root'), pk(witness, 'witness')).readUInt32LE(0) % size;
 export const notaryReportData = (programId, notary) => sha256(TAGS.notary, pk(programId, 'program'), pk(notary, 'notary'));
+
+/** CONTRACT §8, the reserve rule (A2-04, A2-19, FZ-17): may this notary raise its reservation by `add`? Returns null when it may, else
+ *  the program's error name. All lamports as BigInt-able; `others` = Σ unspent of the other notaries; `mine` = this notary's unspent. */
+export const RESERVE_MAX_CALLS = 500n;
+export function reserveCheck({ deposit, settled, others, mine, add, fee, reservedToday, dailyCap }) {
+  const B = BigInt, a = B(add);
+  if (a <= 0n) return 'NothingToSettle';
+  const free = B(deposit) - B(settled) - B(others) - B(mine);
+  if (a > (free > 0n ? free : 0n)) return 'NoAllowance';
+  if (B(mine) + a > RESERVE_MAX_CALLS * B(fee)) return 'NoAllowance';
+  if (B(reservedToday) + a > B(dailyCap)) return 'OverDailyCap';
+  return null;
+}
 
 /** CONTRACT §8: ops, witnesses, Fidelity Fund rounded down (u128 math), the treasury takes the rest */
 export function feeSplit(amount, bps = { ops: 5500, witness: 1500, fidelity: 2000, treasury: 1000 }) {

@@ -41,7 +41,7 @@ Program id (local and planned mainnet): `3JxefZgJaz6XTuzcZ9qvBQbBnBDTVWsebvtgANr
 | `APOSTILLE-BATCH-2` | 17 | batch leaf folded into an epoch (v2 commits the cosigner set, FZ-04) |
 | `APOSTILLE-COSIGN-2` | 18 | cosign sample index (v2: seeded by a slot hash after the post, AP-16) |
 | `APOSTILLE-NOTARY-1` | 18 | attestation report_data binding |
-| `APOSTILLE-TAB-1` | 15 | tab token (gateway, §8 meter half) |
+| `APOSTILLE-TAB-2` | 15 | tab token (gateway, §8 meter half; v2 binds program id and domain) |
 
 - Integers little-endian; pubkeys 32 raw bytes; strings u8-length-prefixed UTF-8 (≤ 64 bytes). Instruction args and accounts are Borsh
   (Anchor), as the IDL says. The receipt is **not** Borsh: its strings carry a u8 length (below).
@@ -99,7 +99,8 @@ The IDL is the list (args, accounts, errors, events). Rules that are not visible
   accrual unassigned at retirement) goes to the treasury. `free_meter` (permissionless) frees a tab's meter slot of a faulted notary, or
   of a retired one after that window (A2-05). Admin closing (`close_notary`) needs no unbond wait (disclosed, A2-13).
 - **Free batches** (A2-18): a batch posted with a zero witness budget (nothing settled since the notary's previous batch) is refused
-  sooner than batch_slots / 2 after the previous such batch; `verify` returns the batch's `witness_budget`.
+  sooner than min(batch_slots, the notary's max_merge_slots) / 2 after the previous such batch (A2-11), unless it is full
+  (max_leaves, FZ-18); `verify` returns the batch's `witness_budget`.
 - **Witness pay** (AP-26): the witness share of every settle accrues to the settling notary (`Notary.witness_accrued`); each batch it
   posts takes all of it as the batch's budget (cosign entry); each of the first cosign_k cosigners earns budget / cosign_k. A batch posted
   with nothing settled since pays witnesses 0; the unearned rest returns to the notary's accrual when the cosign entry is reused.
@@ -208,14 +209,25 @@ two live captures `gateway/test/vectors/live-anthropic-{buffered,stream}.json` (
   Tab.session_key_hash, not expired, `close_at` = 0, the notary's grade ≥ `min_grade`, the notary ACTIVE on chain (else 503
   `notary_inactive`) with a meter slot it can use (A2-05, 402 `tab_meter_full`), and the call can be settled (A2-04/A2-16): the
   notary's unspent reservation on chain, Tab.meters[notary].reserved − charged, covers (its unsettled calls + calls in flight + 1) ×
-  min(Tab.fee, config fee); else 402 `tab_reserve` (or `tab_empty` when no deposit is free). Also: unsettled calls ≤
-  `APOSTILLE_MAX_UNSETTLED` (4,000; 402 `unsettled`) and the daily cap left. Several notaries serve one tab, each inside its part.
+  min(Tab.fee, Config fee_per_call); else 402 `tab_reserve` (a reservation can be taken), `tab_empty` (no deposit is free),
+  `tab_daily_cap` (today's cap is reserved, A2-19) or `unsettled` (the notary holds its 500 calls, all unsettled). Also: unsettled calls
+  ≤ `APOSTILLE_MAX_UNSETTLED` (4,000; 402 `unsettled`). Several notaries serve one tab, each inside its part. fee_per_call, day_slots
+  and exempt_quota are read from the Config account (re-read every minute), never from the environment.
 - Reservations: `GET /reserve` with the tab token (header or `/t/<token>/reserve`) answers `{needed, held, free, reserved, added,
-  generation, reserve_msg, reserve_sig}`: the notary's signed cumulative reservation (§3 reserve msg, 131 B) for one more step
-  (`APOSTILLE_RESERVE_CALLS`, 200 calls, plus any shortfall, at most what is free), asked when less than `APOSTILLE_RESERVE_LOW_CALLS`
-  (50) calls of room are left; any payer submits `reserve` (the Ed25519 instruction before it). `GET /meter/:tab` carries the same
-  offer as `reserve` (null when none) for tabs this gateway has served, so the settler tops up with its settles. Only a tab token
-  holder can make a notary sign a first reservation of a tab.
+  generation, reserve_msg, reserve_sig}`: the notary's signed cumulative reservation (§3 reserve msg, 131 B). The step is small and
+  proportional (A2-16): min(`APOSTILLE_RESERVE_CALLS` 200, a quarter of the tab's free calls, at least 1) calls plus any shortfall,
+  asked when less than half a step (at most `APOSTILLE_RESERVE_LOW_CALLS` 50 calls) of room is left, and never more than the program
+  accepts: add ≤ min(deposit − settled − Σ unspent, daily_cap − spent_today, 500 × fee − own unspent) (§8 on-chain; vectors
+  `gateway/test/vectors/reserve-rule.json`, `reserve_rule`). No offer (`needed: false`) when that leaves less than one call. Any payer
+  submits `reserve` (the Ed25519 instruction before it). `GET /meter/:tab` carries the same offer as `reserve` (null when none) for
+  tabs this gateway has served, so the settler tops up with its settles. Only a tab token holder can make a notary sign a first
+  reservation of a tab.
+- Notary status (A2-24): before every sealed call the gateway looks at its own Notary account, re-read every 3 s and before each batch
+  closes; not ACTIVE (proposed, retired, faulted): 503 `notary_inactive`; unreadable for over 30 s: 503 `notary_status`. Nothing is
+  sent upstream and no payment (tab, x402) is looked at.
+- Backpressure (A2-23, FZ-18): posting lag = slots since the first issue slot of the oldest batch the chain does not hold yet
+  (seq ≥ Notary.next_seq). Over `APOSTILLE_LAG_SOFT_SLOTS` (300) calls that settle nothing on chain (x402, holder-exempt, open) get
+  503 `posting_lag` with Retry-After; over `APOSTILLE_LAG_HARD_SLOTS` (450) every sealed call does; `/healthz` shows the lag.
 - Exempt (no fee, no reservation needed) when the owner's Holder (PDA ["holder", owner]) points at the tab, `until_slot + day_slots ≥ slot`, and used_today + the gateway's exempt calls today < quota.
 - Meter per tab and generation (= Tab.opened_slot): paid_calls, exempt_calls, tokens_in, tokens_out, meter_root with m_0 = 0³²,
   m_n = sha256("APOSTILLE-METER-1" ‖ m_{n−1} ‖ leaf) over the tab's leaves in sealing order. `GET /meter/:tab` returns them with the signed
@@ -234,6 +246,8 @@ audit 2: A2-04/05 (one notary per tab, meter slot), A2-06 (x402 reservation), A2
 `reserve` offer in `/meter/:tab`, admission inside reserved − charged); Tab decode with 52 B meters; `notary_inactive`.
 Also (gateway behaviour, A2-08/A2-10): failed log writes retry, then the batch closes short with a signed head; auth from headers before
 the body, body cap and timeout, per-address concurrency cap.
+2026-12-03 · gateway · audit2 r3 / fuzz r3: offer inside the program's reserve rule (A2-19 daily cap at reserve, FZ-17 500 calls),
+small proportional steps (A2-16), params from Config, notary status re-read (A2-24), backpressure on posting lag (A2-23, FZ-18).
 
 ### Stable external interface (for other programs)
 Other programs read Apostille **only** through the return data of two read-only instructions, taken with `get_return_data` after
@@ -266,12 +280,15 @@ down), so re-check with `notary_status` whenever a later decision depends on it.
 
 ## §8 Tabs and settle (on-chain half)
 - **Reservations** (A2-04, A2-16): a notary admits paid calls only up to what it reserved of the tab's deposit (`reserve`, its signed
-  cumulative reservation, from the deposit no other notary holds unspent); a settle never moves more than that notary's unspent
-  reservation (`Meter.reserved − Meter.charged`). Several notaries serve one tab, each within its own part; a freed meter slot
+  cumulative reservation). The rule (vectors `reserve_rule`), with add = reserved − Meter.reserved: add ≤ deposit − settled − the unspent
+  reservations of every notary; this notary's unspent + add ≤ 500 calls' worth at min(tab fee, config fee) (FZ-17: no notary locks
+  more of a tab); and the tab's **daily cap is taken here** (A2-19): reserved today + add ≤ daily_cap (`Tab.spent_today` = lamports
+  reserved today). A settle never moves more than that notary's unspent reservation (`Meter.reserved − Meter.charged`) and does not
+  look at the daily cap: a cap lowered by `set_tab` limits only future reservations. Several notaries serve one tab, each within its own part; a freed meter slot
   (`free_meter`) releases its unspent reservation.
 - `Tab` holds lamports = rent + deposit − settled, always. `min_grade` (0..2) chosen at open: only notaries of that grade or above settle
   it. A settle applies the notary's signed cumulative meter (per notary, up to 4 notaries per tab): paid calls are charged
-  `min(tab.fee, config fee)` each, as many as fit in min(deposit − settled, daily_cap − spent_today, max_settle); the rest stays for a
+  `min(tab.fee, config fee)` each, as many as fit in min(deposit − settled, the notary's unspent reservation, max_settle); the rest stays for a
   later settle. Exempt calls are admitted when the owner's `Holder` account (remaining account 0) points at this tab and was refreshed
   within a day, up to the owner's daily quota (clamped, AP-13/A2-03); the rest are dropped (event `exempt_dropped`) and never block
   the paid part or the meter (A2-02). A replayed message moves nothing; a reopened tab has a new generation (AP-12).
@@ -310,3 +327,7 @@ Changes:
   A2-18 free batches rate-limited, verify returns witness_budget.
 - 2026-12-03 · program · stable external interface: VerifyResult version 2 (401 B, fixed offsets, notary index/status/fault_seq inside),
   new read-only `notary_status` (NotaryStatus version 1, 79 B); vectors `interface`; rules: version bump on any change, append only.
+- 2026-12-03 · program · fuzz round 3 + audit2 round 3, interface unchanged: FZ-16 tab tag `APOSTILLE-TAB-2` in the table and vectors;
+  FZ-17 a notary's unspent reservation ≤ 500 calls' worth; FZ-18 a full batch is exempt from the free-batch rate limit; A2-19 the
+  daily cap is taken at reserve; A2-11 free-batch wait ≤ half the notary's merge window; example bounty: A2-20 an opened submit
+  replaces an unopened entry of the same receipt, A2-21 order by (after_slot, leaf) and a creator `cancel` after the deadline.

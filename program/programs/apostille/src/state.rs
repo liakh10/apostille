@@ -43,6 +43,8 @@ pub const fn batch_log_space() -> usize {
 pub const COSIGN_SLOTS: usize = 16;
 pub const VOUCH_SLOTS: usize = 32;
 pub const METER_SLOTS: usize = 4;
+/// FZ-17: a notary's unspent reservation on a tab is at most this many calls' worth (at min(tab fee, config fee)).
+pub const RESERVE_MAX_CALLS: u64 = 500;
 
 /// Window floors: the launch build's, and the quick test build's (so the suite runs every window in seconds).
 #[cfg(not(feature = "quick"))]
@@ -445,8 +447,10 @@ pub struct Tab {
     pub fee: u64,
     /// sha256(session public key): the gateway checks tab tokens against it.
     pub session_key_hash: [u8; 32],
+    /// A2-19: lamports notaries may RESERVE per day (taken at `reserve`; a settle inside a reservation ignores a cap lowered later).
     pub daily_cap: u64,
     pub day: u64,
+    /// lamports reserved today
     pub spent_today: u64,
     /// AP-11: only notaries of at least this grade settle this tab (chosen at open; 1 = A by default in clients once A exists).
     pub min_grade: u8,

@@ -2454,7 +2454,8 @@
       "docs": [
         "A2-04/A2-16: a notary reserves part of a tab's deposit for the calls it admits (its signed cumulative reservation, the Ed25519",
         "instruction right before this one, submitted by any payer): only from the deposit no other notary holds. A settle never moves",
-        "more than the notary's unspent reservation, so each notary admits calls only up to what is reserved for it."
+        "more than the notary's unspent reservation, so each notary admits calls only up to what is reserved for it. A notary's unspent",
+        "reservation is at most RESERVE_MAX_CALLS calls' worth (FZ-17); reservations of a day stay within the tab's daily cap (A2-19)."
       ],
       "discriminator": [
         92,
@@ -4163,15 +4164,20 @@
     {
       "code": 6060,
       "name": "NoAllowance",
-      "msg": "not enough unreserved deposit for this reservation"
+      "msg": "not enough unreserved deposit for this reservation, or over the notary's reservation limit"
     },
     {
       "code": 6061,
+      "name": "OverDailyCap",
+      "msg": "the reservation would pass the tab's daily cap"
+    },
+    {
+      "code": 6062,
       "name": "FreeBatchTooSoon",
       "msg": "a batch with no witness budget sooner than batch_slots / 2 after the previous one"
     },
     {
-      "code": 6062,
+      "code": 6063,
       "name": "WrongRecipient",
       "msg": "wrong recipient"
     }
@@ -5658,6 +5664,9 @@
           },
           {
             "name": "daily_cap",
+            "docs": [
+              "A2-19: lamports notaries may RESERVE per day (taken at `reserve`; a settle inside a reservation ignores a cap lowered later)."
+            ],
             "type": "u64"
           },
           {
@@ -5666,6 +5675,9 @@
           },
           {
             "name": "spent_today",
+            "docs": [
+              "lamports reserved today"
+            ],
             "type": "u64"
           },
           {

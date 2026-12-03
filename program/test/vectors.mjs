@@ -126,6 +126,20 @@ const v = {
   notary_report_data: { program_id: PROGRAM.toBase58(), notary: notary.public_hex, report_data: hex(A.notaryReportData(PROGRAM, notary.k.publicKey)) },
   tab: { address_b58: tabAddr.toBase58(), seeds: '"tab" || owner || id u64 LE (id 0 here)', session_key_hash: hex(A.sha256(session.k.publicKey)) },
   reserve: (() => { const m = A.reserveMsg(PROGRAM, DOMAIN, tabAddr, 401_000_000, 6_000_000); return { tab_b58: tabAddr.toBase58(), generation: 401_000_000, reserved: 6_000_000, msg: hex(m), length: m.length, sig: hex(notary.k.sign(m)) }; })(),
+  reserve_rule: {
+    about: 'reserve(reserved) with add = reserved - Meter.reserved is accepted when: add <= deposit - settled - unspent of every notary; this notary unspent + add <= 500 x min(tab fee, config fee); reserved_today + add <= daily_cap (A2-04, A2-19, FZ-17). result null = accepted, else the error.',
+    max_calls: 500,
+    cases: [
+      { deposit: 1_000_000, settled: 0, others: 400_000, mine: 0, add: 600_000, fee: 50_000, reservedToday: 400_000, dailyCap: 1_000_000 },
+      { deposit: 1_000_000, settled: 0, others: 400_000, mine: 0, add: 600_001, fee: 50_000, reservedToday: 400_000, dailyCap: 2_000_000 },
+      { deposit: 100_000_000, settled: 0, others: 0, mine: 0, add: 25_000_000, fee: 50_000, reservedToday: 0, dailyCap: 100_000_000 },
+      { deposit: 100_000_000, settled: 0, others: 0, mine: 0, add: 25_000_001, fee: 50_000, reservedToday: 0, dailyCap: 100_000_000 },
+      { deposit: 100_000_000, settled: 20_000_000, others: 0, mine: 5_000_000, add: 20_000_000, fee: 50_000, reservedToday: 25_000_000, dailyCap: 100_000_000 },
+      { deposit: 100_000_000, settled: 0, others: 0, mine: 0, add: 10_000_000, fee: 50_000, reservedToday: 0, dailyCap: 9_999_999 },
+      { deposit: 100_000_000, settled: 0, others: 0, mine: 0, add: 10_000_000, fee: 50_000, reservedToday: 5_000_000, dailyCap: 15_000_000 },
+      { deposit: 100_000_000, settled: 0, others: 0, mine: 10_000_000, add: 0, fee: 50_000, reservedToday: 0, dailyCap: 100_000_000 },
+    ].map(c => ({ ...c, result: A.reserveCheck(c) })),
+  },
   settle: (() => { const mr = A.sha256('meter leaves'); const m = A.settleMsg(PROGRAM, DOMAIN, tabAddr, 401_000_000, 120, 7, 51_000, 9_300, mr); return { tab_b58: tabAddr.toBase58(), generation: 401_000_000, paid_calls: 120, exempt_calls: 7, tokens_in: 51_000, tokens_out: 9_300, meter_root: hex(mr), msg: hex(m), length: m.length, sig: hex(notary.k.sign(m)) }; })(),
   model_hash: { model: 'claude-haiku-5-5-20261015', sha256: hex(A.sha256(Buffer.from('claude-haiku-5-5-20261015'))) },
 };
