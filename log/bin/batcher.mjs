@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* The batcher (the only post_batch poster), the epoch crank and the settler, for one notary.
      node log/bin/batcher.mjs --rpc <url[,url]> --notary <pubkey> --payer <keypair.json> [--store log/.data] [--program <id>]
-         [--gateway http://127.0.0.1:5891 --indexer indexer/.data/state.json [--settle-threshold 2000] [--settle-every <slots>]]
+         [--gateway http://127.0.0.1:5891 --indexer indexer/.data/state.json [--settle-threshold 250] [--settle-every <slots>]]
          [--alert-lag 300] [--interval 2000] [--once] [--no-crank]
    It posts each closed batch at the next step (the program has no on-chain spacing, A2-01) and logs an ALERT when the oldest
    unposted promise is older than --alert-lag slots. With --gateway it settles the tabs the gateway meters (A2-14):
@@ -21,7 +21,7 @@ const a = args({
   notaryKey: { env: 'APOSTILLE_NOTARY_KEY' }, notary: { env: 'APOSTILLE_NOTARY' }, payer: { env: 'APOSTILLE_BATCHER_PAYER' }, interval: { def: '1000' }, once: { flag: true }, noCrank: { flag: true },
   status: { def: path.join(root, 'log/.run/batcher.json') }, alertLag: { def: '300' },
   gateway: { env: 'APOSTILLE_GATEWAY' }, indexer: { env: 'APOSTILLE_INDEXER_STATE', def: path.join(root, 'indexer/.data/state.json') },
-  settleThreshold: { def: '2000' }, settleEvery: {},
+  settleThreshold: { def: '250' }, settleEvery: {},
 });
 const log = logger('batcher');
 if (!a.notaryKey && !(a.notary && a.payer)) { console.error('set --notary <pubkey> with --payer (or --notary-key for an older program build)'); process.exit(2); }

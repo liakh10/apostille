@@ -201,7 +201,7 @@ async function main() {
       { owner: K.user.publicKey, config: chain.configPda, tab, system_program: SystemProgram.programId })], [K.user]);
     const opened = (await chain.decoded('Tab', tab)).opened_slot;
     let counts = { paid: 120n, exempt: 0n, tin: 12000n, tout: 4800n, root: randomBytes(32) };
-    const feeR = BigInt(params.fee_per_call), reservedR = 125n * feeR; // the notary reserved 125 calls' worth of the deposit
+    const feeR = BigInt(params.fee_per_call), reservedR = 300n * feeR; // the notary reserved 300 calls' worth of the deposit (the program's cap is 500 unspent, FZ-17)
     const rmsg = reserveMsg({ programId: program.toBytes(), domain: DOMAIN, tab: tab.toBytes(), generation: BigInt(opened), reserved: reservedR });
     const srv = http.createServer((req, res) => {
       const msg = settleMessage({ programId: program.toBytes(), domain: DOMAIN, tab: tab.toBytes(), generation: opened, paid: counts.paid, exempt: counts.exempt, tokensIn: counts.tin, tokensOut: counts.tout, meterRoot: counts.root });
@@ -219,17 +219,29 @@ async function main() {
     assert.equal(BigInt((await chain.decoded('Tab', tab)).settled), 120n * fee);
     counts = { ...counts, paid: 130n, root: randomBytes(32) };
     assert.equal((await settler.step([tab.toBase58()])).length, 0, '10 unsettled calls, under the threshold, not a day yet: waits');
+    // three quarters of the unspent reservation (180 calls) taken by unsettled calls: settle so the gateway can reserve again
+    const lazy = new Settler({ chain, notary: K.H.publicKey.toBase58(), gateway: `http://127.0.0.1:${srv.address().port}`, payer: K.ops, threshold: 100000n });
+    assert.equal((await lazy.step([tab.toBase58()])).length, 0, '10 of 180: plenty of room');
+    counts = { ...counts, paid: 260n, root: randomBytes(32) };
+    const s2 = await lazy.step([tab.toBase58()]);
+    assert.deepEqual(s2.map(x => x.why), ['reservation']);
+    assert.equal(BigInt((await chain.decoded('Tab', tab)).settled), 260n * fee);
+    // a reservation over the program's cap is refused on chain (FZ-17) and does not stop the settles
+    const over = 260n * fee + 501n * fee;
+    const omsg = reserveMsg({ programId: program.toBytes(), domain: DOMAIN, tab: tab.toBytes(), generation: BigInt(opened), reserved: over });
+    await expectFail(() => chain.send(chain.reserveIxs({ notary: K.H.publicKey, tab, reserved: over, msg: omsg, sig: simKey(K.H).sign(omsg) }), [K.ops]), 'NoAllowance');
+    counts = { ...counts, paid: 310n, root: randomBytes(32) };
     await chain.send([chain.ix('request_close', {}, { owner: K.user.publicKey, config: chain.configPda, tab })], [K.user]);
     const s3 = await settler.step([tab.toBase58()]);
     assert.deepEqual(s3.map(x => x.why), ['closing']);
     assert.equal(settler.reservedNow.length, 0, 'the reservation is already on chain');
-    // the mock notary admitted 130 calls on a reservation of 125: a settle never moves more than the unspent reservation
-    assert.equal(BigInt((await chain.decoded('Tab', tab)).settled), 125n * fee);
+    // the mock notary admitted 310 calls on a reservation of 300: a settle never moves more than the unspent reservation
+    assert.equal(BigInt((await chain.decoded('Tab', tab)).settled), 300n * fee);
     // a forged meter (signature by another key) is never relayed
     const bad = new Settler({ chain, notary: K.Q.publicKey.toBase58(), gateway: `http://127.0.0.1:${srv.address().port}`, payer: K.ops, threshold: 1n });
     assert.equal((await bad.step([tab.toBase58()])).length, 0);
     srv.close();
-    step('settler', { reserved_lamports: String(reservedR), first: s1[0].why, then: s3[0].why, settled_lamports: String(125n * fee), over_admitted_calls_left_unsettled: 5 });
+    step('settler', { reserved_lamports: String(reservedR), settles: [s1[0].why, s2[0].why, s3[0].why], over_cap_reserve: 'refused (NoAllowance)', settled_lamports: String(300n * fee), over_admitted_calls_left_unsettled: 10 });
   }
 
   // ---- drill 1: omission. H promises leaf L at (4, 2), posts a batch holding another leaf there ----

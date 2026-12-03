@@ -82,4 +82,13 @@ test('batcher: a batch with no witness budget waits batch_slots / 2 after the pr
   accrued = 5n; lastFree = 1007n; chain.st.slot = 1008n;
   await sim.writeBatch(5n, 2, { afterSlot: 990n });
   assert.equal((await b.step()).length, 1, 'an accrued witness share: no wait');
+  // A2-11: the wait is half of min(batch_slots, max_merge_slots); FZ-18: a full batch never waits
+  accrued = 0n; lastFree = 1008n; chain.st.slot = 1009n;
+  let merge = 6n;
+  chain.notary = async () => ({ ...(await base()), witness_accrued: accrued, last_free_post_slot: lastFree, max_merge_slots: merge });
+  await sim.writeBatch(6n, 2, { afterSlot: 990n });
+  assert.equal((await b.step()).length, 0);
+  assert.equal(b.status.waiting.until_slot, '1011', 'min(10, 6) / 2 = 3 slots after 1008');
+  chain.config = async () => ({ params: { batch_slots: 10n, max_leaves: 2, cosign_k: 7 } });
+  assert.equal((await b.step()).length, 1, 'a full batch posts at once');
 });

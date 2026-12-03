@@ -105,13 +105,18 @@ export class DrillKit {
     await ch.send([ch.ix('open_tab', { id, deposit: BigInt(LAMPORTS_PER_SOL), session_key_hash: new Uint8Array(32), daily_cap: BigInt(LAMPORTS_PER_SOL), min_grade: 0 },
       { owner: this.K.user.publicKey, config: ch.configPda, tab, system_program: SystemProgram.programId })], [this.K.user]);
     const t = await ch.decoded('Tab', tab);
-    const meter = randomBytes(32);
     const fee = BigInt((await ch.config()).params.fee_per_call);
-    const rmsg = reserveMsg({ programId: this.program.toBytes(), domain: await ch.domain(), tab: tab.toBytes(), generation: BigInt(t.opened_slot), reserved: BigInt(calls) * fee });
-    await ch.send(ch.reserveIxs({ notary: kp.publicKey, tab, reserved: BigInt(calls) * fee, msg: rmsg, sig: this.simKey(kp).sign(rmsg) }), [this.K.ops]);
-    const msg = settleMsg({ programId: this.program.toBytes(), domain: await ch.domain(), tab: tab.toBytes(), generation: BigInt(t.opened_slot), paid: BigInt(calls), exempt: 0n, tokensIn: BigInt(calls * 100), tokensOut: BigInt(calls * 40), meterRoot: meter });
-    await ch.send([Chain.ed25519(kp.publicKey.toBytes(), msg, this.simKey(kp).sign(msg)), ch.ix('settle', { paid_calls: BigInt(calls), exempt_calls: 0n, tokens_in: BigInt(calls * 100), tokens_out: BigInt(calls * 40), meter_root: meter },
-      { config: ch.configPda, notary: ch.notaryPda(kp.publicKey), tab, witness_pool: ch.poolPda(1), fidelity: ch.poolPda(2), treasury: ch.poolPda(3), instructions: new PublicKey('Sysvar1nstructions1111111111111111111111111') })], [this.K.ops]);
+    const domain = await ch.domain();
+    // FZ-17: a notary holds at most 500 calls' worth unspent on a tab: reserve and settle in steps of 500 calls
+    for (let done = 0; done < calls;) {
+      done = Math.min(calls, done + 500);
+      const meter = randomBytes(32);
+      const rmsg = reserveMsg({ programId: this.program.toBytes(), domain, tab: tab.toBytes(), generation: BigInt(t.opened_slot), reserved: BigInt(done) * fee });
+      await ch.send(ch.reserveIxs({ notary: kp.publicKey, tab, reserved: BigInt(done) * fee, msg: rmsg, sig: this.simKey(kp).sign(rmsg) }), [this.K.ops]);
+      const msg = settleMsg({ programId: this.program.toBytes(), domain, tab: tab.toBytes(), generation: BigInt(t.opened_slot), paid: BigInt(done), exempt: 0n, tokensIn: BigInt(done * 100), tokensOut: BigInt(done * 40), meterRoot: meter });
+      await ch.send([Chain.ed25519(kp.publicKey.toBytes(), msg, this.simKey(kp).sign(msg)), ch.ix('settle', { paid_calls: BigInt(done), exempt_calls: 0n, tokens_in: BigInt(done * 100), tokens_out: BigInt(done * 40), meter_root: meter },
+        { config: ch.configPda, notary: ch.notaryPda(kp.publicKey), tab, witness_pool: ch.poolPda(1), fidelity: ch.poolPda(2), treasury: ch.poolPda(3), instructions: new PublicKey('Sysvar1nstructions1111111111111111111111111') })], [this.K.ops]);
+    }
     const n = await ch.notary(kp.publicKey);
     return { bond: n.bond, ops_earned: n.ops_earned };
   }

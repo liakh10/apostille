@@ -48,9 +48,10 @@ export class Batcher {
     for (let k = 0; k < this.maxPerStep; k++, seq++) {
       const batch = await readBatch(this.store, this.notary, seq);
       if (!batch) break;
-      // A2-18 (program): a batch with no witness budget is refused sooner than batch_slots / 2 after the previous such batch
-      const due = await this.freeBatchDue(k === 0 ? n : await this.chain.notary(this.notary), seq, params);
-      if (due !== null) { this.setStatus({ waiting: { seq: seq.toString(), until_slot: due.toString(), reason: 'no witness budget: one such batch per batch_slots / 2' } }); break; }
+      // A2-18 (program): a batch with no witness budget and not full is refused sooner than min(batch_slots, max_merge_slots) / 2
+      // after the previous such batch (FZ-18: a full batch never waits; A2-11: the wait stays inside the notary's merge window)
+      const due = await this.freeBatchDue(k === 0 ? n : await this.chain.notary(this.notary), seq, params, batch.head.size);
+      if (due !== null) { this.setStatus({ waiting: { seq: seq.toString(), until_slot: due.toString(), reason: 'no witness budget: one such batch per min(batch_slots, max_merge_slots) / 2' } }); break; }
       const c = checkBatch({ programId, domain, notary: this.notary, seq, batch, notaryInfo: { grade: n.grade }, maxLeaves: params?.max_leaves ?? 4096 });
       if (!c.ok) {
         this.setStatus({ blocked: { seq: seq.toString(), problems: c.problems.slice(0, 20) }, next_seq: seq.toString() });
@@ -77,9 +78,11 @@ export class Batcher {
 
   /** null when batch `seq` may post now; else the first slot it may (it would carry no witness budget and the previous free batch is
    *  too recent). The budget is the notary's accrual plus what the reused cosign entry's batch left unearned (program post_batch). */
-  async freeBatchDue(n, seq, params) {
+  async freeBatchDue(n, seq, params, size = 0) {
     if (!params || n.last_free_post_slot === undefined || BigInt(n.witness_accrued ?? 0) > 0n || BigInt(n.last_free_post_slot) === 0n) return null;
-    const due = BigInt(n.last_free_post_slot) + BigInt(params.batch_slots) / 2n;
+    if (size === Number(params.max_leaves)) return null;
+    const bs = BigInt(params.batch_slots), mm = BigInt(n.max_merge_slots ?? params.batch_slots);
+    const due = BigInt(n.last_free_post_slot) + (bs < mm ? bs : mm) / 2n;
     if (BigInt(await this.chain.slot()) >= due) return null;
     const ring = await this.chain.batchLog(n.batch_log);
     const prev = ring?.cosignSlot(seq);

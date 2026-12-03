@@ -3,7 +3,8 @@
    and checks the notary's signature (it never relays bytes it did not recompute), compares with the tab's on-chain meter for this
    notary, and settles when
      - the tab asked to close (Tab.close_at != 0): at once, so the final fees land before close_tab;
-     - the unsettled paid calls reach `threshold` (the gateway refuses a tab above its own, higher, limit: CONTRACT §8);
+     - the unsettled paid calls reach `threshold` (default 250), or take three quarters of the notary's unspent reservation (the
+       program lets a notary hold at most 500 calls' worth unspent, FZ-17: settling frees room for the next reservation);
      - `everySlots` (default params.day_slots) passed since the tab's last settle by this settler (or its opening).
    Before any settle (A2-04/A2-16) it submits the notary's signed cumulative reservation when /meter carries one ahead of the chain
    (`reserve: {reserved, reserve_msg, reserve_sig}`, the gateway's offer): a settle moves at most the notary's unspent reservation.
@@ -17,7 +18,7 @@ import { settleMsg, reserveMsg } from './receipt.mjs';
 export { settleMsg };
 
 export class Settler {
-  constructor({ chain, notary, gateway, payer, stateFile = null, threshold = 2000n, everySlots = null, log = () => {}, fetchImpl = fetch }) {
+  constructor({ chain, notary, gateway, payer, stateFile = null, threshold = 250n, everySlots = null, log = () => {}, fetchImpl = fetch }) {
     Object.assign(this, { chain, notary, gateway: gateway.replace(/\/+$/, ''), payer, stateFile, log, fetch: fetchImpl });
     this.threshold = BigInt(threshold);
     this.everySlots = everySlots === null ? null : BigInt(everySlots);
@@ -67,7 +68,12 @@ export class Settler {
     if (!moves) return reserve ? { reserve } : null;
     const every = this.everySlots ?? BigInt(params.day_slots);
     const last = BigInt(this.state.last[tab] ?? t.opened_slot);
-    const why = BigInt(t.close_at) !== 0n ? 'closing' : unsettled >= this.threshold ? 'threshold' : slot >= last + every ? 'daily' : null;
+    // FZ-17: a notary holds at most 500 calls' worth unspent, and the gateway admits calls only inside it: once three quarters of the
+    // unspent reservation are taken by unsettled calls, settle, so the gateway can reserve again before it has to refuse
+    const fee = BigInt(t.fee) < BigInt(params.fee_per_call) ? BigInt(t.fee) : BigInt(params.fee_per_call);
+    const unspent = BigInt(on.reserved ?? 0) - BigInt(on.charged ?? 0);
+    const tight = unsettled > 0n && unspent > 0n && (unspent - unsettled * fee) * 4n <= unspent;
+    const why = BigInt(t.close_at) !== 0n ? 'closing' : unsettled >= this.threshold ? 'threshold' : tight ? 'reservation' : slot >= last + every ? 'daily' : null;
     const exempt = args.exempt > BigInt(on.exempt);
     return why ? { why, args, msg, sig, unsettled, exempt, owner: t.owner, reserve } : { reserve, wait: { unsettled: unsettled.toString(), next_daily_slot: (last + every).toString() } };
   }
