@@ -262,7 +262,9 @@ Checklist for consumers: hard-code the Apostille program id; check the return da
 the faulted flag from the return data, never from the receipt you passed; keep a nullifier if one receipt must not pay twice. Three
 open examples: a bounty that pays only the first sealed answer to its question and only if it is the expected verdict
 (`program/programs/consumer`), an agent treasury that spends only on a sealed decision (`examples/programs/treasury`), and a question
-resolver that reads a sealed answer and drops it if its notary is faulted inside the challenge window (`examples/programs/resolver`).
+resolver that takes the earliest published sealed answer (anyone can show an earlier receipt, with or without its text) and drops
+it if its notary is faulted inside the challenge window (`examples/programs/resolver`). If a decision must not depend on who chooses
+to reveal an answer, count only receipts with the `published` flag, as the resolver does.
 
 ## Public API
 

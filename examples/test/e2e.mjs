@@ -4,7 +4,9 @@
    response_commit covers a staged response; then:
      treasury  init → deposit → propose → a sealed APPROVE answer → execute pays the recipient once; wrong amount, a stale decision,
                another model, a replay and the wrong recipient all fail
-     resolver  a fixed question → a later YES is recorded → an answer to another request is refused → an earlier NO replaces it →
+     resolver  only published receipts count (A2-22): the caller opens its later YES, a third party shows the earlier receipt with no
+               text (contest), no finalize while it is unopened, the third party opens it from the public text → NO is final;
+               a fixed question → a later YES is recorded → an answer to another request is refused → an earlier NO replaces it →
                a later one cannot → finalize only after the challenge window → final answer NO; a second question whose answer's
                notary is faulted inside the window (prove_omission) is voided at finalize through the notary_status CPI and reopens
      sdk       decodeVerifyResult (version 2) and decodeNotaryStatus (version 1) on the program's real return data, verifyOnChain on the
@@ -18,6 +20,7 @@ import { web3 } from '../../log/lib/chain.mjs';
 import { IdlCoder } from '../../log/lib/idl.mjs';
 import { DrillKit, DRILL_PARAMS } from '../../log/lib/drillkit.mjs';
 import { Batcher } from '../../log/lib/batcher.mjs';
+import { SimNotary } from '../../log/lib/sim.mjs';
 import { batchPath } from '../../log/lib/store.mjs';
 import { assess, prove } from '../../log/lib/prove.mjs';
 import * as sdk from '../../sdk/dist/index.js';
@@ -36,14 +39,21 @@ fs.rmSync(path.join(run, 'data'), { recursive: true, force: true });
 const ch = kit.chain;
 const params = await kit.ensureConfig();
 step('config', { epoch_batches: params.epoch_batches, batch_slots: params.batch_slots });
-// the quick BatchLog size: the verifier's DrillKit value first (kept in step with program state.rs), then older cosign-entry sizes
+// a Grade B lab notary: its BatchLog (the verifier's DrillKit size first, then older sizes), a bond from a settled tab inside the
+// program's reserve rule (a notary holds at most 500 calls' worth unspent on a tab, FZ-17), and a SimNotary that writes the log store
+const fresh = async () => {
+  const kp = Keypair.generate();
+  const batchLog = await kit.addNotary(kp);
+  await kit.bond(kp, 400);
+  return { kp, batchLog, sim: new SimNotary({ store: kit.store, programId: kit.program.toBytes(), domain: await ch.domain(), key: kit.simKey(kp) }) };
+};
 let notary;
 const base = kit.logSpace;
 const sizes = [base];
 for (const entry of [96, 88]) for (const centry of [120, 88, 80]) sizes.push(8 + 64 + 16 * entry + 8 * centry);
 for (const space of [...new Set(sizes)]) {
   kit.logSpace = space;
-  try { notary = await kit.freshNotary(); break; } catch (e) { if (!String(e.code || e.message).includes('BadBatchLog')) throw e; }
+  try { notary = await fresh(); break; } catch (e) { if (!String(e.code || e.message).includes('BadBatchLog')) throw e; }
 }
 if (!notary) throw new Error('no BatchLog size the program accepts');
 step('notary', { key: notary.kp.publicKey.toBase58(), batch_log: notary.batchLog.toBase58() });
@@ -242,12 +252,13 @@ const yes = Buffer.from(JSON.stringify({ body: { text: 'YES' }, status: 200, v: 
 const no = Buffer.from(JSON.stringify({ body: { text: 'NO' }, status: 200, v: 1 }));
 const both = Buffer.from(JSON.stringify({ body: { text: 'YES or NO' }, status: 200, v: 1 }));
 const now2 = await slotNow();
+const PUB = 2 | 4; // flags: salted + published (the text is in the Register): only such receipts count for the resolver (A2-22)
 const B = await sealedBatch([
-  { after_slot: now2 - 1n, request_commit: reqCommit, response_commit: respCommit(salt, yes), model_reported: MODEL },  // 0: later YES
-  { after_slot: now2 - 3n, request_commit: reqCommit, response_commit: respCommit(salt, no), model_reported: MODEL },   // 1: earlier NO
-  { after_slot: now2 - 2n, request_commit: randomBytes(32), response_commit: respCommit(salt, yes), model_reported: MODEL }, // 2: another request
-  { after_slot: now2 - 2n, request_commit: reqCommit, response_commit: respCommit(salt, both), model_reported: MODEL }, // 3: ambiguous
-  { after_slot: open - 1n, request_commit: reqCommit, response_commit: respCommit(salt, no), model_reported: MODEL },    // 4: before open
+  { after_slot: now2 - 1n, request_commit: reqCommit, response_commit: respCommit(salt, yes), model_reported: MODEL, flags: PUB },  // 0: later YES
+  { after_slot: now2 - 3n, request_commit: reqCommit, response_commit: respCommit(salt, no), model_reported: MODEL, flags: PUB },   // 1: earlier NO
+  { after_slot: now2 - 2n, request_commit: randomBytes(32), response_commit: respCommit(salt, yes), model_reported: MODEL, flags: PUB }, // 2: another request
+  { after_slot: now2 - 2n, request_commit: reqCommit, response_commit: respCommit(salt, both), model_reported: MODEL, flags: PUB }, // 3: neither answer clearly
+  { after_slot: open - 1n, request_commit: reqCommit, response_commit: respCommit(salt, no), model_reported: MODEL, flags: PUB },    // 4: before open
 ]);
 const proofsB = await receiptsOf(B.w);
 step('batch B posted', { seq: B.s.toString(), size: 5 });
@@ -262,7 +273,10 @@ assert.equal(q.answer, 1);
 step('resolver: YES recorded', { after_slot: q.after_slot });
 step('resolver: another request refused', { error: await expectFail(() => submit(2), 'Request') });
 await rstage(both);
-step('resolver: ambiguous answer refused', { error: await expectFail(() => submit(3), 'Ambiguous') });
+await submit(3);
+q = await acct(R, 'question', question);
+assert.equal(q.answer, 3);
+step('resolver: an earlier answer with both markers is recorded as unclear, it is still the earlier answer', { answer: q.answer });
 await rstage(no);
 step('resolver: an answer sealed before open refused', { error: await expectFail(() => submit(4), 'TooEarly') });
 await submit(1);
@@ -272,10 +286,71 @@ step('resolver: an earlier NO replaced it', { after_slot: q.after_slot });
 await rstage(yes);
 step('resolver: a later answer cannot replace it', { error: await expectFail(() => submit(0), 'NotEarlier') });
 step('resolver: finalize waits for the window', { error: await expectFail(() => finalize(question), 'StillOpen') });
-const q1Window = BigInt(q.first_submit_slot) + CHALLENGE + 1n;
+const q1Window = BigInt(q.window_from_slot) + CHALLENGE + 1n;
+
+// ---------------- resolver, audit2 A2-22: the caller asks several times and opens only the answer it likes
+// On chain the earliest published answer is NO. The caller opens its later YES. A third party, with no text at all, shows the earlier
+// receipt (contest): the YES is dropped and the question cannot be finalized until that earlier receipt is opened. Its text is in the
+// Register, so the third party opens it too: NO. An even earlier call that was NOT published never counts, for nobody.
+{
+  const third = kit.K.prover; // somebody who made none of the calls
+  const qid3 = BigInt("0x" + randomBytes(6).toString("hex"));
+  const question3 = pda(R, 'question', operator.publicKey, u64(qid3));
+  const req3 = sha(Buffer.from('fixed question 3: will it settle above 100?'));
+  const open3 = await slotNow();
+  await ch.send([ixOf(R, 'create_question', { id: qid3, request_commit: req3, model_hash: modelHash, min_grade: 0, min_witnesses: 0, open_slot: open3, challenge_slots: CHALLENGE, marker_a: 'YES', marker_b: 'NO' }, { creator: operator.publicKey, question: question3, system_program: SystemProgram.programId })], [operator]);
+  const revealCaller = pda(R, 'reveal', question3, submitter.publicKey);
+  const revealThird = pda(R, 'reveal', question3, third.publicKey);
+  await ch.send([ixOf(R, 'open_reveal', {}, { submitter: submitter.publicKey, question: question3, reveal: revealCaller, system_program: SystemProgram.programId })], [submitter]);
+  await ch.send([ixOf(R, 'open_reveal', {}, { submitter: third.publicKey, question: question3, reveal: revealThird, system_program: SystemProgram.programId })], [third]);
+  await kit.waitSlot(open3 + 5n);
+  const n3 = await slotNow();
+  const D = await sealedBatch([
+    { after_slot: n3 - 4n, request_commit: req3, response_commit: respCommit(salt, yes), model_reported: MODEL, flags: 2 },    // 0: the very first call, YES, NOT published
+    { after_slot: n3 - 3n, request_commit: req3, response_commit: respCommit(salt, no), model_reported: MODEL, flags: PUB },   // 1: the earliest published answer: NO
+    { after_slot: n3 - 1n, request_commit: req3, response_commit: respCommit(salt, yes), model_reported: MODEL, flags: PUB },  // 2: the caller's later YES
+  ]);
+  const proofsD = await receiptsOf(D.w);
+  const submit3 = (i, who, reveal) => ch.send([ixOf(R, 'submit', { salt, receipt: bytesOf(D.w, i), proof: proofsD[i].proof, epoch_proof: null }, { submitter: who.publicKey, question: question3, reveal, ...verifyAccounts })], [who], { cu: 600_000 });
+  const contest3 = (i, who) => ch.send([ixOf(R, 'contest', { receipt: bytesOf(D.w, i), proof: proofsD[i].proof, epoch_proof: null }, { contester: who.publicKey, question: question3, ...verifyAccounts })], [who], { cu: 600_000 });
+  const stage3 = (who, reveal, bytes) => ch.send([ixOf(R, 'stage', { offset: 0, bytes }, { submitter: who.publicKey, reveal })], [who]);
+  const read3 = () => acct(R, 'question', question3);
+  const leafD = async (i) => Buffer.from(await sdk.leafOf(new Uint8Array(bytesOf(D.w, i)))).toString('hex');
+
+  await stage3(submitter, revealCaller, yes);
+  await submit3(2, submitter, revealCaller);
+  let q3 = await read3();
+  assert.deepEqual([q3.answer, q3.shown, Buffer.from(q3.leaf).toString('hex')], [1, true, await leafD(2)]);
+  step('A2-22: the caller opened only its later YES', { after_slot: q3.after_slot });
+  step('A2-22: an unpublished call does not count, even opened by its caller', { error: await expectFail(() => submit3(0, submitter, revealCaller), 'NotPublished') });
+  step('A2-22: an unpublished call cannot be used to contest either', { error: await expectFail(() => contest3(0, third), 'NotPublished') });
+  await contest3(1, third);
+  q3 = await read3();
+  assert.deepEqual([q3.answer, q3.shown, Buffer.from(q3.leaf).toString('hex')], [0, true, await leafD(1)]);
+  step('A2-22: a third party showed the earlier receipt without its text: the YES is dropped', { after_slot: q3.after_slot, answer: q3.answer });
+  step('A2-22: the caller cannot put its later YES back', { error: await expectFail(() => submit3(2, submitter, revealCaller), 'NotEarlier') });
+  step('A2-22: a later receipt cannot contest an earlier one', { error: await expectFail(() => contest3(2, submitter), 'NotEarlier') });
+  await kit.waitSlot(BigInt(q3.window_from_slot) + CHALLENGE + 1n);
+  step('A2-22: no finalize while the earliest receipt is unopened, however long the window has passed', { error: await expectFail(() => finalize(question3), 'Unopened') });
+  // the published text is public: the third party opens the earliest receipt itself
+  await stage3(third, revealThird, yes);
+  step('A2-22: the earliest receipt opens only with its own text', { error: await expectFail(() => submit3(1, third, revealThird), 'Commit') });
+  await stage3(third, revealThird, no);
+  await submit3(1, third, revealThird);
+  q3 = await read3();
+  assert.deepEqual([q3.answer, Buffer.from(q3.leaf).toString('hex')], [2, await leafD(1)]);
+  step('A2-22: the third party opened the earliest published answer: NO', { answer: q3.answer });
+  step('A2-22: opening restarts the window', { error: await expectFail(() => finalize(question3), 'StillOpen') });
+  await kit.waitSlot(BigInt(q3.window_from_slot) + CHALLENGE + 1n);
+  await finalize(question3);
+  q3 = await read3();
+  assert.deepEqual([q3.answer, q3.final_], [2, true]);
+  step('A2-22: final answer is the earliest published one, NO (not the YES the caller chose)', { answer: 'NO', leaf: (await leafD(1)).slice(0, 16) });
+  step('A2-22: nothing moves after final', { error: await expectFail(() => contest3(1, third), 'Closed') });
+}
 
 // ---------------- resolver, a fault inside the challenge window (notary_status by CPI at finalize)
-const other = await kit.freshNotary(); // an unrelated notary, for the wrong-account check
+const other = await fresh(); // an unrelated notary, for the wrong-account check
 const qid2 = BigInt("0x" + randomBytes(6).toString("hex"));
 const question2 = pda(R, 'question', operator.publicKey, u64(qid2));
 const open2 = await slotNow();
@@ -284,7 +359,7 @@ const reveal2 = pda(R, 'reveal', question2, submitter.publicKey);
 await ch.send([ixOf(R, 'open_reveal', {}, { submitter: submitter.publicKey, question: question2, reveal: reveal2, system_program: SystemProgram.programId })], [submitter]);
 await kit.waitSlot(open2 + 3n);
 const now3 = await slotNow();
-const C = await sealedBatch([{ after_slot: now3 - 1n, request_commit: reqCommit, response_commit: respCommit(salt, yes), model_reported: MODEL }]);
+const C = await sealedBatch([{ after_slot: now3 - 1n, request_commit: reqCommit, response_commit: respCommit(salt, yes), model_reported: MODEL, flags: PUB }]);
 const proofsC = await receiptsOf(C.w);
 await ch.send([ixOf(R, 'stage', { offset: 0, bytes: yes }, { submitter: submitter.publicKey, reveal: reveal2 })], [submitter]);
 const submit2 = () => ch.send([ixOf(R, 'submit', { salt, receipt: bytesOf(C.w, 0), proof: proofsC[0].proof, epoch_proof: null }, { submitter: submitter.publicKey, question: question2, reveal: reveal2, ...verifyAccounts })], [submitter], { cu: 600_000 });
@@ -315,11 +390,11 @@ step('fault proven on batch C (prove_omission)', { sig: faultSig, fault_seq: nsA
   step('sdk: batch C void, batch B stands (verifyOnChain + VerifyResult.notary_fault_seq)', { fault_seq: vr.notary_fault_seq, batch_b: B.s.toString() });
 }
 
-await kit.waitSlot(BigInt(q2.first_submit_slot) + CHALLENGE + 1n);
+await kit.waitSlot(BigInt(q2.window_from_slot) + CHALLENGE + 1n);
 step('resolver 2: finalize refuses another notary account', { error: await expectFail(() => finalize(question2, other.kp.publicKey), 'WrongNotary') });
 await finalize(question2);
 q2 = await acct(R, 'question', question2);
-assert.deepEqual([q2.answer, q2.final_, BigInt(q2.first_submit_slot)], [0, false, 0n]);
+assert.deepEqual([q2.answer, q2.final_, q2.shown, BigInt(q2.window_from_slot)], [0, false, false, 0n]);
 step('resolver 2: the faulted answer is voided at finalize and the question reopens', { answer: q2.answer, final: q2.final_ });
 step('resolver 2: the void receipt cannot be submitted again', { error: await expectFail(() => submit2(), 'FaultedBatch') });
 

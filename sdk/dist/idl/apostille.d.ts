@@ -1236,7 +1236,7 @@ export declare const APOSTILLE_IDL: {
         readonly args: readonly [];
     }, {
         readonly name: "reserve";
-        readonly docs: readonly ["A2-04/A2-16: a notary reserves part of a tab's deposit for the calls it admits (its signed cumulative reservation, the Ed25519", "instruction right before this one, submitted by any payer): only from the deposit no other notary holds. A settle never moves", "more than the notary's unspent reservation, so each notary admits calls only up to what is reserved for it."];
+        readonly docs: readonly ["A2-04/A2-16: a notary reserves part of a tab's deposit for the calls it admits (its signed cumulative reservation, the Ed25519", "instruction right before this one, submitted by any payer): only from the deposit no other notary holds. A settle never moves", "more than the notary's unspent reservation, so each notary admits calls only up to what is reserved for it. A notary's unspent", "reservation is at most RESERVE_MAX_CALLS calls' worth (FZ-17); reservations of a day stay within the tab's daily cap (A2-19)."];
         readonly discriminator: readonly [92, 99, 244, 209, 28, 65, 213, 157];
         readonly accounts: readonly [{
             readonly name: "config";
@@ -2081,13 +2081,17 @@ export declare const APOSTILLE_IDL: {
     }, {
         readonly code: 6060;
         readonly name: "NoAllowance";
-        readonly msg: "not enough unreserved deposit for this reservation";
+        readonly msg: "not enough unreserved deposit for this reservation, or over the notary's reservation limit";
     }, {
         readonly code: 6061;
+        readonly name: "OverDailyCap";
+        readonly msg: "the reservation would pass the tab's daily cap";
+    }, {
+        readonly code: 6062;
         readonly name: "FreeBatchTooSoon";
         readonly msg: "a batch with no witness budget sooner than batch_slots / 2 after the previous one";
     }, {
-        readonly code: 6062;
+        readonly code: 6063;
         readonly name: "WrongRecipient";
         readonly msg: "wrong recipient";
     }];
@@ -3090,12 +3094,14 @@ export declare const APOSTILLE_IDL: {
                 };
             }, {
                 readonly name: "daily_cap";
+                readonly docs: readonly ["A2-19: lamports notaries may RESERVE per day (taken at `reserve`; a settle inside a reservation ignores a cap lowered later)."];
                 readonly type: "u64";
             }, {
                 readonly name: "day";
                 readonly type: "u64";
             }, {
                 readonly name: "spent_today";
+                readonly docs: readonly ["lamports reserved today"];
                 readonly type: "u64";
             }, {
                 readonly name: "min_grade";

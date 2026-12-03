@@ -7,6 +7,32 @@ export declare const CONSUMER_IDL: {
         readonly description: "Example Apostille consumer: pays a bounty only when a sealed answer verifies by CPI";
     };
     readonly instructions: readonly [{
+        readonly name: "cancel";
+        readonly docs: readonly ["A2-21: nobody showed a receipt by the deadline (a policy nobody can meet): the escrow and the rent back to the creator."];
+        readonly discriminator: readonly [232, 219, 223, 41, 219, 236, 220, 190];
+        readonly accounts: readonly [{
+            readonly name: "bounty";
+            readonly writable: true;
+            readonly pda: {
+                readonly seeds: readonly [{
+                    readonly kind: "const";
+                    readonly value: readonly [98, 111, 117, 110, 116, 121];
+                }, {
+                    readonly kind: "account";
+                    readonly path: "creator";
+                }, {
+                    readonly kind: "account";
+                    readonly path: "bounty.id";
+                    readonly account: "Bounty";
+                }];
+            };
+        }, {
+            readonly name: "creator";
+            readonly writable: true;
+            readonly relations: readonly ["bounty"];
+        }];
+        readonly args: readonly [];
+    }, {
         readonly name: "check";
         readonly docs: readonly ["The same CPI without money: logs what Apostille returned."];
         readonly discriminator: readonly [238, 251, 184, 43, 83, 233, 244, 65];
@@ -128,7 +154,7 @@ export declare const CONSUMER_IDL: {
         readonly args: readonly [];
     }, {
         readonly name: "open_bounty";
-        readonly docs: readonly ["`verdict`: the exact first text field of a paying answer (1..=32 bytes, e.g. `YES`). `window_slots`: the challenge window, counted", "from the first receipt shown (set it above the notary's merge window so earlier calls are on chain in time)."];
+        readonly docs: readonly ["`verdict`: the exact first text field of a paying answer (1..=32 bytes, e.g. `YES`). `window_slots`: the challenge window, counted", "from the first receipt shown (set it above the notary's merge window so earlier calls are on chain in time).", "`deadline_slots`: if no receipt was shown this long after the opening, the creator may `cancel`."];
         readonly discriminator: readonly [70, 22, 252, 7, 127, 88, 222, 198];
         readonly accounts: readonly [{
             readonly name: "creator";
@@ -180,6 +206,9 @@ export declare const CONSUMER_IDL: {
             readonly type: "bool";
         }, {
             readonly name: "window_slots";
+            readonly type: "u64";
+        }, {
+            readonly name: "deadline_slots";
             readonly type: "u64";
         }, {
             readonly name: "lamports";
@@ -377,6 +406,10 @@ export declare const CONSUMER_IDL: {
         readonly code: 6009;
         readonly name: "BeforeBounty";
         readonly msg: "the receipt is older than the bounty";
+    }, {
+        readonly code: 6010;
+        readonly name: "NotCancellable";
+        readonly msg: "a receipt was shown, or the deadline has not passed";
     }];
     readonly types: readonly [{
         readonly name: "Bounty";
@@ -419,6 +452,9 @@ export declare const CONSUMER_IDL: {
                 readonly name: "window_slots";
                 readonly type: "u64";
             }, {
+                readonly name: "deadline_slots";
+                readonly type: "u64";
+            }, {
                 readonly name: "opened_slot";
                 readonly type: "u64";
             }, {
@@ -435,11 +471,10 @@ export declare const CONSUMER_IDL: {
                 readonly name: "best_after_slot";
                 readonly type: "u64";
             }, {
-                readonly name: "best_seq";
-                readonly type: "u64";
-            }, {
-                readonly name: "best_index";
-                readonly type: "u32";
+                readonly name: "best_leaf";
+                readonly type: {
+                    readonly array: readonly ["u8", 32];
+                };
             }, {
                 readonly name: "best_notary";
                 readonly type: "pubkey";
@@ -634,12 +669,14 @@ export declare const CONSUMER_IDL: {
                 };
             }, {
                 readonly name: "daily_cap";
+                readonly docs: readonly ["A2-19: lamports notaries may RESERVE per day (taken at `reserve`; a settle inside a reservation ignores a cap lowered later)."];
                 readonly type: "u64";
             }, {
                 readonly name: "day";
                 readonly type: "u64";
             }, {
                 readonly name: "spent_today";
+                readonly docs: readonly ["lamports reserved today"];
                 readonly type: "u64";
             }, {
                 readonly name: "min_grade";

@@ -4,20 +4,28 @@
 //! gateway accepts a caller-chosen salt in `Apostille-Salt`), the model that must answer, the least grade and witness cosigns, the
 //! slot from which answers count (`open_slot`), the two answer markers (for example `YES` and `NO`), and a challenge window.
 //!
-//! Anyone runs the fixed request through Apostille after `open_slot`, stages the canonical response here, and submits the receipt.
-//! The program CPIs `apostille::verify`, checks the return data came from Apostille, checks the request commit is the question's, the
-//! policy, and that the staged response matches `response_commit`; the answer is the marker found in it (exactly one of the two).
-//! The rule that makes the result deterministic: **the earliest sealed answer wins** (smallest `after_slot`, then smallest leaf). Any
-//! earlier one submitted inside the challenge window replaces the current one. After the window, `finalize` asks Apostille for the
-//! notary's status (`notary_status`, the second read-only instruction of the stable interface): a fault proven in the meantime at or
-//! before the answer's batch voids the receipt, the answer is dropped and the question reopens; otherwise the answer is frozen, and
-//! other programs read `Question.answer` and `Question.final_`.
+//! Anyone runs the fixed request through Apostille after `open_slot` **with the publish option**, so the receipt carries the
+//! `published` flag and its plaintext is in the public Register. Only such receipts count (audit2 A2-22): the salt and the response of
+//! a published call are public, so anyone, not only the caller, can open it here. Two ways to show a receipt:
+//! - `submit` opens one: the canonical response is staged and checked against `response_commit`; the answer is the marker found in
+//!   it (exactly one of the two; a response with neither or both is recorded as "unclear", it is still the answer that was given);
+//! - `contest` shows one **without its text** (receipt + proof only): a third party who sees an earlier receipt of the same request in
+//!   the log moves the question to it. It stays unopened until someone opens it with `submit`.
 //!
-//! What this proves: the named model, through a provider's API, answered this exact request this way, first after `open_slot`. It
-//! does not prove which weights ran, nor that the answer is true: the consumer chooses the model and the question.
+//! The rule that makes the result deterministic: **the earliest published sealed answer wins** (smallest `after_slot`, then smallest
+//! leaf). A caller cannot ask several times and open only the answer it likes: anyone shows the earlier receipt, and the question can
+//! not be finalized while the earliest receipt shown is unopened. Every change restarts the challenge window. After the window,
+//! `finalize` asks Apostille for the notary's status (`notary_status`, the second read-only instruction of the stable interface): a
+//! fault proven in the meantime at or before the answer's batch voids the receipt, the answer is dropped and the question reopens;
+//! otherwise the answer is frozen, and other programs read `Question.answer` and `Question.final_`.
+//!
+//! What this proves: the named model, through a provider's API, answered this exact request this way, first among the published calls
+//! after `open_slot`. It does not prove which weights ran, nor that the answer is true: the consumer chooses the model and the
+//! question. Unpublished calls never count; a question whose earliest published receipt nobody opens stays unresolved.
 
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program::program::get_return_data;
+use apostille::bytes::{FLAG_PUBLISHED, FLAG_UPSTREAM_ERROR};
 use apostille::state::{EpochProof, NotaryStatus, VerifyResult, NOTARY_STATUS_VERSION, VERIFY_RESULT_VERSION};
 
 declare_id!("6QiJVHFmW7pUwc7Bqv4h8Fe9ZYTCGXcnHmxH1WgtLCfN");
@@ -32,6 +40,8 @@ pub const NOTARY_STATUS_LEN: usize = 79;
 pub const ANSWER_NONE: u8 = 0;
 pub const ANSWER_A: u8 = 1;
 pub const ANSWER_B: u8 = 2;
+/// The earliest answer was opened and holds neither marker or both: it is still the answer that was given.
+pub const ANSWER_UNCLEAR: u8 = 3;
 
 #[error_code]
 pub enum ResolverError {
@@ -45,8 +55,10 @@ pub enum ResolverError {
     TooEarly,
     #[msg("the staged response does not match the receipt's response_commit")]
     Commit,
-    #[msg("the response holds neither marker or both")]
-    Ambiguous,
+    #[msg("the receipt is not published (its text is not in the Register) or records an upstream error: it does not count")]
+    NotPublished,
+    #[msg("the earliest receipt shown is not opened yet: open it with submit")]
+    Unopened,
     #[msg("an answer sealed at the same time or earlier is already recorded")]
     NotEarlier,
     #[msg("the challenge window is over")]
@@ -107,8 +119,29 @@ pub fn answer_of(response: &[u8], a: &[u8], b: &[u8]) -> u8 {
     match (word(a), word(b)) {
         (true, false) => ANSWER_A,
         (false, true) => ANSWER_B,
-        _ => ANSWER_NONE,
+        _ => ANSWER_UNCLEAR,
     }
+}
+
+/// A receipt counts for a question when it answers the fixed request under the question's policy, after it opened, and its text is
+/// public: the `published` flag (anyone can open it), no upstream error.
+fn eligible(q: &Question, r: &VerifyResult) -> Result<()> {
+    require!(r.request_commit == q.request_commit, ResolverError::Request);
+    require!(r.model_reported_hash == q.model_hash && r.grade >= q.min_grade && r.witnesses >= q.min_witnesses && !r.notary_faulted, ResolverError::Policy);
+    require!(r.after_slot >= q.open_slot, ResolverError::TooEarly);
+    require!(r.flags & FLAG_PUBLISHED != 0 && r.flags & FLAG_UPSTREAM_ERROR == 0, ResolverError::NotPublished);
+    Ok(())
+}
+
+/// Record `r` as the earliest receipt shown; every change restarts the challenge window.
+fn record(q: &mut Question, r: &VerifyResult, answer: u8, now: u64) {
+    q.shown = true;
+    q.answer = answer;
+    q.after_slot = r.after_slot;
+    q.leaf = r.leaf;
+    q.batch_seq = r.batch_seq;
+    q.notary = r.notary;
+    q.window_from_slot = now;
 }
 
 #[program]
@@ -141,7 +174,8 @@ pub mod resolver {
         q.marker_a = marker_a;
         q.marker_b = marker_b;
         q.answer = ANSWER_NONE;
-        q.first_submit_slot = 0;
+        q.shown = false;
+        q.window_from_slot = 0;
         q.final_ = false;
         q.bump = ctx.bumps.question;
         Ok(())
@@ -171,57 +205,67 @@ pub mod resolver {
         Ok(())
     }
 
-    /// Submit a sealed answer. Records it when it is the first, or earlier than the recorded one, inside the challenge window.
+    /// Open a published sealed answer (anyone who has its text, which is public in the Register). It is recorded when it is the first
+    /// receipt shown, earlier than the one recorded, or the recorded one itself while that is still unopened.
     pub fn submit<'info>(ctx: Context<'info, Submit<'info>>, salt: [u8; 32], receipt: Vec<u8>, proof: Vec<[u8; 32]>, epoch_proof: Option<EpochProof>) -> Result<()> {
         let now = Clock::get()?.slot;
         let a = &ctx.accounts;
         let q = &a.question;
         require!(!q.final_, ResolverError::Closed);
-        require!(q.first_submit_slot == 0 || now <= q.first_submit_slot.saturating_add(q.challenge_slots), ResolverError::Closed);
         let r = verify_cpi(&a.apostille.to_account_info(), &a.config, &a.notary, &a.batch_log, a.epoch.as_ref().map(|e| e.to_account_info()), ctx.remaining_accounts, receipt, proof, epoch_proof)?;
-        require!(r.request_commit == q.request_commit, ResolverError::Request);
-        require!(r.model_reported_hash == q.model_hash && r.grade >= q.min_grade && r.witnesses >= q.min_witnesses && !r.notary_faulted, ResolverError::Policy);
-        require!(r.after_slot >= q.open_slot, ResolverError::TooEarly);
+        eligible(q, &r)?;
         let resp = &a.reveal.response;
         let commit = solana_sha256_hasher::hashv(&[TAG_RESP, &salt, resp]).to_bytes();
         require!(commit == r.response_commit, ResolverError::Commit);
         let answer = answer_of(resp, q.marker_a.as_bytes(), q.marker_b.as_bytes());
-        require!(answer != ANSWER_NONE, ResolverError::Ambiguous);
-        if q.answer != ANSWER_NONE {
-            require!((r.after_slot, r.leaf) < (q.after_slot, q.leaf), ResolverError::NotEarlier);
+        if q.shown {
+            let opens_recorded = r.leaf == q.leaf && q.answer == ANSWER_NONE;
+            require!(opens_recorded || (r.after_slot, r.leaf) < (q.after_slot, q.leaf), ResolverError::NotEarlier);
         }
         let qm = &mut ctx.accounts.question;
-        if qm.first_submit_slot == 0 {
-            qm.first_submit_slot = now;
-        }
-        qm.answer = answer;
-        qm.after_slot = r.after_slot;
-        qm.leaf = r.leaf;
-        qm.batch_seq = r.batch_seq;
-        qm.notary = r.notary;
+        record(qm, &r, answer, now);
         emit!(Answered { question: qm.key(), answer, after_slot: r.after_slot, leaf: r.leaf, batch_seq: r.batch_seq, grade: r.grade, witnesses: r.witnesses });
         Ok(())
     }
 
-    /// Permissionless, after the challenge window: freeze the answer. The window is time for a fault to be proven, so the notary is
+    /// Show an earlier published receipt of the same request without its text (anyone; the receipt and its proof are in the public
+    /// log). The recorded answer is dropped: the question now waits for this earlier receipt to be opened with `submit`.
+    pub fn contest<'info>(ctx: Context<'info, Contest<'info>>, receipt: Vec<u8>, proof: Vec<[u8; 32]>, epoch_proof: Option<EpochProof>) -> Result<()> {
+        let now = Clock::get()?.slot;
+        let a = &ctx.accounts;
+        let q = &a.question;
+        require!(!q.final_, ResolverError::Closed);
+        let r = verify_cpi(&a.apostille.to_account_info(), &a.config, &a.notary, &a.batch_log, a.epoch.as_ref().map(|e| e.to_account_info()), ctx.remaining_accounts, receipt, proof, epoch_proof)?;
+        eligible(q, &r)?;
+        require!(!q.shown || (r.after_slot, r.leaf) < (q.after_slot, q.leaf), ResolverError::NotEarlier);
+        let qm = &mut ctx.accounts.question;
+        record(qm, &r, ANSWER_NONE, now);
+        emit!(Contested { question: qm.key(), after_slot: r.after_slot, leaf: r.leaf, batch_seq: r.batch_seq });
+        Ok(())
+    }
+
+    /// Permissionless, after the challenge window since the last change, and only while the earliest receipt shown is opened: freeze
+    /// the answer. The window is time for an earlier receipt to be shown and for a fault to be proven, so the notary is
     /// asked again through `notary_status`: if it was faulted at or before the answer's batch (`batch_seq >= fault_seq`), the receipt
     /// is void, the recorded answer is dropped and the question reopens for a new first answer.
     pub fn finalize(ctx: Context<Finalize>) -> Result<()> {
         let a = &ctx.accounts;
         require!(!a.question.final_, ResolverError::Closed);
-        require!(a.question.answer != ANSWER_NONE, ResolverError::StillOpen);
-        require!(Clock::get()?.slot > a.question.first_submit_slot.saturating_add(a.question.challenge_slots), ResolverError::StillOpen);
+        require!(a.question.shown, ResolverError::StillOpen);
+        require!(a.question.answer != ANSWER_NONE, ResolverError::Unopened);
+        require!(Clock::get()?.slot > a.question.window_from_slot.saturating_add(a.question.challenge_slots), ResolverError::StillOpen);
         let s = notary_status_cpi(&a.apostille.to_account_info(), &a.notary)?;
         require_keys_eq!(s.notary, a.question.notary, ResolverError::WrongNotary);
         let q = &mut ctx.accounts.question;
         if s.faulted && q.batch_seq >= s.fault_seq {
             emit!(Voided { question: q.key(), leaf: q.leaf, batch_seq: q.batch_seq, fault_seq: s.fault_seq });
+            q.shown = false;
             q.answer = ANSWER_NONE;
             q.after_slot = 0;
             q.leaf = [0; 32];
             q.batch_seq = 0;
             q.notary = Pubkey::default();
-            q.first_submit_slot = 0;
+            q.window_from_slot = 0;
             return Ok(());
         }
         q.final_ = true;
@@ -250,13 +294,16 @@ pub struct Question {
     pub marker_a: String,
     #[max_len(32)]
     pub marker_b: String,
-    /// 0 none yet, 1 marker_a, 2 marker_b
+    /// a receipt is recorded (the earliest one shown so far)
+    pub shown: bool,
+    /// 0 none or not opened yet, 1 marker_a, 2 marker_b, 3 unclear (neither marker or both)
     pub answer: u8,
     pub after_slot: u64,
     pub leaf: [u8; 32],
     pub batch_seq: u64,
     pub notary: Pubkey,
-    pub first_submit_slot: u64,
+    /// the slot of the last change of the recorded receipt: the challenge window counts from here
+    pub window_from_slot: u64,
     pub final_: bool,
     pub bump: u8,
 }
@@ -280,6 +327,14 @@ pub struct Answered {
     pub batch_seq: u64,
     pub grade: u8,
     pub witnesses: u8,
+}
+
+#[event]
+pub struct Contested {
+    pub question: Pubkey,
+    pub after_slot: u64,
+    pub leaf: [u8; 32],
+    pub batch_seq: u64,
 }
 
 #[event]
@@ -343,6 +398,22 @@ pub struct Submit<'info> {
 }
 
 #[derive(Accounts)]
+pub struct Contest<'info> {
+    pub contester: Signer<'info>,
+    #[account(mut)]
+    pub question: Account<'info, Question>,
+    pub apostille: Program<'info, apostille::program::Apostille>,
+    /// CHECK: Apostille's config (checked by apostille::verify)
+    pub config: UncheckedAccount<'info>,
+    /// CHECK: the receipt's notary (checked by apostille::verify)
+    pub notary: UncheckedAccount<'info>,
+    /// CHECK: the notary's BatchLog (checked by apostille::verify)
+    pub batch_log: UncheckedAccount<'info>,
+    /// CHECK: the batch's epoch when it left the ring (checked by apostille::verify)
+    pub epoch: Option<UncheckedAccount<'info>>,
+}
+
+#[derive(Accounts)]
 pub struct Finalize<'info> {
     #[account(mut)]
     pub question: Account<'info, Question>,
@@ -367,9 +438,9 @@ mod tests {
     fn markers_are_whole_words() {
         assert_eq!(answer_of(br#"{"text":"YES."}"#, b"YES", b"NO"), ANSWER_A);
         assert_eq!(answer_of(br#"{"text":"NO"}"#, b"YES", b"NO"), ANSWER_B);
-        assert_eq!(answer_of(br#"{"text":"NOTE: YESTERDAY"}"#, b"YES", b"NO"), ANSWER_NONE);
-        assert_eq!(answer_of(br#"{"text":"YES or NO"}"#, b"YES", b"NO"), ANSWER_NONE);
-        assert_eq!(answer_of(b"", b"YES", b"NO"), ANSWER_NONE);
+        assert_eq!(answer_of(br#"{"text":"NOTE: YESTERDAY"}"#, b"YES", b"NO"), ANSWER_UNCLEAR);
+        assert_eq!(answer_of(br#"{"text":"YES or NO"}"#, b"YES", b"NO"), ANSWER_UNCLEAR);
+        assert_eq!(answer_of(b"", b"YES", b"NO"), ANSWER_UNCLEAR);
     }
 
     #[test]
