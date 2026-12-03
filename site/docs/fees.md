@@ -10,28 +10,46 @@ You pay your provider as you always do, with your own key. Apostille adds a smal
 | | Launch setting |
 |---|---|
 | Fee per sealed call | 0.00005 SOL. A tab keeps the fee it opened with: a later cut reaches it, a rise does not |
-| Tab deposit | 0.001 to 100 SOL, with a daily cap you choose when you open it |
+| Tab deposit | 0.001 to 100 SOL, with a daily cap you choose when you open it and can change later |
 | Free for holders | 2,000 calls per owner per day on the one tab the owner points at, with 1,000,000 $APOSTILLE in the owner's token account |
 | Split of each fee | 55% operations, 15% witnesses, 20% Fidelity Fund, 10% treasury |
-| One settle | moves at most 1 SOL, and never more than the daily cap has left |
+| Daily cap | taken when a notary reserves: no notary can reserve more of a tab in a day than its cap |
+| One notary | holds at most 500 calls' worth of a tab unspent |
+| One settle | moves at most 1 SOL, and never more than that notary's unspent reservation |
 | Leaving | any time: you ask, and after a notice window of 9,000 slots everything left returns to you; a final settle may land inside the window |
 
 Every parameter has a hard cap in the program. Every leaf in the log names its tab, so a tab owner can recount every fee.
 
 ## Reservations
 
-A notary serves paid calls only inside the part of your deposit it has **reserved** on chain, and a settle never moves more than that notary's unspent reservation. Several notaries can serve one tab (up to four), each inside its own part, so two notaries can never spend the same lamports.
+A notary serves paid calls only inside the part of your deposit it has **reserved** on chain, and a settle never moves more than that notary's unspent reservation. Several notaries can serve one tab (up to four), each inside its own part, so two notaries can never spend the same lamports. The program bounds every reservation three ways: it fits in the deposit no other notary holds unspent, it keeps one notary's unspent part at 500 calls' worth or less, and it counts against the tab's **daily cap**. The cap is spent when a notary reserves, not when it settles: lowering the cap later limits only future reservations, never what is already reserved.
 
 Right after you open or top up a tab no reservation exists yet, and the first paid call answers `402` with the header `Apostille-Error: tab_reserve`. Nothing is sent to your provider. One transaction fixes it, and any payer may send it:
 
 1. `GET /reserve` on the gateway with your tab token returns the notary's signed reservation: the 131-byte reserve message on [The receipt, byte by byte](receipt.md).
 2. Send the program's `reserve` instruction with the Ed25519 check of that signature right before it. `npx github:liakh10/apostille tab reserve` and the SDK's `reservingFetch` do both steps.
 
-With the gateway's defaults one reservation covers about 200 calls and the next one is offered when about 50 are left; the settler posts it together with its settles, so after the first one you do nothing. `402 tab_empty` means the deposit is used up or held by other notaries: top up. Holder-exempt calls need no reservation.
+The gateway reserves in small steps: a quarter of the tab's free calls, at most 200 calls, and never more than the program accepts. The next step is offered when less than half a step of room is left; the settler posts it together with its settles, so after the first one you do nothing. Holder-exempt calls need no reservation.
+
+## When the gateway refuses
+
+A refusal comes before anything goes to your provider, with the reason in the `Apostille-Error` header, so repeating is always safe:
+
+| Status | `Apostille-Error` | Meaning | What to do |
+|---|---|---|---|
+| 402 | `tab_reserve` | this notary holds no unspent reservation on the tab | `GET /reserve`, send `reserve`, repeat |
+| 402 | `tab_daily_cap` | today's cap is already reserved | do not repeat today: it clears on the next day (216,000 slots), or the owner raises the cap |
+| 402 | `tab_empty` | the deposit is used up or held by other notaries | top up, then reserve |
+| 402 | `unsettled` | too many unsettled calls on the tab | wait for the settle on chain, then repeat |
+| 503 | `posting_lag` | the notary's batches are behind on chain; no new promise is made until they land | repeat after `Retry-After` seconds |
+| 503 | `notary_inactive`, `notary_status` | the notary is not active on chain, or its status cannot be read right now (the gateway re-reads it every few seconds) | repeat later, or use another notary's gateway |
+| 503 | `clock_stale` | no fresh slot reading | repeat in a few seconds |
+
+The SDK's `reservingFetch` does the reserve round and the waits for you, and `gatewayRefusal` names the action for the rest. When the notary's batches fall behind, calls that settle nothing on chain (x402, holder-exempt) are held back first and every sealed call a little later, so a notary never piles up promises it cannot post in time.
 
 ## Settles
 
-The notary signs a cumulative meter for your tab: paid calls, exempt calls, tokens and a running hash over the tab's leaves. Anyone may submit it. Paid calls are charged the tab's fee each, as many as fit in the deposit, the daily cap and the settle cap; the rest waits for a later settle. A replayed meter moves nothing, and a reopened tab starts a new generation, so an old meter cannot be used on it.
+The notary signs a cumulative meter for your tab: paid calls, exempt calls, tokens and a running hash over the tab's leaves. Anyone may submit it. Paid calls are charged the tab's fee each, as many as fit in the deposit, that notary's unspent reservation and the settle cap; the rest waits for a later settle. A replayed meter moves nothing, and a reopened tab starts a new generation, so an old meter cannot be used on it.
 
 Where a settled fee goes:
 

@@ -45,6 +45,7 @@
   <a href="#claude-code">Claude Code and Cursor</a>
   <a href="#tabs">Tabs and tokens</a>
   <a href="#reserve">The first paid call</a>
+  <a href="#refusals">Refusals</a>
   <a href="#sdk">Verify with the SDK</a>
   <a href="#cli">CLI</a>
   <a href="#mcp">MCP server</a>
@@ -114,7 +115,27 @@ npx github:liakh10/apostille wrap --payer fee-payer.json --rpc &lt;rpc&gt; -- &l
 
 const fetchWithReserve = reservingFetch({ gateway, tabToken, programId, domain, send: payerSender({ rpc: httpRpc(RPC), payerSecretKey }) });
 const client = new Anthropic({ baseURL: gateway, fetch: fetchWithReserve, defaultHeaders: { "Apostille-Tab": tabToken } });</code></pre></div>
-<p><code>reservingFetch</code> runs that round on a 402 <code>tab_reserve</code> and repeats the call once. <code>send</code> is any function that signs and sends instructions: a wallet adapter, web3.js, or <code>payerSender</code> with a fee-payer key. The fee payer only pays the transaction fee: use a small dedicated key. With the gateway's defaults one reservation covers about 200 calls and the next step is offered when about 50 are left; the settler posts it together with its settles, so in steady state you do nothing. <code>402 tab_empty</code> means the deposit is used up or held by other notaries: top up. Holder-exempt calls need no reservation.</p>
+<p><code>reservingFetch</code> runs that round on a 402 <code>tab_reserve</code> and repeats the call once. <code>send</code> is any function that signs and sends instructions: a wallet adapter, web3.js, or <code>payerSender</code> with a fee-payer key. The fee payer only pays the transaction fee: use a small dedicated key. The gateway reserves in small steps, a quarter of the tab's free calls and at most 200, and offers the next step when less than half a step is left; the settler posts it together with its settles, so in steady state you do nothing. One notary never holds more than 500 calls' worth of a tab unspent, and the tab's daily cap is taken at reservation. Holder-exempt calls need no reservation.</p>
+
+<h3 id="refusals">When the gateway refuses a call<a class="anchor" href="#refusals" aria-label="Link to this section">#</a></h3>
+<p>The gateway refuses before anything goes to the provider, and names the reason in the <code>Apostille-Error</code> response header. Nothing was sent upstream, so repeating is always safe; whether it helps depends on the reason:</p>
+<div class="table"><table>
+<thead><tr><th>Status</th><th><code>Apostille-Error</code></th><th>Meaning</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td>402</td><td><code>tab_reserve</code></td><td>this notary holds no unspent reservation on the tab</td><td><code>GET /reserve</code>, send <code>reserve</code>, repeat</td></tr>
+<tr><td>402</td><td><code>tab_daily_cap</code></td><td>today's cap is already reserved</td><td>do not repeat today: it clears on the next day (216,000 slots), or the owner raises the cap (<code>set_tab</code>)</td></tr>
+<tr><td>402</td><td><code>tab_empty</code></td><td>the deposit is used up or held by other notaries</td><td>top up, then reserve</td></tr>
+<tr><td>402</td><td><code>unsettled</code></td><td>too many unsettled calls on the tab</td><td>wait for the settle on chain (the settler posts it), then repeat</td></tr>
+<tr><td>503</td><td><code>posting_lag</code></td><td>the notary's batches are behind on chain; no new promise is made until they land</td><td>repeat after <code>Retry-After</code> seconds</td></tr>
+<tr><td>503</td><td><code>notary_inactive</code>, <code>notary_status</code></td><td>the notary is not active on chain, or its status cannot be read right now (re-read every 3 s)</td><td>repeat later; if it stays, use another notary's gateway</td></tr>
+<tr><td>503</td><td><code>clock_stale</code></td><td>no fresh slot reading</td><td>repeat in a few seconds</td></tr>
+</tbody></table></div>
+<p><code>reservingFetch</code> does exactly this: one reserve round for <code>tab_reserve</code>, a wait of <code>Retry-After</code> (or a short default) and up to two repeats for the 503s (<code>maxRetries</code>, <code>maxRetryWaitMs</code>), and no repeat at all for <code>tab_daily_cap</code> and the rest, which come back to your code. <code>gatewayRefusal(response)</code> returns <code>{ status, code, action, retryAfterMs }</code> with <code>action</code> one of <code>reserve</code>, <code>retry</code>, <code>wait_day</code>, <code>top_up</code>, <code>settle</code>, <code>fail</code>.</p>
+<div class="code" data-lang="ts"><span class="code-lang">ts</span><button class="code-copy" type="button">Copy</button><pre><code>import { reservingFetch, gatewayRefusal } from "@apostille-sol/sdk";
+
+const res = await reservingFetch({ gateway, tabToken, programId, domain, send })(url, init);
+const refusal = gatewayRefusal(res);          // null when the call went through
+if (refusal?.action === "wait_day") stopUntilTomorrow();</code></pre></div>
 <p>Fees, caps, settles and the split are on <a href="/docs/fees">Fees and tabs</a>.</p>
 
 <h2 id="sdk">Verify with the SDK<a class="anchor" href="#sdk" aria-label="Link to this section">#</a></h2>
@@ -182,7 +203,7 @@ require!(r.grade &gt;= 1 &amp;&amp; r.witnesses &gt;= 3 &amp;&amp; !r.notary_fau
 </tbody></table></div>
 <p><code>notary_status()</code>, with one account, the Notary PDA <code>["notary", key]</code>, returns <strong>NotaryStatus version 1</strong>, 79 bytes: <code>version</code> @0, <code>notary</code> @1, <code>index</code> @33, <code>grade</code> @35, <code>status</code> @36 (0 proposed, 1 active, 2 retired, 3 faulted), <code>faulted</code> @37, <code>fault_seq</code> @38, <code>fault_slot</code> @46, <code>fault_kind</code> @54 (1 omission, 2 late, 3 equivocation), <code>next_seq</code> @55, <code>activated_slot</code> @63, <code>retired_slot</code> @71. A receipt is void when <code>batch_seq &gt;= fault_seq</code>, and a fault proven later can only lower that line, so ask again whenever a later decision depends on an answer you accepted earlier.</p>
 <p>Checklist for consumers: hard-code the Apostille program id; check the return data's program id and version; later versions only append fields. Compare <code>request_commit</code> with the question you fixed and <code>model_reported_hash</code> with the model you require. Take the grade, the witness count and the faulted flag from the return data, never from the receipt you passed. Keep a nullifier if one receipt must not pay twice. In TypeScript the same bytes decode with <code>decodeVerifyResult</code> and <code>decodeNotaryStatus</code> from the SDK.</p>
-<p>Three open examples in the repository: a bounty that pays only the first sealed answer to its question, with a window in which anyone can show an earlier one (<code>program/programs/consumer</code>); an agent treasury that spends only on a sealed decision (<code>examples/programs/treasury</code>); and a question resolver that drops a sealed answer if its notary is faulted inside the challenge window (<code>examples/programs/resolver</code>).</p>
+<p>Three open examples in the repository. A bounty that pays only the first sealed answer to its question: the claimer opens its receipt (<code>submit</code>), anyone can show an earlier one in a window (<code>contest</code>), the earliest decides (<code>finish</code>), and the creator takes the prize back (<code>cancel</code>) if nobody answered by the deadline (<code>program/programs/consumer</code>). An agent treasury that spends only on a sealed decision (<code>examples/programs/treasury</code>). A question resolver that counts only published receipts, which anyone can open from the Register, lets a third party show an earlier one, records a cut stream as unclear, and drops an answer whose notary is faulted inside the challenge window (<code>examples/programs/resolver</code>).</p>
 
 <h2 id="api">Public API<a class="anchor" href="#api" aria-label="Link to this section">#</a></h2>
 <div class="table"><table>

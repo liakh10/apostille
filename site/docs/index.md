@@ -34,10 +34,12 @@ If a notary ever signs something the log contradicts, anyone can prove it to the
 | A caller swaps a receipt between contexts | misattribution | the receipt binds both commits; the caller reveals the salt and texts to prove content |
 | Dictionary attack on short prompts | privacy leak | a per-call salt held only by the caller |
 | Provider key exfiltration | the caller's key stolen | never persisted; an egress allow-list; measured code; no header logs |
-| Meter overbilling | a tab drained | a notary settles only inside its own reservation of the deposit; daily cap, a per-settle cap, itemised leaves per tab; a retired notary settles only for a short window; the owner leaves with a notice window |
+| Meter overbilling | a tab drained | a notary settles only inside its own reservation of the deposit, at most 500 calls' worth unspent; the daily cap is taken at reservation; a per-settle cap; itemised leaves per tab; a retired notary settles only for a short window; the owner leaves with a notice window |
+| One notary locks a tab's deposit | other notaries cannot serve the tab | reservations come in small steps (a quarter of the free calls), each notary's unspent part is capped at 500 calls, and a faulted or retired notary's part can be freed by anyone |
 | Self-dealing calls | inflated counters | every paid call costs a real fee and a provider bill; the paid and free counts are shown apart |
 | Witness free-riding or one owner running many witnesses | weak witnessing, a Grade A vouched by sock puppets | sample proofs; a bond per witness; a vouch counts only from a bonded witness of a minimum age, registered before the proposal, weighed by its bond with a cap; public vouches; until independent witnesses run, batches are witnessed by our own witnesses and the Witnesses page says so |
-| Empty batches posted to make witnesses pay fees | honest witnesses lose money | a batch with no witness budget is rate-limited by the program; `verify` returns each batch's witness budget |
+| Empty batches posted to make witnesses pay fees | honest witnesses lose money | a batch with no witness budget is rate-limited by the program (a full batch is exempt); `verify` returns each batch's witness budget |
+| A notary falls behind on posting | promises that turn into late faults | the gateway measures its posting lag and refuses new sealed calls (503 `posting_lag`, with Retry-After) before a promise could be broken; it re-reads its own status on chain every few seconds and stops at once when it is no longer active |
 | Spam on the gateway | an outage | per-tab rate limits, a cached public API, notary capacity planned ahead |
 | Abuse in published text | harmful content shown | publishing is opt-in, filtered, and a takedown keeps only the hash |
 | Admin key or upgrade authority | the program swapped | point 5; notice delays on notaries and measurements; the freeze plan |
