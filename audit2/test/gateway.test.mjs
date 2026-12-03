@@ -1,7 +1,7 @@
 // Audit 2 (independent second audit): off-chain proofs against the real gateway / log / batcher code, no validator.
 //   node --expose-gc --test --test-concurrency=1 --test-timeout=600000 audit2/test/gateway.test.mjs
-// Round 2 (after the fixes program c9fa9d5, gateway 8f14951, verifier c1d73d1 + its domain sync): every test replays the original
-// attack and asserts the fixed behaviour; the original numbers are in REPORT.md.
+// Rounds 2-3 (frozen interface: program bb32e86, gateway 0698675, verifier 8c62250): every test replays its original attack and
+// asserts the fixed behaviour; the original numbers are in REPORT.md.
 // A2-01  steady traffic: the posting lag stays bounded (no on-chain spacing; the batcher posts at the next step).
 // A2-06  x402: one X-PAYMENT sent twice at once is accepted once.
 // A2-08  a failed log write: retried; a persistent failure closes the batch short (durable prefix, signed head), nothing escapes.
@@ -50,26 +50,28 @@ const fields = after => ({
   after_blockhash: Buffer.alloc(32, 5), after_slot: BigInt(after), t_start_ms: 1, t_end_ms: 2, tab: Buffer.alloc(32), flags: 2,
 });
 
-/** A fake chain for the real Batcher with the program's post_batch rules at HEAD (c9fa9d5: seq == next_seq, size <= max_leaves, no
- *  spacing), applied in the slot the transaction lands in. `tooSoon` re-enables the old rule (for the record). */
-export function fakeChain(programId, domain, { batchSlots = 150n, maxLeaves = 4096, land = 0n, tooSoon = false } = {}) {
-  const st = { slot: 0n, next: 0n, last: 0n, posted: [] };
+/** A fake chain for the real Batcher with the program's post_batch rules at the frozen interface (bb32e86: seq == next_seq, size <=
+ *  max_leaves, and A2-18: a batch with no witness budget at most once per batch_slots / 2), applied in the slot the transaction lands
+ *  in. Nothing is settled in these runs, so every batch is budget-less. */
+export function fakeChain(programId, domain, { batchSlots = 150n, maxLeaves = 4096, land = 0n } = {}) {
+  const st = { slot: 0n, next: 0n, last: 0n, lastFree: 0n, posted: [] };
   return {
     st,
     program: { toBytes: () => programId },
     postBatchNeedsNotary: false,
     async domain() { return Uint8Array.from(domain); },
-    async notary() { return { status: 1, next_seq: st.next, last_post_slot: st.last, batch_log: 'log', grade: 0, activate_after_slot: 0n, measurement: null, max_merge_slots: 600n }; },
-    async config() { return { params: { batch_slots: batchSlots, max_leaves: maxLeaves } }; },
+    async notary() { return { status: 1, next_seq: st.next, last_post_slot: st.last, last_free_post_slot: st.lastFree, witness_accrued: 0n, batch_log: 'log', grade: 0, activate_after_slot: 0n, measurement: null, max_merge_slots: 600n }; },
+    async config() { return { params: { batch_slots: batchSlots, max_leaves: maxLeaves, cosign_k: 7 } }; },
+    async batchLog() { return { cosignSlot: () => null }; },
     async slot() { return st.slot; },
     postBatchIxs({ head }) { return [{ head }]; },
     async send(ixs) {
       const h = ixs[0].head;
       const at = st.slot + land;
       if (BigInt(h.seq) !== st.next) throw Object.assign(Error('BadSeq'), { code: 'BadSeq' });
-      if (tooSoon && st.next !== 0n && h.size !== maxLeaves && at < st.last + batchSlots) throw Object.assign(Error('TooSoon'), { code: 'TooSoon' });
+      if (st.lastFree !== 0n && at < st.lastFree + batchSlots / 2n) throw Object.assign(Error('FreeBatchTooSoon'), { code: 'FreeBatchTooSoon' });
       st.posted.push({ seq: st.next, slot: at, size: h.size });
-      st.next++; st.last = at;
+      st.next++; st.last = at; st.lastFree = at;
       return 'sig' + h.seq;
     },
   };
@@ -108,6 +110,35 @@ test('A2-01 fixed: under steady load the posting lag stays bounded (no on-chain 
   assert.ok(lags.length >= 120, 'every closed batch is posted');
   assert.ok(max <= 150 + Number(STEP + LAND) + 5, 'the lag stays within one batch window + one step + landing');
   assert.ok(lags.every(l => BigInt(l) <= MERGE), 'no batch is posted later than its first promise + max_merge_slots');
+});
+
+test('A2-23 NEW (side effect of the A2-18 fix): full budget-less batches are not exempt: above max_leaves per batch_slots / 2 the lag grows again', async () => {
+  // Scaled model of load above the limit: max_leaves 8 (launch 4,096), one call per slot, so a full batch closes every 8 slots while
+  // the program takes a budget-less batch every batch_slots / 2 = 75 slots. Launch values: 4,096 leaves per 75 slots = 54.6 calls
+  // per slot (~136 calls/s) of traffic that settles nothing between batches (x402, holder-exempt, or tabs below the settle threshold).
+  const dir = tmp('full');
+  const notary = await loadNotary({ grade: 'B', keyFile: keyFile(dir), programId: PROGRAM, domain: DOMAIN });
+  const log = new NotaryLog({ dir, notary, batchSlots: 150, maxLeaves: 8 });
+  const chain = fakeChain(notary.programId, notary.domain, { land: 2n, maxLeaves: 8 });
+  const batcher = new Batcher({ chain, store: new DirStore(dir), notary: notary.pubB58, payer: { publicKey: { toBase58: () => 'payer' } } });
+  const issues = new Map();
+  const S0 = 2_000_000n;
+  let late = null;
+  for (let s = S0; s < S0 + 2_400n && !late; s++) {
+    chain.st.slot = s;
+    const l = log.append(fields(s - 1n), { issueSlot: s });
+    await l.durable;
+    if (!issues.has(l.seq)) issues.set(l.seq, l.issueSlot);
+    if ((s - S0) % 3n === 0n) {
+      await log.settled();
+      const before = chain.st.posted.length;
+      await batcher.step();
+      for (const p of chain.st.posted.slice(before)) { p.lag = p.slot - issues.get(p.seq); if (p.lag > 600n) late = p; }
+    }
+  }
+  const lags = chain.st.posted.map(p => Number(p.lag));
+  console.log(`  A2-23: ${issues.size} full batches closed, ${lags.length} posted; lag ${lags.slice(0, 6).join(', ')} ... ${lags[lags.length - 1]}`);
+  assert.ok(late, 'a full batch is posted later than its first promise + max_merge_slots (600): provably late');
 });
 
 function approveTx({ payer, src, mint, delegate, amount, nonce = 7 }) {

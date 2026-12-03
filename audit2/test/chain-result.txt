@@ -1,53 +1,58 @@
-audit2 chain round 2 2026-12-02T12:16:36.541Z: 30/30
+audit2 chain round 3 2026-12-03T16:37:15.953Z: 41/41
 
 setup
-ok   init_config(domain): Config.domain = this cluster's genesis hash
-ok   test params: day 60 slots, exempt quota 2/day, retire_settle_slots 6
-ok   eight grade B notaries active, indexes 0..7
+ok   frozen interface build: config with the cluster domain, four grade B notaries active
 
-A2-02: re-pointing the Holder no longer bricks the meter
-ok   round-1 scenario: 12 sealed calls on tab A, 2 exempt + 10 paid
-ok   refresh_exempt by a third party: NotTabOwner (round 1: allowed)
-ok   settle of tab A goes through: the 10 paid calls charged (500000), the 2 exempt calls dropped (round 1: NotExempt for ever)
+A2-04/A2-16: per-notary reservations
+ok   a fresh tab: no paid call before the notary holds a reservation (402 tab_reserve; round 2: both notaries admitted the whole deposit)
+ok   race: both notaries sign a reservation of 12 calls (600,000) of the same 1,000,000 deposit
+ok   the second reservation of the race is refused on chain (NoAllowance): only 400,000 is free
+ok   each admits exactly its reservation: notary 0 12 calls, notary 1 8 calls = the 20-call deposit (round 2: 20 + 20)
+ok   replay of a landed cumulative reserve message: moves nothing
+ok   a lower cumulative reservation (rollback): MeterBackwards
+ok   a reserve message of another tab generation: WrongMessage
+ok   a reservation for notary 0 signed by another notary: WrongSigner
+ok   both settle in full: 20 sealed paid calls, 20 paid for (A2-04 fixed)
+ok   RESIDUAL A2-16: default step 200 calls: notary 2 reserved the whole 40-call deposit (2000000); notary 3 answers 402 tab_empty for this tab while notary 2 is active
+ok   and notary 3 has nothing to offer (free 0): a tab of <= 200 calls (0.01 SOL) works on one notary only
+ok   free_meter inside the retired notary's settle window: refused (its reservation still backs its final settle)
+ok   after the window free_meter releases the retired notary's unspent reservation: notary 3 reserves 1950000 and serves the tab
+ok   reserve on a closing tab: TabClosing
+ok   and the gateway offers none once it reads the close request (tab_closing)
 
-A2-03: two days of exempt calls are clamped, paid calls settle
-ok   round-1 scenario: day 1 2 exempt, day 2 2 exempt + 3 paid
-ok   settle goes through: 3 paid charged, exempt clamped to today's 2 (2 dropped) (round 1: ExemptQuota for ever)
+A2-19 NEW: the owner lowers daily_cap after the calls and closes the tab
+ok   the settler settles at once (closing) with the notary's meter of 30 paid calls: the lowered cap lets 1 call through (settled 50000)
+ok   a second settle in the close window: nothing more today
+ok   close_tab returns the deposit less one call (+13522440 lamports incl. rent): 29 sealed paid calls were never charged, although fully reserved
 
-A2-04: one notary per tab (gateway); residual before the first settle
-ok   RESIDUAL: before any settle the tab's meters are empty, so notary 2 admitted 20 and notary 3 admitted 20 on a deposit worth 20
-ok   after notary 2's settle lands, notary 3's gateway refuses the tab (tab_other_notary)
-ok   still 40 sealed paid calls, 20 paid for: the fix holds only once a settle is on chain (the settler settles daily or at 2,000 calls)
+A2-17: the settler passes the Holder
+ok   two exempt calls need no reservation; the third (paid) call waits for one
+ok   the settler sent the notary's reserve, then settled: 2 exempt calls counted on the owner's quota, 1 paid call charged (round 2: exempt dropped)
 
-A2-05: free_meter, and the gateway refuses a tab another notary meters
-ok   notary 0's gateway refuses the tab (round 1: admitted calls it could never settle)
-ok   free_meter within retire_settle_slots: refused (its final settles may still land)
-ok   free_meter of an active notary: refused
-ok   free_meter after the window: the retired notary's slot is free
-ok   a fifth notary now settles the tab (round 1: MeterFull for ever)
-ok   NEW (availability): an open tab is refused by every notary but the one that settled it first, while that notary is active
+stable interface: VerifyResult version 2, NotaryStatus version 1
+ok   verify: 401 B, version 2; notary_status: 79 B, version 1, the retired notary 2 reads status 2; both are the Apostille program's return data
+ok   notary_status on an account that is not a Notary (a Tab of the same program): refused
+ok   bounty: another program in place of Apostille is refused before the CPI
 
-A2-07: a retired notary settles only within retire_settle_slots
-ok   retire_notary moves its unassigned witness accrual (75000) to the treasury
-ok   a final settle inside the window lands; its witness share goes to the treasury, not the pool
-ok   after retire_settle_slots the retired key settles nothing (round 1: charged 999 unserved calls)
+A2-20 NEW: bounty: a contest with the claimer's own receipt blocks its submit
+ok   the claimer's submit of the same (earliest, YES) receipt: NotEarlier
+ok   A2-21: the earlier NO sealed by notary 1 (its seq 1) cannot contest the later YES of notary 0 (its seq 0): same after_slot, per-notary seq decides
+ok   A2-21: a bounty nobody showed a receipt for cannot be finished (no cancel or expiry instruction exists): the escrow is locked until someone seals and shows a policy-meeting call
+ok   the bounty program has no cancel / expiry instruction
+ok   A2-20: bounty 0 pays the creator back: the first sealed answer, an exact YES opened by nobody else, never pays once anyone contests with it first
+ok   A2-21: bounty 1 pays the resampled YES (0.5 SOL)
+ok   finish twice: the bounty is closed, no second payout
 
-A2-09: a promise signed for another cluster is refused
-ok   prove_late with a promise signed for another cluster's domain: WrongMessage (round 1: notary faulted, bond taken)
-ok   notary 5 stays active with its bond
-ok   control: the same promise with this cluster's domain is (still) a fault: only the domain made the difference
+A2-22 NEW: resolver: only the caller can open an earlier answer
+ok   the earlier sealed answer (receipt 0) is on chain and verifies for anyone
+ok   a third party cannot submit it: without the caller's exact response bytes the commit does not open (Commit); there is no plaintext-free contest as in the bounty
+ok   finalize: the answer is frozen as YES although the earliest sealed answer was NO: whoever calls picks among its samples
+ok   final is final
 
-A2-11: batch_slots no longer gates post_batch
-ok   the next non-full batch posts at once under batch_slots 50 > max_merge_slots 8 (round 1: TooSoon, then faulted)
-
-R2-01: AP-26 without on-chain spacing: rapid batches split one witness budget, they draw nothing extra
-ok   6 batches in 5 slots: budgets 757500/0/0/0/0/0 sum to the accrued witness share 757500; no extra pool draw
-
-R2-02: the shipped Settler drops every exempt call (it passes no Holder account)
-ok   the settler settled the tab (daily): 1 paid call charged
-ok   NEW (Low): its 2 exempt calls were dropped: calls_exempt unchanged and the owner's on-chain daily quota never consumed
-
-A2-13 (disclosed, unchanged): wind-down vs a provable fault
-ok   the late promise of notary 2 is provable
-ok   close_notary still pays the bond (550000) to the ops payer
-ok   the proof is then impossible (unchanged; disclosed in CONTRACT §2)
+A2-18: budget-less batches are rate-limited; residuals; A2-11 reopened
+ok   a second batch with no witness budget right after the first: FreeBatchTooSoon (one per batch_slots / 2 = 8 slots) (round 2: 6 in 5 slots)
+ok   RESIDUAL: a full batch (max_leaves) with no budget is refused too: above max_leaves per batch_slots / 2 of exempt / x402 traffic the lag grows again (A2-01 shape, at 136 calls/s at launch values)
+ok   RESIDUAL: 3 batches in 6 slots (budget-less ones would need 24), each with a dust budget of 7,500 lamports (one settled call): no limit applies, a cosigner earns 7,500 / 7 = 1,071 lamports per 5,000-lamport cosign; the witness cosigns any budget > 0
+ok   under batch_slots 60 the next budget-less batch waits 30 slots; the notary promised within max_merge_slots = 12
+ok   A2-11 REOPENED: the honest notary 3 is faulted: Params::check lets batch_slots / 2 exceed a notary's max_merge_slots (launch: batch_slots up to 216,000 against 600)
+ok   A2-24 NEW: the faulted notary's gateway still admits tab calls (its status is read once, when it first sees itself active): it keeps sealing receipts that can never verify or settle

@@ -50,6 +50,93 @@ regression tests (each replays its round-1 attack and asserts the fix): `audit2/
   take the owner only.
 
 
+## Round 3 (frozen interface, 2026-12-03)
+Builds: program bb32e86 (quick build 12-03 17:09, newer than every program source), gateway 0698675, sdk 5de078d/4e5ecc7, verifier 8c62250,
+examples (resolver) 5de078d. Tests: `audit2/test/chain.mjs` (reserve flow through the gateway's own Meter and the log's Settler, the
+bounty and the resolver programs loaded next to `apostille`) and `audit2/test/gateway.test.mjs`; results at the end of this section.
+
+### Proofs moved to the new flow
+| id | status | evidence (round 3) |
+|---|---|---|
+| A2-04 | **fixed** (per-notary reservations: `reserve`, settle within `reserved - charged`) | two notaries race for a 20-call tab: both sign 12 calls, the second lands NoAllowance, re-offers 8; they admit exactly 12 + 8 and both settle in full (round 2: 20 + 20, 20 paid) |
+| A2-16 | **fixed for tabs above one reservation step; residual Low** | several notaries share a tab, and the settler frees retired/faulted notaries' slots (`freeMeters`). Residual: the default step is 200 calls (APOSTILLE_RESERVE_CALLS) capped by what is free, and a reservation is never released while its notary is active: a tab of <= 200 calls (0.01 SOL; the minimum deposit is 20 calls) is taken whole by the first notary, every other notary answers 402 `tab_empty` (chain: 40-call tab). Fix: reserve at most a share of the free deposit (e.g. min(step, free / 2)) and let a notary sign its reservation down to charged + unsettled when the tab goes quiet |
+| A2-17 | **fixed** (the settler passes `["holder", owner]`) | the real Settler: reserve sent, 2 exempt calls counted (`calls_exempt` +2, `used_today` 2), 1 paid charged |
+| A2-18 | **fixed in the program, two residuals** | a second budget-less batch right after the first: FreeBatchTooSoon. Residual (Info): any budget > 0 lifts the limit, so one settled call (7,500 lamports of witness share) before each batch still lets a notary post every slot, and a cosigner earns 1,071 lamports per 5,000-lamport cosign; the witness cosigns any budget > 0 (make it budget / cosign_k >= its fee). Side effect: A2-23 below |
+| A2-11 | **reopened (Low)** | the removed rule came back as `batch_slots / 2` for budget-less batches (most batches: budgets come only from settles). `Params::check` still bounds `batch_slots` (<= 216,000) apart from a notary's snapshotted `max_merge_slots` (600): chain: admin sets batch_slots 60 against max_merge 12, the next budget-less batch is FreeBatchTooSoon, the promise is proven late, the honest notary is faulted. Fix: require `batch_slots / 2 + margin < max_merge_slots` in `check`, or snapshot the spacing into the notary |
+
+Reserve review (no finding beyond the residual above): the cumulative message binds program, domain, tab, generation and amount and is
+checked against the notary's key (replay: NothingToSettle; rollback: MeterBackwards; other generation: WrongMessage; another notary's
+signature: WrongSigner; closing tab: TabClosing; more than the free deposit: NoAllowance). `Σ unspent <= deposit - settled` holds through
+settle, top-up and free_meter; free_meter and a retired notary's final settle are disjoint in time (inside the window free_meter is
+refused, after it settle is). GET /meter/:tab hands the signed offer to anyone only for tabs the gateway already served.
+
+### New in round 3
+- **A2-19 High: the owner lowers `daily_cap` after the calls and closes the tab; reserved calls are never charged.** `set_tab` lets the
+  owner set any `daily_cap >= fee_per_call` at any time; `settle` moves at most `daily_cap - spent_today`; the gateway checks the cap only
+  when it admits a call. After N unsettled paid calls (up to the settler's threshold, 2,000 = 0.1 SOL of fees per tab, any number of
+  tabs) the owner sends `set_tab(daily_cap = one call)` + `request_close` in one transaction: the settler's settle "at close" moves one
+  call, a second moves nothing, and `close_tab` returns the rest `close_delay` later. Chain: 30 sealed paid calls inside a full
+  reservation, 1 charged, deposit back less 50,000. Not new code (set_tab is from round 1), it became reachable once fees are actually
+  settled. Any tab owner, no token needed; with two notaries the cap is also overcommitted without set_tab (each admits up to the cap
+  left). Fix: take the cap at `reserve` time (a notary reserves at most what the day's cap leaves) and let `settle` inside a reservation
+  ignore a cap lowered later; or refuse `set_tab` below `spent_today + Σ unspent reservations` and apply a lower cap from the next day.
+- **A2-20 Medium (bounty): anyone voids the first sealed yes by contesting with it.** `take` replaces the deciding receipt only when the
+  new key is strictly smaller. `contest` needs the receipt and its proof only (public in the log), `submit` needs a staged request and
+  response first (two transactions, plaintext on chain before the submit). A stranger, or the creator, contests with the claimer's own
+  earliest receipt: it becomes the deciding one, unopened; the claimer's `submit` of the same receipt is NotEarlier; `finish` pays the
+  creator. Chain: bounty 0. Fix: an opened submit of the same key replaces an unopened entry (`key <= best` when `best_claimer` is
+  default), or contest may only show receipts strictly earlier than an opened one and never opens the window alone.
+- **A2-21 Low (bounty).** (a) Receipts of two notaries are ordered by `(after_slot, batch_seq, leaf_index)`, and batch_seq is each
+  notary's own counter: within one clock tick (the gateways read the slot every 2 s) a later call through a notary with a lower seq
+  ranks earlier, so one extra sample per notary is contest-proof (chain: the earlier NO of notary 1 cannot contest the later YES of
+  notary 0, which is paid). Use `(after_slot, leaf)` or refuse ties across notaries. (b) `finish` needs a shown receipt and there is no
+  cancel or expiry: a bounty whose policy nobody can meet (model retired, min_witnesses never reached) locks its escrow for good. Add a
+  creator reclaim after a deadline.
+- **A2-22 Medium (resolver example): "the earliest sealed answer wins" cannot be enforced.** `submit` needs the staged response, which
+  only the caller has (salted commit), and the resolver has no plaintext-free contest. The caller asks N times and opens only the answer
+  it wants; nobody can show the earlier ones. Chain: the earliest sealed answer is NO, the caller opens its second (YES), a third party's
+  attempt fails `Commit`, `finalize` freezes YES. For a market resolver the outcome is bought with calls at 0.00005 SOL each. Fix: count
+  only receipts with the `published` flag (plaintext in the Register, so anyone submits the earliest), or add the bounty's contest and
+  leave a question whose earliest answer stays unopened unresolved.
+- **A2-23 Low (side effect of the A2-18 fix): full budget-less batches are not exempt.** Round 1 exempted full batches from the spacing;
+  the new rule does not. Above `max_leaves` per `batch_slots / 2` (4,096 leaves per 75 slots, about 55 calls per slot or 136 calls/s at
+  launch values) of traffic that settles nothing between batches
+  (x402, exempt, tabs below the settle threshold) the batcher falls behind without bound and promises go late. Proof:
+  `gateway.test.mjs` A2-23 (scaled: max_leaves 8, a call per slot): lag 11, 81, 151, ... 641 > 600 after 10 posts; chain: a full batch is
+  FreeBatchTooSoon. Fix: exempt `size == max_leaves`, or have the gateway refuse calls (503) when the unposted backlog nears the limit.
+- **A2-24 Low (gateway): a faulted or retired notary's gateway keeps sealing.** `ChainTabSource.notaryIndex` reads the Notary account
+  until it once sees status active, then never again. After a fault the gateway still admits tab calls (chain: 3 of 3 after the fault),
+  signs promises for batches that can never be posted and receipts that never verify, answers `Apostille-Sealed: yes`, and takes x402
+  payments for them. Trust point 6 says calls fail closed. Fix: re-read the status every few seconds and refuse (503) unless active.
+- **Info.** The settler loops over every open tab each step (one RPC read and one gateway call per tab per second): with thousands of
+  tabs this is its own load problem; follow the gateway's "known" tabs instead. GET /meter/:tab signs two messages per unauthenticated
+  request.
+
+### Interface review (no finding)
+`verify` returns 401 bytes, version 2; `notary_status` 79 bytes, version 1; both as the Apostille program's return data (chain). The
+bounty checks the return data's program id and decodes the whole struct; the treasury and resolver check id, length and version, and the
+resolver compares `NotaryStatus.notary` with the recorded answer's notary, so another notary's status cannot be passed in.
+`notary_status` on a non-Notary account of the program fails (discriminator), a foreign program in place of Apostille is refused before
+the CPI. `finish` closes the bounty: no second payout.
+
+### Open after round 3
+High: A2-19. Medium: A2-20, A2-22 (examples). Low: A2-11 (reopened), A2-16 residual, A2-21, A2-23, A2-24. Info: A2-18 dust budget,
+A2-12 residual, A2-13 (disclosed). Everything else from rounds 1-2 stays fixed.
+
+### Results and the build they ran on
+- `audit2/test/chain.mjs`: **41/41, green twice on the frozen build** (program bb32e86 quick build of 17:09; runs of 18:14 and 18:37 local,
+  `chain-result.txt` is the second). Own validator on 50899/51900/50000/50100-50300, started only with fewer than 3 validators running,
+  stopped after each run (1 min 47 s of chain time each). A run in between scored 40/41 on a timing check of the test itself (the gateway
+  reads the tab at `confirmed` and saw a close request one slot late; the program had already refused the reserve with TabClosing): the
+  check now waits up to 3 s.
+- `audit2/test/gateway.test.mjs`: **8/8 twice** (A2-01, 06, 08, 10, 12, 14, 15 still fixed; A2-23 new).
+- **Heads-up, not a finding on a committed state:** at 18:40 the working tree's program changed again (uncommitted FZ-17: a notary's
+  unspent reservation is at most half of what the tab holds, `RESERVE_SHARE = 2`) and `program/target/quick` was rebuilt, so the
+  interface is not frozen on disk. A third run hit that build and stopped at the first reserve: the gateway 0698675 offers
+  min(200 calls, free), here 600,000 of a 1,000,000 tab, and the program now answers NoAllowance. FZ-17 closes the A2-16 residual, but it
+  must land together with a gateway whose offer respects the half rule (also when a tab runs low: unspent + step can exceed half of
+  what is left), or tabs loop on 402 `tab_reserve`. These proofs need one more run when that pair is committed.
+
 ## A2-01 High: batch posting lag grows without bound; honest notary slashed
 Where: lib.rs post_batch TooSoon (slot >= last_post_slot + batch_slots); gateway log.mjs closes a batch at firstIssueSlot + 150; batcher posts non-full batches only at due, steps every 2 s.
 Problem: the gateway closes a batch every 150 slots from its first issue slot; the program allows the next non-full batch 150 slots after the previous post's landing slot. A post never lands in the slot its step read, so under steady traffic the lag grows by (landing latency + step quantisation - close jitter) on every batch and never shrinks. Past 450 the batch lands after issue_slot + 600: prove_late (e.posted_slot > deadline) pays the bond to anyone.
