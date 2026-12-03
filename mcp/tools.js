@@ -203,13 +203,14 @@ async function sealCall(args, backend) {
     headers.authorization = `Bearer ${key}`;
     body = { model: args.model, max_tokens: maxTokens, messages: [...(args.system ? [{ role: "system", content: args.system }] : []), { role: "user", content: args.prompt }] };
   }
-  // a fresh or topped-up tab: on 402 tab_reserve, fetch the notary's signed reservation, send it with the fee payer, repeat once
-  let call = f;
+  // the gateway's refusals (it refuses before anything goes to the provider): a fresh or topped-up tab answers 402 tab_reserve
+  // (fetch the notary's signed reservation, send it with the fee payer, repeat once); a 503 "repeat later" waits Retry-After once
+  // when that is short; a used-up daily cap is never repeated
   const canReserve = cfg.tabToken && cfg.domain && (cfg.send || (cfg.payerFile && cfg.rpc));
-  if (canReserve) {
-    const send = cfg.send ?? sdk.payerSender({ rpc: sdk.httpRpc(cfg.rpc, f), payerSecretKey: readKeyFile(cfg.payerFile) });
-    call = sdk.reservingFetch({ gateway: g, tabToken: cfg.tabToken, domain: cfg.domain, programId: cfg.programId ?? undefined, send, fetch: f });
-  }
+  const send = canReserve ? cfg.send ?? sdk.payerSender({ rpc: sdk.httpRpc(cfg.rpc, f), payerSecretKey: readKeyFile(cfg.payerFile) }) : undefined;
+  const call = cfg.tabToken && cfg.domain
+    ? sdk.reservingFetch({ gateway: g, tabToken: cfg.tabToken, domain: cfg.domain, programId: cfg.programId ?? undefined, send, fetch: f, maxRetries: 1, maxRetryWaitMs: cfg.maxRetryWaitMs ?? 30_000, sleep: cfg.sleep })
+    : f;
   let res;
   try {
     res = await call(url, { method: "POST", headers, body: JSON.stringify(body) });
@@ -217,12 +218,19 @@ async function sealCall(args, backend) {
     if (canReserve && !(e instanceof TypeError)) throw new ToolError(`reserve failed: ${e.message}`);
     throw new ToolError(`gateway unreachable: ${e?.cause?.code ?? e.message}`);
   }
-  if (sdk.isTabReserve(res))
-    throw new ToolError(
-      canReserve
+  const refusal = sdk.gatewayRefusal(res);
+  if (refusal) {
+    const say = {
+      reserve: canReserve
         ? "the tab's reservation for this notary could not be placed (HTTP 402 tab_reserve after one reserve round): check the tab's free deposit"
         : "HTTP 402 tab_reserve: this notary holds no reservation on the tab yet. Run `npx github:liakh10/apostille tab reserve --payer <keypair> --rpc <url>` once after opening or topping up the tab, or set APOSTILLE_PAYER, APOSTILLE_RPC and APOSTILLE_DOMAIN on this server so it does it itself",
-    );
+      retry: `HTTP 503 ${refusal.code}: the gateway is not sealing calls right now (${refusal.code === "posting_lag" ? "its batches are behind on chain" : "its notary is not active on chain or its status cannot be read"}). Nothing was sent to the provider. Try again in about ${Math.ceil((refusal.retryAfterMs ?? 0) / 1000)} seconds`,
+      wait_day: "HTTP 402 tab_daily_cap: the tab's daily cap is used up. Do not repeat the call today: it clears on the next day (216,000 slots), or the tab owner raises the cap",
+      top_up: "HTTP 402 tab_empty: the tab's deposit is used up or held by other notaries. Top up the tab, then reserve again",
+      settle: "HTTP 402 unsettled: the tab has too many unsettled calls. They settle on chain shortly (the settler does it); try again after that",
+    }[refusal.action];
+    if (say) throw new ToolError(say);
+  }
   const h = sdk.readApostilleHeaders(res.headers);
   const text = await res.text();
   let j = null;

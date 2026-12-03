@@ -13,7 +13,7 @@ export const key = async (b) => {
 
 /** A stand-in gateway: 402 tab_reserve until `reserved` covers a call, GET /reserve signs the notary's cumulative reservation. */
 export async function fakeGateway({ notary, tab, generation = 77n, step = 10_000_000n, lie = null }) {
-  const state = { reserved: 0n, calls: 0, refused: 0, offers: 0, bodies: [] };
+  const state = { reserved: 0n, calls: 0, refused: 0, offers: 0, bodies: [], script: [], forced: 0 };
   const server = http.createServer(async (req, res) => {
     let body = "";
     for await (const c of req) body += c;
@@ -28,6 +28,12 @@ export async function fakeGateway({ notary, tab, generation = 77n, step = 10_000
       return json(200, lie ? lie(o) : o);
     }
     state.bodies.push(body);
+    // scripted refusals first: [{ status, code, retryAfter? }], one per request
+    const forced = state.script.shift();
+    if (forced) {
+      state.forced++;
+      return json(forced.status, { error: { message: `apostille: ${forced.code}`, type: "apostille_error", code: forced.code } }, { "apostille-error": forced.code, "apostille-sealed": "no", ...(forced.retryAfter ? { "retry-after": String(forced.retryAfter) } : {}) });
+    }
     if (state.reserved === 0n) {
       state.refused++;
       return json(402, { type: "error", error: { type: "api_error", message: "apostille: this notary holds no unspent reservation on the tab" } }, { "apostille-error": "tab_reserve", "apostille-sealed": "no" });

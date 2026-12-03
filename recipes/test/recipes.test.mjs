@@ -15,7 +15,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "..");
 const PY = path.join(root, ".venv", "bin", "python");
 const DUMMY = { ANTHROPIC_API_KEY: "sk-ant-recipe-dummy-0000000000", OPENAI_API_KEY: "sk-recipe-dummy-0000000000" };
-let up, rpc, g, client, token, freshTab, freshToken;
+let up, rpc, g, client, token, freshTab, freshToken, cappedToken;
 const sealed = []; // every id a recipe produced
 
 before(async () => {
@@ -35,6 +35,13 @@ before(async () => {
     [freshTab]: { session_key_hash: await sdk.sessionKeyHash(session2.publicKey), deposit: "1000000000", settled: "0", daily_cap: "500000000", opened_slot: "4000", meters: [noMeter, noMeter, noMeter, noMeter] },
   }));
   freshToken = await sdk.makeTabToken({ programId: PROGRAM_ID, domain: DOMAIN, tab: freshTab, expiresSlot: 10_000_000, sessionSecretKey: session2.seed });
+  // a third tab whose daily cap is used up: funded, nothing reserved, and nothing more can be reserved today
+  const session3 = await sdk.newSessionKey();
+  const cappedTab = sdk.encodeBase58(new Uint8Array(32).fill(0x5c));
+  const tabs = JSON.parse(fs.readFileSync(g.tabsFile, "utf8"));
+  tabs[cappedTab] = { session_key_hash: await sdk.sessionKeyHash(session3.publicKey), deposit: "1000000000", settled: "0", daily_cap: "0", opened_slot: "4000", meters: [noMeter, noMeter, noMeter, noMeter] };
+  fs.writeFileSync(g.tabsFile, JSON.stringify(tabs));
+  cappedToken = await sdk.makeTabToken({ programId: PROGRAM_ID, domain: DOMAIN, tab: cappedTab, expiresSlot: 10_000_000, sessionSecretKey: session3.seed });
   token = await sdk.makeTabToken({ programId: PROGRAM_ID, domain: DOMAIN, tab, expiresSlot: 10_000_000, sessionSecretKey: session.seed });
 });
 after(async () => {
@@ -199,6 +206,25 @@ test("recipe js/reserve.mjs: a fresh tab answers 402 tab_reserve; the notary's r
   } finally {
     await chain.close();
   }
+});
+
+test("refusals from the real gateway: a used-up daily cap answers 402 tab_daily_cap, reservingFetch does not repeat it or reserve", async () => {
+  const seen = up.seen.length;
+  let sends = 0, sleeps = 0, requests = 0;
+  const counting = async (input, init) => { requests++; return fetch(input, init); };
+  const f = sdk.reservingFetch({ gateway: g.url, tabToken: cappedToken, programId: PROGRAM_ID, domain: DOMAIN, fetch: counting, send: async () => { sends++; }, sleep: async () => { sleeps++; } });
+  const res = await f(`${g.url}/anthropic/v1/messages`, { method: "POST", headers: { "content-type": "application/json", "x-api-key": DUMMY.ANTHROPIC_API_KEY, "apostille-tab": cappedToken }, body: JSON.stringify({ model: "claude-haiku-5-5", max_tokens: 8, messages: [{ role: "user", content: "hi" }] }) });
+  assert.equal(res.status, 402);
+  assert.deepEqual(sdk.gatewayRefusal(res), { status: 402, code: "tab_daily_cap", action: "wait_day", retryAfterMs: null });
+  await res.arrayBuffer();
+  assert.deepEqual([requests, sends, sleeps], [1, 0, 0], "one request: no repeat, no reserve round, no wait");
+  assert.equal(up.seen.length, seen, "nothing was sent to the provider");
+  // the gateway makes no reserve offer for it either
+  const offer = await sdk.fetchReserveOffer({ gateway: g.url, tabToken: cappedToken });
+  assert.equal(offer.needed, false);
+  // every refusal the gateway can give carries the Apostille-Error header the SDK reads
+  const bad = await fetch(`${g.url}/anthropic/v1/messages`, { method: "POST", headers: { "content-type": "application/json", "apostille-tab": "not-a-token" }, body: "{}" });
+  assert.deepEqual([bad.status, sdk.gatewayRefusal(bad).action], [401, "fail"]);
 });
 
 test("MCP seal_call and verify_receipt against the real gateway", async () => {

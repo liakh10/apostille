@@ -167,3 +167,76 @@ test("the whole round over HTTP: gateway offer → payerSender → a chain that 
     await chain.close();
   }
 });
+
+test("gateway refusals: 503 posting_lag / notary_* wait Retry-After and repeat; 402 tab_daily_cap is never repeated", async () => {
+  const notary = await key(1), session = await key(2);
+  const tab = sdk.encodeBase58(new Uint8Array(32).fill(0x5a));
+  const token = await sdk.makeTabToken({ programId: PID, domain: DOMAIN, tab, expiresSlot: 10n ** 9n, sessionSecretKey: session.seed });
+  const g = await fakeGateway({ notary, tab });
+  g.state.reserved = 1n; // the tab is already reserved: only the scripted refusals matter
+  try {
+    const waits = [], retried = [];
+    let sends = 0;
+    const f = sdk.reservingFetch({ gateway: g.url, tabToken: token, domain: DOMAIN, send: async () => { sends++; }, sleep: async (ms) => { waits.push(ms); }, onRetry: (r, n) => retried.push([r.code, n]) });
+    const call = () => f(`${g.url}/anthropic/v1/messages`, { method: "POST", body: '{"n":1}' });
+
+    // posting lag with Retry-After 30, then the notary status unreadable (no header: the default), then served
+    g.state.script.push({ status: 503, code: "posting_lag", retryAfter: 30 }, { status: 503, code: "notary_status" });
+    let r = await call();
+    assert.equal(r.status, 200);
+    assert.deepEqual(waits, [30_000, 5_000]);
+    assert.deepEqual(retried, [["posting_lag", 1], ["notary_status", 2]]);
+    assert.equal(g.state.calls, 1);
+
+    // more 503s than maxRetries (2): the third comes back to the caller, classified
+    waits.length = 0;
+    g.state.script.push({ status: 503, code: "notary_inactive" }, { status: 503, code: "posting_lag", retryAfter: 15 }, { status: 503, code: "posting_lag", retryAfter: 15 });
+    r = await call();
+    assert.equal(r.status, 503);
+    assert.deepEqual(waits, [30_000, 15_000]);
+    assert.deepEqual(sdk.gatewayRefusal(r), { status: 503, code: "posting_lag", action: "retry", retryAfterMs: 15_000 });
+    assert.equal(g.state.script.length, 0);
+
+    // a wait longer than the caller accepts is not taken
+    waits.length = 0;
+    const impatient = sdk.reservingFetch({ gateway: g.url, tabToken: token, domain: DOMAIN, maxRetryWaitMs: 10_000, sleep: async (ms) => { waits.push(ms); } });
+    g.state.script.push({ status: 503, code: "posting_lag", retryAfter: 30 });
+    r = await impatient(`${g.url}/x`, { method: "POST", body: "{}" });
+    assert.equal(r.status, 503);
+    assert.deepEqual(waits, []);
+
+    // the daily cap: one request, no wait, no reserve round, the 402 comes back with the advice
+    waits.length = 0;
+    const before = { forced: g.state.forced, offers: g.state.offers };
+    g.state.script.push({ status: 402, code: "tab_daily_cap" });
+    r = await call();
+    assert.equal(r.status, 402);
+    assert.deepEqual(sdk.gatewayRefusal(r), { status: 402, code: "tab_daily_cap", action: "wait_day", retryAfterMs: null });
+    assert.deepEqual([g.state.forced - before.forced, g.state.offers - before.offers, waits.length, sends], [1, 0, 0, 0]);
+
+    // the other refusals are classified and passed through
+    for (const [status, code, action] of [[402, "tab_empty", "top_up"], [402, "unsettled", "settle"], [402, "tab_closing", "fail"], [402, "tab_meter_full", "fail"], [401, "tab_token", "fail"], [503, "something_new", "fail"]]) {
+      g.state.script.push({ status, code });
+      r = await call();
+      assert.equal(sdk.gatewayRefusal(r).action, action, code);
+      assert.equal(r.status, status);
+    }
+    assert.equal(waits.length, 0);
+    assert.equal(sdk.gatewayRefusal(new Response("{}", { status: 200, headers: { "apostille-error": "x" } })), null);
+    assert.equal(sdk.gatewayRefusal(new Response("{}", { status: 500 })), null, "a provider's own error is not a gateway refusal");
+
+    // a 503 and then a fresh tab: wait, then the reserve round, then the call
+    g.state.reserved = 0n;
+    g.state.script.push({ status: 503, code: "posting_lag", retryAfter: 1 });
+    const chainLike = sdk.reservingFetch({ gateway: g.url, tabToken: token, domain: DOMAIN, sleep: async () => {}, send: async (ixs) => { g.state.reserved = new DataView(ixs[1].data.buffer, ixs[1].data.byteOffset).getBigUint64(8, true); } });
+    r = await chainLike(`${g.url}/x`, { method: "POST", body: "{}" });
+    assert.equal(r.status, 200);
+    // without `send`, a 402 tab_reserve comes back as it is
+    g.state.reserved = 0n;
+    const noSend = sdk.reservingFetch({ gateway: g.url, tabToken: token, domain: DOMAIN });
+    r = await noSend(`${g.url}/x`, { method: "POST", body: "{}" });
+    assert.deepEqual([r.status, sdk.gatewayRefusal(r).action], [402, "reserve"]);
+  } finally {
+    await g.close();
+  }
+});

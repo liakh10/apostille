@@ -175,6 +175,34 @@ test("seal_call on a fresh tab: 402 tab_reserve → the notary's reservation is 
     r = await call(cfg);
     assert.equal(r.isError, false);
     assert.equal(chain.state.sent, 1, "no second reserve while the notary holds enough");
+    // 503 posting_lag with a short Retry-After: one wait, then the answer; nothing is reserved again
+    const waits = [];
+    const patient = { ...cfg, sleep: async (ms) => { waits.push(ms); } };
+    g.state.script.push({ status: 503, code: "posting_lag", retryAfter: 15 });
+    r = await call(patient);
+    assert.equal(r.isError, false, r.content[0].text);
+    assert.deepEqual(waits, [15_000]);
+    // still behind after the one wait: the tool says when to come back
+    g.state.script.push({ status: 503, code: "posting_lag", retryAfter: 30 }, { status: 503, code: "posting_lag", retryAfter: 30 });
+    r = await call(patient);
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /HTTP 503 posting_lag: .* Nothing was sent to the provider\. Try again in about 30 seconds/);
+    g.state.script.push({ status: 503, code: "notary_inactive" }, { status: 503, code: "notary_inactive" });
+    r = await call(patient);
+    assert.match(r.content[0].text, /HTTP 503 notary_inactive: .* notary is not active on chain/);
+    // the daily cap: no wait, no repeat, no reserve; the tool says not to repeat today
+    waits.length = 0;
+    const forcedBefore = g.state.forced;
+    g.state.script.push({ status: 402, code: "tab_daily_cap" });
+    r = await call(patient);
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /HTTP 402 tab_daily_cap: .* Do not repeat the call today/);
+    assert.deepEqual([g.state.forced - forcedBefore, waits.length, chain.state.sent], [1, 0, 1]);
+    g.state.script.push({ status: 402, code: "tab_empty" });
+    assert.match((await call(patient)).content[0].text, /HTTP 402 tab_empty: .* Top up the tab/);
+    g.state.script.push({ status: 402, code: "unsettled" });
+    assert.match((await call(patient)).content[0].text, /HTTP 402 unsettled/);
+
     // the wrong cluster: the offer does not verify, the tool says so, nothing is sent
     g.state.reserved = 0n;
     r = await call({ ...cfg, domain: sdk.MAINNET_DOMAIN });

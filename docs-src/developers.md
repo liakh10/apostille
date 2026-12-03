@@ -202,6 +202,33 @@ nothing. The MCP
 server does the same when `APOSTILLE_PAYER`, `APOSTILLE_RPC` and `APOSTILLE_DOMAIN` are set. `402 tab_empty` means the deposit is
 used up or held by other notaries: top up.
 
+### When the gateway refuses a call
+
+The gateway refuses before anything goes to the provider, and names the reason in the `Apostille-Error` response header. Nothing was
+sent upstream, so repeating is always safe; whether it helps depends on the reason:
+
+| Status | `Apostille-Error` | Meaning | What to do |
+|---|---|---|---|
+| 402 | `tab_reserve` | this notary holds no unspent reservation on the tab | `GET /reserve`, send `reserve`, repeat (above) |
+| 402 | `tab_daily_cap` | the tab's daily cap is used up, nothing more can be reserved today | **do not repeat today**: it clears on the next day (216,000 slots), or the owner raises the cap (`set_tab`) |
+| 402 | `tab_empty` | the deposit is used up or held by other notaries | top up, then reserve |
+| 402 | `unsettled` | too many unsettled calls on the tab | wait for the settle on chain (the settler posts it), then repeat |
+| 503 | `posting_lag` | the notary's batches are behind on chain; no new promise is made until they land | repeat after `Retry-After` seconds |
+| 503 | `notary_inactive`, `notary_status` | the notary is not active on chain, or its status cannot be read right now | repeat later; if it stays, use another notary's gateway |
+| 503 | `clock_stale` | no fresh slot reading | repeat in a few seconds |
+
+`reservingFetch` does exactly this: one reserve round for `tab_reserve`, a wait of `Retry-After` (or a short default) and up to two
+repeats for the 503s (`maxRetries`, `maxRetryWaitMs`), and no repeat at all for `tab_daily_cap` and the rest, which come back to your
+code. `gatewayRefusal(response)` returns `{ status, code, action, retryAfterMs }` with `action` one of `reserve`, `retry`, `wait_day`,
+`top_up`, `settle`, `fail`.
+
+```js
+import { reservingFetch, gatewayRefusal } from "@apostille-sol/sdk";
+const res = await reservingFetch({ gateway, tabToken, programId, domain, send })(url, init);
+const refusal = gatewayRefusal(res);          // null when the call went through
+if (refusal?.action === "wait_day") stopUntilTomorrow();
+```
+
 ### Token bytes
 
 Token bytes: `base64url(tab ‖ session_pubkey ‖ u64 expires_slot ‖ signature)`, the signature over

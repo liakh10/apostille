@@ -3,7 +3,9 @@
  * has reserved of the tab's deposit on chain. After opening or topping up a tab, ask the gateway for the notary's signed reservation
  * (`GET /reserve` with the tab token) and submit `reserve` (any payer). Until then a paid call answers 402 `tab_reserve`.
  *   ensureReserve(...)   one round: fetch the offer, check it, send it
- *   reservingFetch(...)  a fetch for any SDK that does that round on a 402 tab_reserve and repeats the call once
+ *   reservingFetch(...)  a fetch for any SDK that does that round on a 402 tab_reserve and repeats the call once, waits out the
+ *                        gateway's 503 "repeat later" answers, and never repeats a 402 tab_daily_cap
+ *   gatewayRefusal(res)  what a refusal means and what to do about it
  */
 import { ed25519Verify, toHex } from "./bytes.js";
 import { toAddressBytes } from "./base58.js";
@@ -63,28 +65,78 @@ export async function ensureReserve(opts) {
 export function isTabReserve(res) {
     return res.status === 402 && res.headers.get("apostille-error") === "tab_reserve";
 }
+const RETRY_DEFAULT_MS = { posting_lag: 15_000, notary_inactive: 30_000, notary_status: 5_000, clock_stale: 5_000 };
+/** Classify a response: null when it is not a gateway refusal (no `Apostille-Error` header, or a 2xx). */
+export function gatewayRefusal(res) {
+    const code = res.headers.get("apostille-error");
+    if (!code || (res.status >= 200 && res.status < 300))
+        return null;
+    let action = "fail";
+    let retryAfterMs = null;
+    if (res.status === 402 && code === "tab_reserve")
+        action = "reserve";
+    else if (res.status === 402 && code === "tab_daily_cap")
+        action = "wait_day";
+    else if (res.status === 402 && code === "tab_empty")
+        action = "top_up";
+    else if (res.status === 402 && code === "unsettled")
+        action = "settle";
+    else if (res.status === 503 && code in RETRY_DEFAULT_MS) {
+        action = "retry";
+        const ra = Number(res.headers.get("retry-after"));
+        retryAfterMs = Number.isFinite(ra) && ra > 0 ? ra * 1000 : RETRY_DEFAULT_MS[code];
+    }
+    return { status: res.status, code, action, retryAfterMs };
+}
 /**
- * A fetch for any SDK that accepts one (Anthropic, OpenAI, Vercel AI SDK, LangChain): when the gateway answers 402 tab_reserve, it
- * runs ensureReserve once and repeats the call once. Nothing was sent to the provider on the refused attempt (the gateway refuses
- * before the upstream call), so the repeat is the first real call. Concurrent refusals share one reserve round.
+ * A fetch for any SDK that accepts one (Anthropic, OpenAI, Vercel AI SDK, LangChain) that handles the gateway's refusals:
+ *  - 402 tab_reserve: one reserve round (ensureReserve), then the call once more; concurrent refusals share one round;
+ *  - 503 posting_lag / notary_inactive / notary_status / clock_stale: waits what `Retry-After` says (or a default) and repeats, at
+ *    most `maxRetries` times; a wait longer than `maxRetryWaitMs` is not taken and the 503 comes back;
+ *  - 402 tab_daily_cap (and every other refusal): comes back untouched. A daily cap does not clear before the next day, so nothing
+ *    here repeats it; check `gatewayRefusal(response)`.
+ * Nothing was sent to the provider on a refused attempt (the gateway refuses before the upstream call), so a repeat is the first
+ * real call.
  */
 export function reservingFetch(opts) {
     const base = opts.fetch ?? fetch;
+    const maxRetries = opts.maxRetries ?? 2;
+    const maxWait = opts.maxRetryWaitMs ?? 60_000;
+    const sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     let round = null;
-    return (async (input, init) => {
-        const replay = typeof Request !== "undefined" && input instanceof Request ? input.clone() : input;
-        const res = await base(input, init);
-        if (!isTabReserve(res))
-            return res;
+    const again = (input) => (typeof Request !== "undefined" && input instanceof Request ? input.clone() : input);
+    const drop = async (res) => {
         try {
             await res.arrayBuffer(); // free the refused response
         }
         catch { }
-        round ??= ensureReserve({ ...opts, fetch: base }).finally(() => {
-            round = null;
-        });
-        const r = await round;
-        opts.onReserve?.(r);
-        return base(replay, init);
+    };
+    return (async (input, init) => {
+        let res = await base(again(input), init);
+        let reserved = false;
+        for (let retries = 0;;) {
+            const r = gatewayRefusal(res);
+            if (!r)
+                return res;
+            if (r.action === "reserve" && opts.send && !reserved) {
+                reserved = true;
+                await drop(res);
+                const send = opts.send;
+                round ??= ensureReserve({ ...opts, send, fetch: base }).finally(() => {
+                    round = null;
+                });
+                const done = await round; // awaited on its own line: `opts.onReserve?.(await round)` would skip the wait when no callback is set
+                opts.onReserve?.(done);
+            }
+            else if (r.action === "retry" && retries < maxRetries && (r.retryAfterMs ?? 0) <= maxWait) {
+                retries++;
+                await drop(res);
+                opts.onRetry?.(r, retries);
+                await sleep(r.retryAfterMs ?? 0);
+            }
+            else
+                return res; // tab_daily_cap, tab_empty, unsettled, a second tab_reserve, retries used up: the caller decides
+            res = await base(again(input), init);
+        }
     });
 }

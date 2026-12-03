@@ -3,7 +3,9 @@
 // gateway answers 402 with the header `Apostille-Error: tab_reserve` and sends nothing to the provider. The fix is one transaction that
 // any payer may send: the notary's signed reservation from `GET /reserve`. Two ways:
 //   up front   npx github:liakh10/apostille tab reserve --payer fee-payer.json --rpc <rpc>      (or `apostille wrap --payer … --rpc … -- <command>`)
-//   in code    reservingFetch: on a 402 tab_reserve it fetches the offer, checks it, sends it, and repeats the call once (below)
+//   in code    reservingFetch: on a 402 tab_reserve it fetches the offer, checks it, sends it, and repeats the call once (below).
+//              The same fetch waits out the gateway's 503 "repeat later" answers (posting_lag with Retry-After, notary_inactive,
+//              notary_status) and never repeats a 402 tab_daily_cap (that clears on the next day); see gatewayRefusal(response).
 // The fee payer only pays the transaction fee: use a small dedicated key, never a wallet that holds funds.
 import fs from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
