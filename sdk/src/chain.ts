@@ -71,13 +71,17 @@ export async function setTabIx(a: { owner: AddressLike; id: bigint | number; ses
   return ix("set_tab", { owner: a.owner, config, tab }, { session_key_hash: hash32(a.sessionKeyHash), daily_cap: BigInt(a.dailyCapLamports) }, programId);
 }
 
-/** Holder exemption: pass the owner's $APOSTILLE token account explicitly (no scans). */
-export async function refreshExemptIx(a: { payer: AddressLike; owner: AddressLike; id: bigint | number; tokenAccount: AddressLike; programId?: string }) {
+/**
+ * Holder exemption: pass the owner's $APOSTILLE token account explicitly (no scans). The program requires the tab owner to sign
+ * (audit2 A2-03): the IDL's `payer` account IS the owner, so `payer` defaults to `owner` and any other payer is refused here.
+ */
+export async function refreshExemptIx(a: { owner: AddressLike; id: bigint | number; tokenAccount: AddressLike; payer?: AddressLike; programId?: string }) {
+  if (a.payer !== undefined && toAddress(a.payer) !== toAddress(a.owner)) throw new Error("refresh_exempt: the tab owner signs and pays (A2-03); a separate payer always fails on chain");
   const programId = a.programId ?? PROGRAM_ID;
   const [config] = await configAddress(programId);
   const [tab] = await tabAddress(a.owner, a.id, programId);
   const [holder] = await holderAddress(a.owner, programId);
-  return ix("refresh_exempt", { payer: a.payer, config, tab, holder, token_account: a.tokenAccount, system_program: SYSTEM_PROGRAM_ID }, {}, programId);
+  return ix("refresh_exempt", { payer: a.owner, config, tab, holder, token_account: a.tokenAccount, system_program: SYSTEM_PROGRAM_ID }, {}, programId);
 }
 
 export async function requestCloseIx(a: { owner: AddressLike; id: bigint | number; programId?: string }) {

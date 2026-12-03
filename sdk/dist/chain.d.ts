@@ -45,12 +45,15 @@ export declare function setTabIx(a: {
     dailyCapLamports: bigint | number;
     programId?: string;
 }): Promise<Instruction>;
-/** Holder exemption: pass the owner's $APOSTILLE token account explicitly (no scans). */
+/**
+ * Holder exemption: pass the owner's $APOSTILLE token account explicitly (no scans). The program requires the tab owner to sign
+ * (audit2 A2-03): the IDL's `payer` account IS the owner, so `payer` defaults to `owner` and any other payer is refused here.
+ */
 export declare function refreshExemptIx(a: {
-    payer: AddressLike;
     owner: AddressLike;
     id: bigint | number;
     tokenAccount: AddressLike;
+    payer?: AddressLike;
     programId?: string;
 }): Promise<Instruction>;
 export declare function requestCloseIx(a: {

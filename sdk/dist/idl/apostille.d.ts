@@ -1116,6 +1116,8 @@ export declare const APOSTILLE_IDL: {
             readonly writable: true;
             readonly signer: true;
         }, {
+            readonly name: "owner_account";
+        }, {
             readonly name: "config";
             readonly writable: true;
             readonly pda: {

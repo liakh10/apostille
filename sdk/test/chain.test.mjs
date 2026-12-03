@@ -31,8 +31,12 @@ test("tab PDA and open_tab instruction match the program", async () => {
   }
   const s = await sdk.setTabIx({ owner: V.keys.tab_owner.public_b58, id: 0, sessionKeyHash: "00".repeat(32), dailyCapLamports: 1 });
   assert.equal(s.data.length, 8 + 32 + 8);
-  const h = await sdk.refreshExemptIx({ payer: V.keys.tab_owner.public_b58, owner: V.keys.tab_owner.public_b58, id: 0, tokenAccount: V.keys.notary.public_b58 });
+  const h = await sdk.refreshExemptIx({ owner: V.keys.tab_owner.public_b58, id: 0, tokenAccount: V.keys.notary.public_b58 });
   assert.equal(h.keys.length, 6);
+  assert.deepEqual(h.keys[0], { pubkey: V.keys.tab_owner.public_b58, isSigner: true, isWritable: true }, "the owner signs (A2-03)");
+  assert.equal(h.keys[4].pubkey, V.keys.notary.public_b58);
+  assert.deepEqual((await sdk.refreshExemptIx({ owner: V.keys.tab_owner.public_b58, payer: V.keys.tab_owner.public_b58, id: 0, tokenAccount: V.keys.notary.public_b58 })).keys, h.keys);
+  await assert.rejects(sdk.refreshExemptIx({ owner: V.keys.tab_owner.public_b58, payer: V.keys.notary.public_b58, id: 0, tokenAccount: V.keys.notary.public_b58 }), /owner signs/);
 });
 
 test("verifyOnChain: registered grade, ring root, cosigns, faulted notary", async () => {

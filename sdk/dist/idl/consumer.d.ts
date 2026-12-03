@@ -44,17 +44,10 @@ export declare const CONSUMER_IDL: {
             };
         }];
     }, {
-        readonly name: "claim";
-        readonly docs: readonly ["Pays the escrow to `claimer` when the sealed answer meets the policy and its staged response (with the revealed `salt`)", "carries the verdict; the bounty's rent goes back to its creator, the stage's to the claimer."];
-        readonly discriminator: readonly [62, 198, 214, 193, 213, 159, 108, 210];
+        readonly name: "contest";
+        readonly docs: readonly ["Anyone shows an earlier receipt of the same question (receipt and proof, no plaintext): it becomes the deciding receipt, unopened,", "so it never pays."];
+        readonly discriminator: readonly [218, 11, 35, 94, 201, 156, 120, 251];
         readonly accounts: readonly [{
-            readonly name: "claimer";
-            readonly writable: true;
-            readonly signer: true;
-        }, {
-            readonly name: "tab";
-            readonly docs: readonly ["The Apostille tab the sealed call was paid from (its owner must be the claimer)."];
-        }, {
             readonly name: "bounty";
             readonly writable: true;
             readonly pda: {
@@ -63,32 +56,14 @@ export declare const CONSUMER_IDL: {
                     readonly value: readonly [98, 111, 117, 110, 116, 121];
                 }, {
                     readonly kind: "account";
-                    readonly path: "creator";
+                    readonly path: "bounty.creator";
+                    readonly account: "Bounty";
                 }, {
                     readonly kind: "account";
                     readonly path: "bounty.id";
                     readonly account: "Bounty";
                 }];
             };
-        }, {
-            readonly name: "stage";
-            readonly writable: true;
-            readonly pda: {
-                readonly seeds: readonly [{
-                    readonly kind: "const";
-                    readonly value: readonly [115, 116, 97, 103, 101];
-                }, {
-                    readonly kind: "account";
-                    readonly path: "claimer";
-                }, {
-                    readonly kind: "account";
-                    readonly path: "bounty";
-                }];
-            };
-        }, {
-            readonly name: "creator";
-            readonly writable: true;
-            readonly relations: readonly ["bounty"];
         }, {
             readonly name: "apostille";
             readonly address: "3JxefZgJaz6XTuzcZ9qvBQbBnBDTVWsebvtgANr9cuym";
@@ -121,15 +96,39 @@ export declare const CONSUMER_IDL: {
                     };
                 };
             };
-        }, {
-            readonly name: "salt";
-            readonly type: {
-                readonly array: readonly ["u8", 32];
-            };
         }];
     }, {
+        readonly name: "finish";
+        readonly docs: readonly ["After the window: the escrow to the claimer if the earliest receipt is an opened yes, else back to the creator. The bounty's", "rent goes back to the creator."];
+        readonly discriminator: readonly [67, 74, 170, 132, 125, 233, 182, 37];
+        readonly accounts: readonly [{
+            readonly name: "bounty";
+            readonly writable: true;
+            readonly pda: {
+                readonly seeds: readonly [{
+                    readonly kind: "const";
+                    readonly value: readonly [98, 111, 117, 110, 116, 121];
+                }, {
+                    readonly kind: "account";
+                    readonly path: "creator";
+                }, {
+                    readonly kind: "account";
+                    readonly path: "bounty.id";
+                    readonly account: "Bounty";
+                }];
+            };
+        }, {
+            readonly name: "creator";
+            readonly writable: true;
+            readonly relations: readonly ["bounty"];
+        }, {
+            readonly name: "payee";
+            readonly writable: true;
+        }];
+        readonly args: readonly [];
+    }, {
         readonly name: "open_bounty";
-        readonly docs: readonly ["`verdict`: the bytes the answer must contain (1..=32, e.g. `VERDICT: YES`), matched in the canonical response."];
+        readonly docs: readonly ["`verdict`: the exact first text field of a paying answer (1..=32 bytes, e.g. `YES`). `window_slots`: the challenge window, counted", "from the first receipt shown (set it above the notary's merge window so earlier calls are on chain in time)."];
         readonly discriminator: readonly [70, 22, 252, 7, 127, 88, 222, 198];
         readonly accounts: readonly [{
             readonly name: "creator";
@@ -177,12 +176,18 @@ export declare const CONSUMER_IDL: {
             readonly name: "verdict";
             readonly type: "bytes";
         }, {
+            readonly name: "require_temperature_zero";
+            readonly type: "bool";
+        }, {
+            readonly name: "window_slots";
+            readonly type: "u64";
+        }, {
             readonly name: "lamports";
             readonly type: "u64";
         }];
     }, {
         readonly name: "stage_open";
-        readonly docs: readonly ["A staging account for the canonical request and response of the call (request first; its rent comes back at claim)."];
+        readonly docs: readonly ["A staging account for the canonical request and response of the call (request first; its rent comes back at submit)."];
         readonly discriminator: readonly [41, 9, 126, 139, 3, 148, 177, 177];
         readonly accounts: readonly [{
             readonly name: "claimer";
@@ -233,6 +238,87 @@ export declare const CONSUMER_IDL: {
             readonly name: "bytes";
             readonly type: "bytes";
         }];
+    }, {
+        readonly name: "submit";
+        readonly docs: readonly ["The claimer (signer, its own tab paid the call) opens a receipt of the bounty's question: staged request and response with the", "revealed salt. It becomes the deciding receipt if it is the earliest shown so far; its verdict is read now."];
+        readonly discriminator: readonly [88, 166, 102, 181, 162, 127, 170, 48];
+        readonly accounts: readonly [{
+            readonly name: "claimer";
+            readonly writable: true;
+            readonly signer: true;
+        }, {
+            readonly name: "tab";
+            readonly docs: readonly ["The Apostille tab the sealed call was paid from (its owner must be the claimer)."];
+        }, {
+            readonly name: "bounty";
+            readonly writable: true;
+            readonly pda: {
+                readonly seeds: readonly [{
+                    readonly kind: "const";
+                    readonly value: readonly [98, 111, 117, 110, 116, 121];
+                }, {
+                    readonly kind: "account";
+                    readonly path: "bounty.creator";
+                    readonly account: "Bounty";
+                }, {
+                    readonly kind: "account";
+                    readonly path: "bounty.id";
+                    readonly account: "Bounty";
+                }];
+            };
+        }, {
+            readonly name: "stage";
+            readonly writable: true;
+            readonly pda: {
+                readonly seeds: readonly [{
+                    readonly kind: "const";
+                    readonly value: readonly [115, 116, 97, 103, 101];
+                }, {
+                    readonly kind: "account";
+                    readonly path: "claimer";
+                }, {
+                    readonly kind: "account";
+                    readonly path: "bounty";
+                }];
+            };
+        }, {
+            readonly name: "apostille";
+            readonly address: "3JxefZgJaz6XTuzcZ9qvBQbBnBDTVWsebvtgANr9cuym";
+        }, {
+            readonly name: "config";
+        }, {
+            readonly name: "notary";
+        }, {
+            readonly name: "batch_log";
+        }, {
+            readonly name: "epoch";
+            readonly optional: true;
+        }];
+        readonly args: readonly [{
+            readonly name: "receipt";
+            readonly type: "bytes";
+        }, {
+            readonly name: "proof";
+            readonly type: {
+                readonly vec: {
+                    readonly array: readonly ["u8", 32];
+                };
+            };
+        }, {
+            readonly name: "epoch_proof";
+            readonly type: {
+                readonly option: {
+                    readonly defined: {
+                        readonly name: "EpochProof";
+                    };
+                };
+            };
+        }, {
+            readonly name: "salt";
+            readonly type: {
+                readonly array: readonly ["u8", 32];
+            };
+        }];
     }];
     readonly accounts: readonly [{
         readonly name: "Bounty";
@@ -244,6 +330,12 @@ export declare const CONSUMER_IDL: {
     readonly events: readonly [{
         readonly name: "Checked";
         readonly discriminator: readonly [104, 222, 171, 109, 20, 227, 82, 102];
+    }, {
+        readonly name: "Finished";
+        readonly discriminator: readonly [234, 21, 140, 41, 107, 28, 68, 157];
+    }, {
+        readonly name: "Shown";
+        readonly discriminator: readonly [79, 213, 44, 56, 169, 167, 22, 7];
     }];
     readonly errors: readonly [{
         readonly code: 6000;
@@ -269,6 +361,22 @@ export declare const CONSUMER_IDL: {
         readonly code: 6005;
         readonly name: "BadStage";
         readonly msg: "stage size or write out of range";
+    }, {
+        readonly code: 6006;
+        readonly name: "WindowOver";
+        readonly msg: "the challenge window is over";
+    }, {
+        readonly code: 6007;
+        readonly name: "WindowOpen";
+        readonly msg: "the challenge window is still open";
+    }, {
+        readonly code: 6008;
+        readonly name: "NotEarlier";
+        readonly msg: "not earlier than the receipt already shown";
+    }, {
+        readonly code: 6009;
+        readonly name: "BeforeBounty";
+        readonly msg: "the receipt is older than the bounty";
     }];
     readonly types: readonly [{
         readonly name: "Bounty";
@@ -305,8 +413,42 @@ export declare const CONSUMER_IDL: {
                 readonly name: "verdict_len";
                 readonly type: "u8";
             }, {
+                readonly name: "require_temperature_zero";
+                readonly type: "bool";
+            }, {
+                readonly name: "window_slots";
+                readonly type: "u64";
+            }, {
+                readonly name: "opened_slot";
+                readonly type: "u64";
+            }, {
                 readonly name: "lamports";
                 readonly type: "u64";
+            }, {
+                readonly name: "shown";
+                readonly docs: readonly ["the deciding (earliest) receipt shown so far"];
+                readonly type: "bool";
+            }, {
+                readonly name: "first_shown_slot";
+                readonly type: "u64";
+            }, {
+                readonly name: "best_after_slot";
+                readonly type: "u64";
+            }, {
+                readonly name: "best_seq";
+                readonly type: "u64";
+            }, {
+                readonly name: "best_index";
+                readonly type: "u32";
+            }, {
+                readonly name: "best_notary";
+                readonly type: "pubkey";
+            }, {
+                readonly name: "best_yes";
+                readonly type: "bool";
+            }, {
+                readonly name: "best_claimer";
+                readonly type: "pubkey";
             }, {
                 readonly name: "bump";
                 readonly type: "u8";
@@ -370,6 +512,24 @@ export declare const CONSUMER_IDL: {
             }];
         };
     }, {
+        readonly name: "Finished";
+        readonly type: {
+            readonly kind: "struct";
+            readonly fields: readonly [{
+                readonly name: "bounty";
+                readonly type: "pubkey";
+            }, {
+                readonly name: "paid_to";
+                readonly type: "pubkey";
+            }, {
+                readonly name: "yes";
+                readonly type: "bool";
+            }, {
+                readonly name: "lamports";
+                readonly type: "u64";
+            }];
+        };
+    }, {
         readonly name: "Meter";
         readonly docs: readonly ["A notary's cumulative meter on a tab (CONTRACT §8): settles carry cumulative counts, so a replay moves nothing."];
         readonly type: {
@@ -390,6 +550,32 @@ export declare const CONSUMER_IDL: {
             }, {
                 readonly name: "tokens_out";
                 readonly type: "u64";
+            }];
+        };
+    }, {
+        readonly name: "Shown";
+        readonly type: {
+            readonly kind: "struct";
+            readonly fields: readonly [{
+                readonly name: "leaf";
+                readonly type: {
+                    readonly array: readonly ["u8", 32];
+                };
+            }, {
+                readonly name: "after_slot";
+                readonly type: "u64";
+            }, {
+                readonly name: "batch_seq";
+                readonly type: "u64";
+            }, {
+                readonly name: "leaf_index";
+                readonly type: "u32";
+            }, {
+                readonly name: "opened";
+                readonly type: "bool";
+            }, {
+                readonly name: "yes";
+                readonly type: "bool";
             }];
         };
     }, {
