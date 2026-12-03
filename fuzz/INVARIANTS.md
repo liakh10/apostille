@@ -1,7 +1,7 @@
 # Apostille invariants (fuzz)
 
 Three checkers, one list of ids:
-- `fuzz/props.mjs`: 52,500 seeded cases per run against the model in `fuzz/model/` (written from `CONTRACT.md` and the BOARD, not from
+- `fuzz/props.mjs`: 55,501 seeded cases per run (round 3 adds the `life` suite, 5,000) against the model in `fuzz/model/` (written from `CONTRACT.md` and the BOARD, not from
   code), each also run differentially through the other implementations: `program/lib/bytes.mjs` (the vectors' writer), `gateway/src`,
   `sdk/dist`, `log/lib`. Replay one case: `SEED=<seed> ONLY=<suite>:<index> node fuzz/props.mjs`.
 - `fuzz/vectors-check.mjs`: every byte of `program/test/vectors.json` recomputed by the model.
@@ -15,10 +15,12 @@ Findings are `FZ-NN` in `reports/fuzz.md`. Known open ones are listed in `props.
 - **K3** every field is committed: any single-field change changes the leaf. **K5** the boundary between the two model strings is too.
 - **K4** decoders refuse truncation, trailing bytes, a string over 64 bytes, invalid UTF-8, reserved flag bits, grade 3, version ≠ 1.
 - **K6** encoders refuse (never truncate or wrap) a 65-byte string, a u32/u64 overflow, a 31-byte key.
-- **K7** domain tags are prefix-free. **K8** no signed message (promise 135 B, head 140 B, settle 154 B) can parse as a Solana
-  transaction message.
-- **K9** promise binds program, notary, seq, index, leaf, issue slot; head binds program, notary, seq, size, root, after range; settle
-  binds program, tab, generation and the four counters. **K10** signers_hash binds the cosign order.
+- **K7** domain tags are prefix-free. **K8** no signed message (v2: promise 167 B, head 172 B, settle 186 B, reserve 131 B, tab token
+  message) can parse as a Solana transaction message.
+- **K9** (v2, A2-09) every signed message binds the program id and the cluster domain (Config.domain = genesis hash): promise binds
+  notary, seq, index, leaf, issue slot; head binds notary, seq, size, root, after range; settle binds tab, generation and the four
+  counters; reserve binds tab, generation and the cumulative amount. A message signed for another cluster never proves a fault, never
+  settles, never passes as a tab token. **K10** signers_hash binds the cosign order.
 
 ## Merkle (M), RFC 9162
 - **M1** recursive MTH = streamed fold. **M2** every inclusion proof verifies, length ≤ ⌈log2 n⌉.
@@ -30,7 +32,8 @@ Findings are `FZ-NN` in `reports/fuzz.md`. Known open ones are listed in `props.
 - **M5** nothing verifies in an empty tree. **M6** consistency proofs verify; mutated ones and wrong sizes are refused.
 
 ## Log, epochs, cosigns (E, W)
-- **E0** an honest notary's batches post; its complete epochs fold. Batches closer than batch_slots are refused unless full (`TooSoon`).
+- **E0** an honest notary's batches post; its complete epochs fold. batch_slots is not enforced on chain (A2-01, round 3: `TooSoon` gone);
+  a batch with a zero witness budget is refused sooner than batch_slots / 2 after the previous zero-budget batch (A2-18, `FreeBatchTooSoon`).
 - **E1 epoch proofs equal batch proofs**: a receipt verified through its epoch returns the same data as through the ring (leaf, grade,
   notary, seq, index, size, after/before slot, cosign count, witnessed, signers_hash, model hashes, commits, usage, tab, flags); only
   `signers`/`signers_bond`/`via_epoch` may differ (CONTRACT §2). Holds with `APOSTILLE-BATCH-2`; the superseded leaves (`BATCH-1`
@@ -131,8 +134,27 @@ Findings are `FZ-NN` in `reports/fuzz.md`. Known open ones are listed in `props.
   witness owners bond + earnings + rent, ops payers bond + ops earnings, epoch/holder payers their rents, the admin the notary, BatchLog
   and measurement rents (minus the run's fees), the dev the pools above what witnesses earned + pool and config rents (SPEC §14.11).
 
+## Round 3: audit 2 fixes (`fuzz/model/life.mjs` + `state.mjs`, props suite `life`, `drive2.mjs` on program 225f007)
+- **R1** (A2-04/A2-16) per tab, Σ unspent reservations (reserved − charged) ≤ deposit − settled; a reservation is taken only from what no
+  other notary holds unspent (`NoAllowance`), cumulative (`MeterBackwards`), signed by the notary for this tab generation, by an active
+  activated notary of the tab's grade, never on a closing tab. **R2** a settle never moves more than the settling notary's unspent
+  reservation; charged ≤ reserved. **R3** at most 4 meter slots per tab; on chain the slots and every counter (paid, exempt, reserved,
+  charged) equal the model; `free_meter` (A2-05) only for a faulted notary or a retired one after retire_settle_slots, and it empties the
+  slot (its unspent reservation released).
+- **X3** (A2-02/03) exempt calls never block: a settle admits min(new exempt, quota − used today) when the owner's Holder points at this
+  tab and was refreshed within a day, drops the rest (event `exempt_dropped`), and its paid part is charged as if there were no exempt
+  calls; Config.calls_exempt counts admitted calls only. **X4** refresh_exempt is signed and paid by the tab owner (a third party is
+  refused); the holder record's rent goes back to that owner.
+- **N1** (A2-07) a retired notary settles only within retire_settle_slots of retiring (slot ≤ retired + window), its witness share and
+  the accrual unassigned at retirement go to the treasury. **N2** (FZ-12) settle and draw_ops only by a notary that was activated.
+- **W4** (FZ-11) a witness owner must be a wallet (system account) at registration; (round 3) a recipient that turns hostile later (a
+  program deployed at its address, reassigned, data allocated) must still not block the one-run wind-down (Z1). **W5** (FZ-14) a witness
+  registered after a notary's proposal never vouches for it.
+
 ## Open points the model had to choose (OPEN(n) in `fuzz/model/*`)
 6 empty batches (refused) · 13/19 a batch posted after issue_slot + max_merge_slots counts as late (model; untested on chain) ·
 15/16 transport fields and assembled shapes (now CONTRACT §4) · 18 `draw_ops` per-day cap not modelled · 20 a retired notary
-settles only if it was activated · 21 a leaving witness neither vouches nor cosigns; vouches weigh at vouch time (a vouch of a witness
-that later leaves still counts: noted).
+settles only if it was activated (now CONTRACT, FZ-12) · 21 a leaving witness neither vouches nor cosigns; vouches weigh at vouch time (a vouch
+of a witness that later leaves still counts: now disclosed in CONTRACT §2) · 22 the retired settle window is slot ≤ retired +
+retire_settle_slots, free_meter after it (slot >) · 23 "registered after the proposal" (FZ-14) counts the proposal's own slot as after
+(registered < proposed to vouch) · 24 a reservation needs an active notary (a retired one admits no new calls).

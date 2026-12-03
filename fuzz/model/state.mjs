@@ -15,6 +15,9 @@ export const DEFAULTS = {
   maxSettle: 1_000_000_000n, faultBps: 1000n, faultCap: 10_000_000_000n, bondTarget: 2_000_000_000n, witnessBond: 0n,
   epochLeaf: 'batch2',            // CONTRACT §3; 'batch1' / 'epoch1' / 'raw' are the superseded drafts kept to show why E1 needs batch2
   lateIfPostedLate: true,         // OPEN(19): a batch posted after issue_slot + max_merge_slots is late too
+  batchSpacing: false,            // CONTRACT §2 (A2-01): batch_slots is for the gateway, not enforced on chain (TooSoon is gone)
+  freeBatchSpacing: true,         // CONTRACT §2 (A2-18): a zero-budget batch sooner than batch_slots / 2 after the previous one is refused
+  verifyBudget: true,             // CONTRACT §2 (A2-18): verify returns the batch's witness_budget
 };
 
 export const SPLIT_ORDER = ['ops', 'witness', 'fidelity', 'treasury'];
@@ -41,6 +44,7 @@ export class World {
   constructor(programId, params = {}) {
     this.pid = Buffer.from(programId);
     this.p = { ...DEFAULTS, ...params, split: { ...DEFAULTS.split, ...(params.split || {}) } };
+    this.domain = Buffer.from(params.domain ?? C.MAINNET_DOMAIN);   // CONTRACT §3 v2: Config.domain = the cluster genesis hash
     this.slot = 1000;
     this.notaries = new Map();   // hex(pub) → notary
     this.tabs = new Map();       // id → tab
@@ -79,12 +83,18 @@ export class World {
     if (!(size >= 1 && size <= this.p.maxLeaves)) return { ok: false, err: 'BadSize' };
     if (!(firstAfter <= lastAfter && lastAfter <= this.slot)) return { ok: false, err: 'BadAfterRange' };
     const prev = n.batches.get(seq - 1n);
-    if (prev && size < this.p.maxLeaves && this.slot < prev.slot + this.p.batchSlots) return { ok: false, err: 'TooSoon' };
+    if (this.p.batchSpacing && prev && size < this.p.maxLeaves && this.slot < prev.slot + this.p.batchSlots) return { ok: false, err: 'TooSoon' };
     const evict = seq - BigInt(this.p.ring);   // E3 / FoldFirst
     if (evict >= 0n && !n.epochs.has(evict / BigInt(this.p.epochBatches))) return { ok: false, err: 'FoldFirst' };
     // AP-26: the cosign entry seq % CRING is reused: the old batch's unearned budget returns to the accrual, then this batch takes it all
     const old = n.batches.get(seq - BigInt(this.p.cring));
-    if (old && old.budget !== undefined) { n.witnessAccrued += old.budget - old.paid; old.paid = old.budget; old.entryGone = true; }
+    const back = old && old.budget !== undefined && !old.entryGone ? old.budget - old.paid : 0n;
+    // A2-18: a batch nobody is paid to witness (zero budget) at most once per batch_slots / 2
+    if (this.p.freeBatchSpacing && n.witnessAccrued + back === 0n) {
+      if (n.lastFreePost != null && this.slot < n.lastFreePost + Math.floor(this.p.batchSlots / 2)) return { ok: false, err: 'FreeBatchTooSoon' };
+      n.lastFreePost = this.slot;
+    }
+    if (old && old.budget !== undefined && !old.entryGone) { n.witnessAccrued += back; old.paid = old.budget; old.entryGone = true; }
     const budget = n.witnessAccrued; n.witnessAccrued = 0n;
     n.batches.set(seq, { seq, root: Buffer.from(root), size, slot: this.slot, firstAfter, lastAfter, cosigns: [], budget, paid: 0n });
     n.nextSeq = seq + 1n;
@@ -153,6 +163,7 @@ export class World {
       version: 1, leaf: lh.toString('hex'), grade: n.grade, notary: n.pub.toString('hex'), notary_faulted: n.status === 'faulted',
       batch_seq: String(b.seq), leaf_index: r.leaf_index, batch_size: b.size, after_slot: String(r.after_slot), before_slot: String(b.slot),
       witnesses: b.cosigns.length, witnessed: b.cosigns.length >= this.p.witnessQuorum, signers_hash: sh.toString('hex'),
+      ...(this.p.verifyBudget ? { witness_budget: String(known ? (b.budget ?? 0n) : 0n) } : {}),   // A2-18: 0 when unknown
       signers: known ? b.cosigns.map(w => this.witnesses.get(w)?.index ?? -1) : null,
       signers_bond: String(!viaEpoch ? (b.bondSum ?? 0n) : 0n),   // CONTRACT §2 (67c97ae): from the ring entry, 0 through an epoch
       model_requested_hash: sha256(Buffer.from(String(r.model_requested))).toString('hex'), model_reported_hash: sha256(Buffer.from(String(r.model_reported))).toString('hex'),
@@ -211,7 +222,7 @@ export class World {
     this.faults.push({ kind, notary: n.pub.toString('hex'), seq: BigInt(seq), bounty, forfeited, fundBefore, fundAfter: this.pool.fidelity, wBondsBefore: wBonds, wBondsAfter: this.bonds.witness, slot: this.slot, prover });
     return { ok: true, bounty, forfeited, fundBefore, fundAfter: this.pool.fidelity };
   }
-  _promiseOk(n, p, sig) { return C.verifySig(n.pub, C.promiseMsg(this.pid, n.pub, p.seq, p.index, p.leaf, p.issueSlot), sig); }
+  _promiseOk(n, p, sig) { return C.verifySig(n.pub, C.promiseMsg(this.pid, this.domain, n.pub, p.seq, p.index, p.leaf, p.issueSlot), sig); }
 
   /** promise = { seq, index, leaf, issueSlot }; other = { leaf, proof } or null when the batch's size ≤ index */
   proveOmission(notaryPub, promise, sig, other, prover = 'x') {
@@ -243,8 +254,9 @@ export class World {
   proveEquivocation(notaryPub, a, sigA, b, sigB, prover = 'x') {
     const seq = BigInt(a.seq);
     const [n, e] = this._open(notaryPub, seq); if (e) return { ok: false, err: e };
-    const okHead = (h, s) => h && Buffer.from(h.programId).equals(this.pid) && Buffer.from(h.notary).equals(n.pub) &&
-      C.verifySig(n.pub, C.headMsg(h.programId, h.notary, h.seq, h.size, h.root, h.firstAfter ?? 0n, h.lastAfter ?? 0n), s);
+    // the program rebuilds the head from its own program id and domain: a head signed for another cluster never verifies (A2-09)
+    const okHead = (h, s) => h && Buffer.from(h.programId).equals(this.pid) && Buffer.from(h.domain ?? this.domain).equals(this.domain) && Buffer.from(h.notary).equals(n.pub) &&
+      C.verifySig(n.pub, C.headMsg(this.pid, this.domain, h.notary, h.seq, h.size, h.root, h.firstAfter ?? 0n, h.lastAfter ?? 0n), s);
     if (!okHead(a, sigA)) return { ok: false, err: 'BadHeadA' };
     const differ = (x, y) => !Buffer.from(x.root).equals(Buffer.from(y.root)) || Number(x.size) !== Number(y.size);
     if (b) {

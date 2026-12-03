@@ -19,10 +19,20 @@ const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 const b58 = s => { let x = 0n; for (const ch of s) x = x * 58n + BigInt(B58.indexOf(ch)); const out = []; while (x > 0n) { out.unshift(Number(x & 255n)); x >>= 8n; } for (const ch of s) { if (ch !== '1') break; out.unshift(0); } return Buffer.from(out); };
 const PID = H(V.program_id_hex);
 eq(b58(V.program_id), PID, 'program id b58');
+// CONTRACT §3 v2: the cluster domain (Config.domain = genesis hash); the vectors use mainnet-beta's
+const DOM = H(V.domain.hex);
+eq(b58(V.domain.genesis_b58), DOM, 'domain = genesis hash (b58 ↔ hex)'); eq(DOM, C.MAINNET_DOMAIN, 'domain = mainnet-beta genesis hash');
 
 // tags, layout, flags
-const tagMap = { leaf: 'LEAF', promise: 'PROMISE', head: 'HEAD', notary: 'NOTARY', tab: 'TAB', cosign: 'COSIGN', settle: 'SETTLE', batch: 'BATCH' };
-for (const [k, t] of Object.entries(V.tags)) { if (tagMap[k]) eq(Buffer.from(C.TAG[tagMap[k]]), H(t.hex), `tag ${k}`); else bad.push(`tag ${k} not in the model`); }
+const tagMap = { leaf: 'LEAF', promise: 'PROMISE', head: 'HEAD', notary: 'NOTARY', tab: 'TAB', cosign: 'COSIGN', settle: 'SETTLE', batch: 'BATCH', reserve: 'RESERVE' };
+const notes = [];
+for (const [k, t] of Object.entries(V.tags)) {
+  if (!tagMap[k]) { bad.push(`tag ${k} not in the model`); continue; }
+  // FZ-16 (documentation): the program's vectors (and CONTRACT §0's table) still name APOSTILLE-TAB-1, while CONTRACT §8 (gateway half),
+  // the gateway and the SDK sign tab tokens with APOSTILLE-TAB-2 ‖ program_id ‖ domain (A2-09). The program never reads a tab token.
+  if (k === 'tab' && t.ascii === 'APOSTILLE-TAB-1' && C.TAG.TAB === 'APOSTILLE-TAB-2') { n++; notes.push('FZ-16 tab tag: vectors APOSTILLE-TAB-1, CONTRACT §8 / gateway / SDK APOSTILLE-TAB-2 (known, not counted)'); continue; }
+  eq(Buffer.from(C.TAG[tagMap[k]]), H(t.hex), `tag ${k}`);
+}
 V.receipt_layout.forEach(([name, kind], i) => eq(C.LAYOUT[i]?.[0], name, `layout field ${i}`));
 eq(C.MIN_SIZE, V.receipt_fixed_length, 'receipt fixed length');
 eq(C.FLAG.RESERVED, V.flags.reserved_mask, 'reserved flag mask');
@@ -42,14 +52,14 @@ eq(M.mth(leaves), H(bt.root), 'batch root'); eq(leaves.length, bt.size, 'batch s
 (bt.proofs || []).forEach((p, i) => { const path = (p.path || p.proof || p).map(H); const idx = p.leaf_index ?? p.index ?? i; ok(M.verifyInclusion(leaves[idx], idx, leaves.length, path, M.mth(leaves)), `proof ${idx} verifies`); eq(Buffer.concat(M.inclusionPath(idx, leaves)), Buffer.concat(path), `proof ${idx} = model path`); });
 (bt.promises || []).forEach((p, i) => {
   const idx = p.leaf_index ?? p.index ?? i, issue = BigInt(p.issue_slot);
-  const msg = C.promiseMsg(PID, notary, bt.seq, idx, leaves[idx], issue);
-  eq(msg, H(p.msg), `promise ${idx} msg`); eq(msg.length, 135, 'promise length');
+  const msg = C.promiseMsg(PID, DOM, notary, bt.seq, idx, leaves[idx], issue);
+  eq(msg, H(p.msg), `promise ${idx} msg`); eq(msg.length, 167, 'promise length'); if (p.length !== undefined) eq(p.length, 167, 'promise length (vectors)');
   ok(C.verifySig(notary, msg, H(p.sig)), `promise ${idx} signature verifies under the model message`);
 });
 for (const k of ['head', 'conflicting_head']) {
   const h = bt[k]; if (!h) continue;
-  const msg = C.headMsg(PID, notary, bt.seq, h.size, H(h.root), BigInt(h.first_after_slot), BigInt(h.last_after_slot), 'gateway');
-  eq(msg, H(h.msg), `${k} msg`); ok(C.verifySig(notary, msg, H(h.sig)), `${k} signature verifies`);
+  const msg = C.headMsg(PID, DOM, notary, bt.seq, h.size, H(h.root), BigInt(h.first_after_slot), BigInt(h.last_after_slot));
+  eq(msg, H(h.msg), `${k} msg`); eq(msg.length, 172, `${k} length`); ok(C.verifySig(notary, msg, H(h.sig)), `${k} signature verifies`);
 }
 if (bt.head) eq(bt.head.root, bt.root, 'head root = batch root');
 
@@ -79,10 +89,20 @@ const split = Object.fromEntries(Object.entries(V.fee_split_bps).map(([k, v]) =>
 for (const [k, v] of Object.entries(DEFAULTS.split)) eq(v, split[k], `default split ${k}`);
 for (const f of V.fee_splits) { const s = splitFee(BigInt(f.amount), split); for (const k of ['ops', 'witness', 'fidelity', 'treasury']) eq(s[k], f[k], `split ${f.amount} ${k}`); }
 const st = V.settle;
-const sm = C.settleMsg(PID, b58(st.tab_b58), st.generation, st.paid_calls, st.exempt_calls, st.tokens_in, st.tokens_out, H(st.meter_root));
-eq(sm, H(st.msg), 'settle msg'); eq(sm.length, st.length, 'settle length');
+const sm = C.settleMsg(PID, DOM, b58(st.tab_b58), st.generation, st.paid_calls, st.exempt_calls, st.tokens_in, st.tokens_out, H(st.meter_root));
+eq(sm, H(st.msg), 'settle msg'); eq(sm.length, st.length, 'settle length'); eq(sm.length, 186, 'settle length 186');
 if (st.sig) ok(C.verifySig(notary, sm, H(st.sig)), 'settle signature verifies (notary key)');
+// A2-04 reservation (present once the program commits it)
+if (V.reserve) {
+  const rv = V.reserve, rm = C.reserveMsg(PID, DOM, b58(rv.tab_b58), rv.generation, rv.reserved);
+  eq(rm, H(rv.msg), 'reserve msg'); eq(rm.length, 131, 'reserve length 131'); eq(rv.length, 131, 'reserve length (vectors)');
+  if (rv.sig) ok(C.verifySig(notary, rm, H(rv.sig)), 'reserve signature verifies (notary key)');
+} else notes.push('no reserve vector in this file (A2-04 allowance not committed)');
+// the tab address and session key hash
+eq(pdaLike(V.tab), true, 'tab vector present');
+function pdaLike(t) { return !!(t && t.address_b58 && t.session_key_hash); }
 
-console.log(`program vectors vs fuzz model · ${n} comparisons · mismatches ${bad.length}`);
+console.log(`program vectors vs fuzz model · ${path.relative(process.cwd(), file)} · contract ${V.contract_version ?? '?'} · ${n} comparisons · mismatches ${bad.length}`);
+notes.forEach(l => console.log('note ' + l));
 bad.slice(0, 30).forEach(l => console.log('MISMATCH ' + l));
 process.exit(bad.length ? 1 : 0);

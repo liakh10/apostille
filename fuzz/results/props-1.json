@@ -1,62 +1,66 @@
 {
  "seed": "1",
  "scale": 1,
- "started": "2026-12-02T11:18:41.763Z",
+ "started": "2026-12-03T14:42:55.756Z",
  "plan": {
   "static": {
    "cases": 1,
-   "ms": 0
+   "ms": 1
   },
   "codec": {
    "cases": 10000,
-   "ms": 4963
+   "ms": 5848
   },
   "merkle": {
    "cases": 8000,
-   "ms": 126184
+   "ms": 190080
   },
   "consistency": {
    "cases": 2500,
-   "ms": 8489
+   "ms": 13122
   },
   "epoch": {
    "cases": 1200,
-   "ms": 5504
+   "ms": 5766
   },
   "faults": {
    "cases": 6000,
-   "ms": 55790
+   "ms": 60942
   },
   "walk": {
    "cases": 5000,
-   "ms": 19776
+   "ms": 20400
+  },
+  "life": {
+   "cases": 5000,
+   "ms": 23645
   },
   "token": {
    "cases": 800,
-   "ms": 1495
+   "ms": 2042
   },
   "canon": {
    "cases": 10000,
-   "ms": 2723
+   "ms": 3651
   },
   "stream": {
    "cases": 7000,
-   "ms": 31990
+   "ms": 35945
   }
  },
- "cases": 50501,
- "checks": 2613742,
+ "cases": 55501,
+ "checks": 2906316,
  "byInv": {
   "K7 tag prefix-free": {
-   "checks": 56,
+   "checks": 72,
    "failed": 0
   },
-  "K9 fixed lengths 135/140/154": {
+  "K9 fixed lengths 167/172/186/131 (v2 with the domain)": {
    "checks": 1,
    "failed": 0
   },
   "K8 signed message never a transaction message": {
-   "checks": 3,
+   "checks": 5,
    "failed": 0
   },
   "K2 fixed size": {
@@ -119,12 +123,32 @@
    "checks": 10000,
    "failed": 0
   },
-  "K9 promise binds program, notary, seq, index, issue slot": {
+  "K9 promise binds program, domain, notary, seq, index, issue slot": {
    "checks": 10000,
    "failed": 0
   },
   "K9 head length": {
    "checks": 10000,
+   "failed": 0
+  },
+  "K9 head binds the domain (A2-09)": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "K9 settle length and domain": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "K9 reserve binds program, domain, tab, generation, amount (A2-04)": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "K7 a reserve message never equals a settle prefix": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "K10 signers_hash binds the cosign order": {
+   "checks": 7490,
    "failed": 0
   },
   "D1 program-js encode = model": {
@@ -144,6 +168,10 @@
    "failed": 0
   },
   "D1 program-js settle = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 program-js reserve = model (A2-04)": {
    "checks": 10000,
    "failed": 0
   },
@@ -180,6 +208,10 @@
    "failed": 0
   },
   "D1 gateway head = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 gateway settle = model": {
    "checks": 10000,
    "failed": 0
   },
@@ -220,6 +252,10 @@
    "failed": 0
   },
   "D1 log head = model": {
+   "checks": 10000,
+   "failed": 0
+  },
+  "D1 log settle = model": {
    "checks": 10000,
    "failed": 0
   },
@@ -267,6 +303,10 @@
    "checks": 10000,
    "failed": 0
   },
+  "D1 sdk settle = model": {
+   "checks": 10000,
+   "failed": 0
+  },
   "D1 sdk batch leaf = CONTRACT BATCH-2": {
    "checks": 10000,
    "failed": 0
@@ -277,10 +317,6 @@
   },
   "D2 sdk decode refuses trailing bytes": {
    "checks": 10000,
-   "failed": 0
-  },
-  "K10 signers_hash binds the cosign order": {
-   "checks": 7526,
    "failed": 0
   },
   "M1 recursive root = streamed root": {
@@ -675,11 +711,11 @@
    "checks": 2483,
    "failed": 0
   },
-  "F1 no payout without a valid proof: omission with a neighbour leaf and its proof": {
-   "checks": 5506,
+  "F1 no payout without a valid proof: omission with the true leaf": {
+   "checks": 6000,
    "failed": 0
   },
-  "F1 no payout without a valid proof: equivocation: a promise signature replayed as a head": {
+  "F1 no payout without a valid proof: omission with a promise signed for another cluster (A2-09)": {
    "checks": 6000,
    "failed": 0
   },
@@ -687,15 +723,11 @@
    "checks": 6000,
    "failed": 0
   },
+  "F1 no payout without a valid proof: equivocation: a promise signature replayed as a head": {
+   "checks": 6000,
+   "failed": 0
+  },
   "F1 no payout without a valid proof: omission at index ≥ size, unsigned": {
-   "checks": 6000,
-   "failed": 0
-  },
-  "F1 no payout without a valid proof: equivocation: head signed for another program": {
-   "checks": 6000,
-   "failed": 0
-  },
-  "F1 no payout without a valid proof: equivocation with the honest head twice": {
    "checks": 6000,
    "failed": 0
   },
@@ -703,15 +735,31 @@
    "checks": 6000,
    "failed": 0
   },
-  "F1 no payout without a valid proof: equivocation: honest head vs chain": {
+  "F1 no payout without a valid proof: equivocation: head signed for another program": {
    "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: equivocation with a forged second head": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: equivocation with the honest head twice": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: equivocation: two heads signed for another cluster (A2-09)": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: late with the promise edited to a future seq": {
+   "checks": 6000,
+   "failed": 0
+  },
+  "F1 no payout without a valid proof: omission with a neighbour leaf and its proof": {
+   "checks": 5506,
    "failed": 0
   },
   "F1 no payout without a valid proof: omission with a forged leaf": {
-   "checks": 6000,
-   "failed": 0
-  },
-  "F1 no payout without a valid proof: omission with the true leaf": {
    "checks": 6000,
    "failed": 0
   },
@@ -723,7 +771,7 @@
    "checks": 6000,
    "failed": 0
   },
-  "F1 no payout without a valid proof: equivocation with a forged second head": {
+  "F1 no payout without a valid proof: equivocation: honest head vs chain": {
    "checks": 6000,
    "failed": 0
   },
@@ -731,7 +779,7 @@
    "checks": 6000,
    "failed": 0
   },
-  "F1 no payout without a valid proof: late on a batch posted in time": {
+  "F1 no payout without a valid proof: late with a promise signed for another cluster (A2-09)": {
    "checks": 6000,
    "failed": 0
   },
@@ -739,7 +787,7 @@
    "checks": 6000,
    "failed": 0
   },
-  "F1 no payout without a valid proof: late with the promise edited to a future seq": {
+  "F1 no payout without a valid proof: late on a batch posted in time": {
    "checks": 6000,
    "failed": 0
   },
@@ -747,8 +795,12 @@
    "checks": 6000,
    "failed": 0
   },
-  "F4 a valid proof is accepted: late-future-issue": {
-   "checks": 1026,
+  "F1 not late before max_merge_slots": {
+   "checks": 995,
+   "failed": 0
+  },
+  "F4 a valid proof is accepted: late": {
+   "checks": 995,
    "failed": 0
   },
   "F5 bounty = min(fault_cap, fund_before × fault_bps, forfeited)": {
@@ -756,7 +808,7 @@
    "failed": 0
   },
   "F6 fund never shrinks on a fault (AP-14)": {
-   "checks": 43673,
+   "checks": 43820,
    "failed": 0
   },
   "F2 the same proof is refused the second time": {
@@ -764,15 +816,15 @@
    "failed": 0
   },
   "F9 an earlier-seq proof on a faulted notary is accepted (AP-24)": {
-   "checks": 5230,
+   "checks": 5228,
    "failed": 0
   },
   "F9 it pays nothing more": {
-   "checks": 5230,
+   "checks": 5228,
    "failed": 0
   },
   "F9 fault_seq = the earliest proven seq": {
-   "checks": 5230,
+   "checks": 5228,
    "failed": 0
   },
   "V2 faulted notary cannot post": {
@@ -784,15 +836,15 @@
    "failed": 0
   },
   "V3 batches before fault_seq still verify": {
-   "checks": 4967,
+   "checks": 4851,
    "failed": 0
   },
   "V5 seq ≥ fault_seq never verifies": {
-   "checks": 11996,
+   "checks": 12126,
    "failed": 0
   },
   "F4 self-fault proof is valid": {
-   "checks": 27083,
+   "checks": 27230,
    "failed": 0
   },
   "F6 third-party money in the fund stays (AP-14)": {
@@ -803,28 +855,24 @@
    "checks": 6000,
    "failed": 0
   },
-  "F4 a valid proof is accepted: omission": {
-   "checks": 1060,
-   "failed": 0
-  },
-  "F4 a valid proof is accepted: equivocation-chain": {
-   "checks": 961,
+  "F4 a valid proof is accepted: equivocation": {
+   "checks": 1025,
    "failed": 0
   },
   "F4 a valid proof is accepted: omission-size": {
-   "checks": 947,
+   "checks": 1022,
    "failed": 0
   },
-  "F4 a valid proof is accepted: equivocation": {
-   "checks": 978,
+  "F4 a valid proof is accepted: equivocation-chain": {
+   "checks": 995,
    "failed": 0
   },
-  "F1 not late before max_merge_slots": {
-   "checks": 1028,
+  "F4 a valid proof is accepted: omission": {
+   "checks": 990,
    "failed": 0
   },
-  "F4 a valid proof is accepted: late": {
-   "checks": 1028,
+  "F4 a valid proof is accepted: late-future-issue": {
+   "checks": 973,
    "failed": 0
   },
   "L4 a refused operation changes nothing: claim_witness": {
@@ -832,7 +880,7 @@
    "failed": 0
   },
   "L4 a refused operation changes nothing: top_up": {
-   "checks": 6036,
+   "checks": 8771,
    "failed": 0
   },
   "L4 a refused operation changes nothing: draw_ops": {
@@ -840,7 +888,7 @@
    "failed": 0
   },
   "L4 a refused operation changes nothing: settle": {
-   "checks": 33975,
+   "checks": 51092,
    "failed": 0
   },
   "L4 a refused operation changes nothing: close": {
@@ -895,6 +943,154 @@
    "checks": 1894,
    "failed": 0
   },
+  "FZ-11 only a wallet owns a witness": {
+   "checks": 10853,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: register_witness": {
+   "checks": 7326,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: free_meter": {
+   "checks": 10291,
+   "failed": 0
+  },
+  "FZ-12 only an activated notary settles; a retired one only within retire_settle_slots (A2-07)": {
+   "checks": 13455,
+   "failed": 0
+  },
+  "A2-04 a settle never moves more than the unspent reservation": {
+   "checks": 11236,
+   "failed": 0
+  },
+  "A2-02 exempt admitted ≤ new exempt calls, the rest dropped": {
+   "checks": 13455,
+   "failed": 0
+  },
+  "X1 no exemption without the owner's holder on this tab": {
+   "checks": 12710,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: reserve": {
+   "checks": 12149,
+   "failed": 0
+  },
+  "A2-04 a reservation comes only from what no other notary holds": {
+   "checks": 5687,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: activate": {
+   "checks": 1526,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: vouch": {
+   "checks": 958,
+   "failed": 0
+  },
+  "Z after close_begin: no tab, witness or batch": {
+   "checks": 5000,
+   "failed": 0
+  },
+  "Z close_config once everything is closed": {
+   "checks": 5000,
+   "failed": 0
+  },
+  "A2-07 retire moves the unassigned witness accrual to the treasury": {
+   "checks": 4589,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: draw/withdraw": {
+   "checks": 10650,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: refresh_exempt": {
+   "checks": 6708,
+   "failed": 0
+  },
+  "FZ-12 / A2-07 refusal is right": {
+   "checks": 9274,
+   "failed": 0
+  },
+  "A2-02/03 refresh_exempt is signed by the tab owner": {
+   "checks": 4187,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: cosign": {
+   "checks": 1997,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: leave/close witness": {
+   "checks": 1726,
+   "failed": 0
+  },
+  "A2-05 free_meter only for a faulted notary or a retired one past its window": {
+   "checks": 578,
+   "failed": 0
+  },
+  "A2-16 the freed slot releases its unspent reservation": {
+   "checks": 578,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: propose_notary": {
+   "checks": 2814,
+   "failed": 0
+  },
+  "A2-18 zero-budget batches at least batch_slots / 2 apart": {
+   "checks": 6403,
+   "failed": 0
+  },
+  "F6 fund never shrinks on a fault": {
+   "checks": 3492,
+   "failed": 0
+  },
+  "A2-18 refused only for a zero budget": {
+   "checks": 939,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: post_batch": {
+   "checks": 939,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: request_close/close": {
+   "checks": 777,
+   "failed": 0
+  },
+  "FZ-14 a vouch only from a witness registered before the proposal": {
+   "checks": 365,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: measurement": {
+   "checks": 1519,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: open_tab": {
+   "checks": 4143,
+   "failed": 0
+  },
+  "L4 a refused operation changes nothing: fault": {
+   "checks": 753,
+   "failed": 0
+  },
+  "A2-07 a retired notary's witness share goes to the treasury": {
+   "checks": 490,
+   "failed": 0
+  },
+  "A2-03 quota clamped: admitted = min(new, quota − used)": {
+   "checks": 568,
+   "failed": 0
+  },
+  "X1 exempt within the owner's daily quota": {
+   "checks": 374,
+   "failed": 0
+  },
+  "FZ-12 draw/withdraw only for a notary that was activated, or a bond after retiring": {
+   "checks": 162,
+   "failed": 0
+  },
+  "T2 token for another cluster refused (A2-09)": {
+   "checks": 800,
+   "failed": 0
+  },
   "T1 valid token accepted": {
    "checks": 800,
    "failed": 0
@@ -923,7 +1119,7 @@
    "checks": 800,
    "failed": 0
   },
-  "D4 gateway tab message = model (AP-17 audience)": {
+  "D4 gateway tab message = model (TAB-2 with the domain)": {
    "checks": 800,
    "failed": 0
   },
@@ -1112,6 +1308,78 @@
   "log": true,
   "notes": []
  },
- "ms": 256916,
+ "lifeOps": {
+  "register_witness: ok": 3527,
+  "request_close/close: ok": 10054,
+  "register_witness: WrongRecipient": 6182,
+  "free_meter: NotaryState": 7849,
+  "top_up: ok": 8093,
+  "settle: ok": 13455,
+  "settle: MeterBackwards": 3115,
+  "reserve: TabClosing": 2749,
+  "reserve: NothingToSettle": 4110,
+  "leave/close witness: ok": 1497,
+  "reserve: ok": 5687,
+  "settle: NothingToSettle": 2827,
+  "propose_notary: ok": 7849,
+  "activate: TooEarly": 217,
+  "vouch: NotEligible": 777,
+  "open_tab: ok": 6557,
+  "measurement: ok": 9321,
+  "retire: ok": 4589,
+  "draw/withdraw: OverOps": 3573,
+  "draw/withdraw: NotaryState": 6275,
+  "refresh_exempt: NotTabOwner": 1402,
+  "post_batch: ok": 15987,
+  "free_meter: NothingToMove": 2283,
+  "settle: NotaryState": 9274,
+  "draw/withdraw: NothingToMove": 667,
+  "refresh_exempt: ok": 4187,
+  "reserve: NotaryState": 1944,
+  "cosign: CosignWindowClosed": 1203,
+  "leave/close witness: NotWitness": 1185,
+  "free_meter: ok": 578,
+  "propose_notary: BadGrade": 2814,
+  "refresh_exempt: NotHolder": 4848,
+  "activate: BadGrade": 826,
+  "fault: ok": 3492,
+  "settle: TabClosed": 665,
+  "leave/close witness: UnknownWitness": 203,
+  "post_batch: FreeBatchTooSoon": 939,
+  "reserve: NoAllowance": 737,
+  "register_witness: BondTooSmall": 1144,
+  "request_close/close: TabClosed": 446,
+  "top_up: TabClosed": 447,
+  "refresh_exempt: TabClosed": 458,
+  "vouch: ok": 365,
+  "top_up: Closing": 2288,
+  "cosign: NotEligible": 527,
+  "measurement: TooEarly": 121,
+  "open_tab: BadCap": 1456,
+  "open_tab: BadDeposit": 2687,
+  "measurement: MeasurementState": 1398,
+  "activate: ok": 2183,
+  "activate: NoQuorum": 483,
+  "settle: GradeTooLow": 1236,
+  "fault: state": 753,
+  "request_close/close: CloseDelay": 331,
+  "reserve: GradeTooLow": 961,
+  "reserve: TabClosed": 584,
+  "cosign: ok": 571,
+  "cosign: AlreadyCosigned": 56,
+  "reserve: WrongGeneration": 797,
+  "leave/close witness: NotEligible": 338,
+  "reserve: MeterBackwards": 266,
+  "cosign: UnknownWitness": 201,
+  "vouch: UnknownWitness": 102,
+  "draw/withdraw: ok": 162,
+  "free_meter: TabClosed": 159,
+  "draw/withdraw: TooEarly": 135,
+  "cosign: CosignTooEarly": 8,
+  "vouch: AlreadyVouched": 79,
+  "cosign: CosignEntryGone": 2,
+  "reserve: TooManyNotaries": 1
+ },
+ "ms": 361450,
  "known": {}
 }

@@ -14,10 +14,13 @@ export const LIFE_DEFAULTS = {
   measurementDelay: 216_000, notaryDelay: 9_000, unbondSlots: 432_000, witnessUnbond: 216_000,
   vouchQuorum: 2, vouchMinBond: 100_000_000n, vouchAge: 432_000, vouchWeightCap: 1_000_000_000n, vouchQuorumBond: 200_000_000n,
   exemptQuota: 2000, exemptSlots: 216_000, holderMin: 1_000_000n, minTabDeposit: 1_000_000n, maxTabDeposit: 100_000_000_000n,
-  // OPEN(20): CONTRACT §8 says only notaries "of that grade or above" settle, SPEC §5 "signer = an active notary". The model lets a
-  // retired notary settle the calls it served while active (a final settle), never a notary that was not activated.
-  settleRetiredIfWasActive: true,
+  // CONTRACT §2 (A2-07): a retired notary settles only within retire_settle_slots after retire_notary (FZ-12: only if it was activated);
+  // free_meter frees its slots after that window. OPEN(22): "within" = slot ≤ retired + window, "after" = slot > retired + window.
+  retireSettleSlots: 9_000,
+  // CONTRACT §8 (A2-04/A2-16, round 3): per-notary reservations of a tab's deposit (`reserve`); settles bounded by the unspent part.
+  reservations: true,
 };
+const WALLET = 'wallet';   // FZ-11: a witness owner must be a system account (a wallet)
 
 export class Life extends World {
   constructor(programId, params = {}) {
@@ -57,7 +60,7 @@ export class Life extends World {
     if (grade > 2) return NO('BadGrade');
     if (grade === 0 && digest) return NO('BadGrade');
     if (grade > 0) { const m = digest && this.measurements.get(this.hex(digest)); if (!m || m.status === 'retired') return NO('BadGrade'); }
-    this.notaries.set(this.hex(pub), { pub: Buffer.from(pub), grade, status: 'proposed', wasActive: false, digest: digest ? this.hex(digest) : null, opsPayer,
+    this.notaries.set(this.hex(pub), { pub: Buffer.from(pub), grade, status: 'proposed', wasActive: false, digest: digest ? this.hex(digest) : null, opsPayer, proposedSlot: this.slot,
       activateAfter: this.slot + this.p.notaryDelay, vouches: [], weight: 0n, genesisVouch: false, retiredSlot: null,
       faultSeq: null, faultSlot: null, nextSeq: 0n, batches: new Map(), epochs: new Map(), bond: 0n, income: 0n, witnessAccrued: 0n, index: this.notarySeq++ });
     return { ok: true };
@@ -70,6 +73,8 @@ export class Life extends World {
     if (w.leaveAt !== null) return NO('NotEligible');          // OPEN(21): a leaving witness no longer vouches (nor cosigns)
     if (w.bond < this.p.vouchMinBond) return NO('NotEligible');
     if (!w.genesis && this.slot < w.registered + this.p.vouchAge) return NO('NotEligible');
+    // FZ-14: a witness registered after the proposal cannot vouch for it. OPEN(23): one slot counts as "after" (registered < proposed)
+    if (!(w.registered < n.proposedSlot)) return NO('NotEligible');
     if (n.vouches.includes(this.hex(witnessPub))) return NO('AlreadyVouched');
     if (n.vouches.length >= 32) return NO('VouchesFull');
     n.vouches.push(this.hex(witnessPub)); n.weight += min(w.bond, this.p.vouchWeightCap); n.genesisVouch ||= !!w.genesis;
@@ -92,8 +97,13 @@ export class Life extends World {
   retireNotary(pub) {
     const n = this.notary(pub);
     if (!n || (n.status !== 'proposed' && n.status !== 'active')) return NO('NotaryState');
-    n.status = 'retired'; n.retiredSlot = this.slot; return { ok: true };
+    n.status = 'retired'; n.retiredSlot = this.slot;
+    // A2-07: no batch of a retired notary will carry a witness budget: the accrual unassigned at retirement goes to the treasury
+    const acc = n.witnessAccrued; n.witnessAccrued = 0n; this.pool.witness -= acc; this.pool.treasury += acc;
+    return { ok: true, toTreasury: acc };
   }
+  /** settle window (CONTRACT §2 A2-07, FZ-12): activated, and active or retired within retire_settle_slots */
+  maySettle(n) { return !!n && n.wasActive && (n.status === 'active' || (n.status === 'retired' && this.slot <= n.retiredSlot + this.p.retireSettleSlots)); }
   /** CONTRACT §2: retired → bond back after unbond_slots (to the ops payer); never once faulted */
   withdrawBond(pub) {
     const n = this.notary(pub);
@@ -105,7 +115,7 @@ export class Life extends World {
   }
   drawOps(pub, amount) {
     const n = this.notary(pub);
-    if (!n || (n.status !== 'active' && n.status !== 'retired')) return NO('NotaryState');
+    if (!n || (n.status !== 'active' && n.status !== 'retired') || !n.wasActive) return NO('NotaryState');   // FZ-12
     amount = BigInt(amount);
     if (amount <= 0n || amount > n.income) return NO('OverOps');
     n.income -= amount; this.pool.ops -= amount; this.ext.opsOut += amount; return { ok: true };
@@ -118,10 +128,12 @@ export class Life extends World {
   }
 
   /* ------------------------------------------------ witnesses (CONTRACT §2 AP-15, SPEC §5) */
-  registerWitness(pub, bond = 0n, owner = null) {
+  /** ownerKind: what the owner account is when registering ('wallet' = system-owned; anything else is refused, FZ-11) */
+  registerWitness(pub, bond = 0n, owner = null, ownerKind = WALLET) {
     bond = BigInt(bond); const k = this.hex(pub), old = this.witnesses.get(k);
     if (this.closing) return NO('Closing');
     if (this.paused & 2) return NO('Paused');
+    if (ownerKind !== WALLET) return NO('WrongRecipient');
     if (old && !old.closed) return NO('AlreadyRegistered');
     if (bond < this.p.witnessBond) return NO('BondTooSmall');
     this.witnesses.set(k, { earned: 0n, bond, index: this.witnessSeq++, owner, registered: this.slot, genesis: false, leaveAt: null, closed: false });
@@ -175,7 +187,9 @@ export class Life extends World {
     if (deposit < this.p.minTabDeposit || deposit > this.p.maxTabDeposit) return NO('BadDeposit');
     if (dailyCap < (this.p.feePerCall > 1n ? this.p.feePerCall : 1n)) return NO('BadCap');
     if (minGrade > 2) return NO('BadGrade');
-    return super.openTab(owner, deposit, dailyCap, minGrade);
+    const r = super.openTab(owner, deposit, dailyCap, minGrade);
+    if (r.ok) { const t = this.tabs.get(r.id); t.tokens = new Map(); t.exempts = new Map(); t.res = new Map(); }
+    return r;
   }
   topUp(id, amount) {
     const t = this.tabs.get(id); amount = BigInt(amount);
@@ -185,11 +199,12 @@ export class Life extends World {
     return super.topUp(id, amount);
   }
   /** the owner's token account of the root mint with ≥ holder_min whole tokens points the owner's one Holder at this tab */
-  refreshExempt(id, { accountOwner, mintOk, whole }) {
+  refreshExempt(id, { accountOwner, mintOk, whole, signer }) {
     const t = this.tabs.get(id);
     if (this.closing) return NO('Closing');
     if (!this.rootMint) return NO('NoRootMint');
     if (!t || t.closed) return NO('TabClosed');
+    if (signer !== undefined && signer !== t.owner) return NO('NotTabOwner');   // A2-02/A2-03: signed and paid by the tab owner
     if (!mintOk || accountOwner !== t.owner || BigInt(whole) < this.p.holderMin) return NO('NotHolder');
     const h = this.holders.get(t.owner) ?? { day: -1, used: 0n, created: true };
     const fresh = !this.holders.has(t.owner);
@@ -201,49 +216,87 @@ export class Life extends World {
     if (byAdmin && !this.closing) return NO('NotTabOwner');
     this.holders.delete(owner); return { ok: true };
   }
-  /** settle with exempt calls: m = { paid, exempt, tin, tout } cumulative; holderOf = the owner whose Holder is passed (or null) */
+  /** settle with exempt calls: m = { paid, exempt, tin, tout } cumulative; holderOf = the owner whose Holder is passed (or null).
+   *  CONTRACT §8 (A2-02/03): exempt calls are admitted while the owner's Holder points at this tab and was refreshed within a day, up to
+   *  the owner's daily quota (clamped); the rest are dropped (exempt_dropped) and never block the paid part or the meter. */
   settleX(notaryPub, id, m, generation = null, holderOf = null) {
     const n = this.notary(notaryPub);
-    const may = n && (n.status === 'active' || (n.status === 'retired' && (n.wasActive || !this.p.settleRetiredIfWasActive)));
-    if (!may) return NO('NotaryState');
+    if (!this.maySettle(n)) return NO('NotaryState');
     const t = this.tabs.get(id);
     if (!t || t.closed) return NO('TabClosed');
     if (generation !== null && BigInt(generation) !== BigInt(t.generation)) return NO('WrongGeneration');
     if (n.grade < t.minGrade) return NO('GradeTooLow');
     const k = this.hex(notaryPub);
     if (!t.meters.has(k) && t.meters.size >= 4) return NO('TooManyNotaries');
-    t.tokens ||= new Map(); t.exempts ||= new Map();
-    const done = t.meters.get(k) ?? 0n, tk = t.tokens.get(k) ?? { tin: 0n, tout: 0n }, ex0 = t.exempts.get(k) ?? 0n;
+    t.tokens ||= new Map(); t.exempts ||= new Map(); t.res ||= new Map();
+    const done = t.meters.get(k) ?? 0n, tk = t.tokens.get(k) ?? { tin: 0n, tout: 0n }, ex0 = t.exempts.get(k) ?? 0n, rs = t.res.get(k) ?? { reserved: 0n, charged: 0n };
     const paid = BigInt(m.paid), ex = BigInt(m.exempt), tin = BigInt(m.tin), tout = BigInt(m.tout);
     if (paid < done || ex < ex0 || tin < tk.tin || tout < tk.tout) return NO('MeterBackwards');
     const dEx = ex - ex0;
     const day = Math.floor(this.slot / this.p.daySlots);
-    let h = null;
-    if (dEx > 0n) {
-      h = holderOf !== null ? this.holders.get(holderOf) : null;
-      if (!h || holderOf !== t.owner || h.tab !== id) return NO('NotExempt');
-      if (h.until + this.p.daySlots < this.slot) return NO('NotExempt');
-      const used = h.day === day ? h.used : 0n;
-      if (used + dEx > BigInt(this.p.exemptQuota)) return NO('ExemptQuota');
+    let h = null, admitted = 0n;
+    if (dEx > 0n && holderOf !== null) {
+      const hh = this.holders.get(holderOf);
+      if (hh && holderOf === t.owner && hh.tab === id && hh.until + this.p.daySlots >= this.slot) {
+        h = hh; const used = h.day === day ? h.used : 0n;
+        admitted = min(dEx, BigInt(this.p.exemptQuota) > used ? BigInt(this.p.exemptQuota) - used : 0n);
+      }
     }
     const fee = min(t.fee, this.p.feePerCall);
     const spent = t.day === day ? t.daySpent : 0n;
-    const room = min(t.balance, t.dailyCap - spent < 0n ? 0n : t.dailyCap - spent, this.p.maxSettle);
+    let room = min(t.balance, t.dailyCap - spent < 0n ? 0n : t.dailyCap - spent, this.p.maxSettle);
+    if (this.p.reservations) room = min(room, rs.reserved - rs.charged);   // A2-04: never more than this notary's unspent reservation
     const calls = fee === 0n ? paid - done : min(paid - done, room / fee);
     if (calls === 0n && dEx === 0n && tin === tk.tin && tout === tk.tout) return NO('NothingToSettle');
-    if (h) { if (h.day !== day) { h.day = day; h.used = 0n; } h.used += dEx; }
+    if (h) { if (h.day !== day) { h.day = day; h.used = 0n; } h.used += admitted; }
+    this.exemptAdmitted = (this.exemptAdmitted ?? 0n) + admitted; this.exemptDropped = (this.exemptDropped ?? 0n) + (dEx - admitted);
     t.exempts.set(k, ex);
     const delta = calls * fee;
-    t.meters.set(k, done + calls); t.tokens.set(k, { tin, tout });
+    t.meters.set(k, done + calls); t.tokens.set(k, { tin, tout }); rs.charged += delta; t.res.set(k, rs);
     t.day = day; t.daySpent = spent + delta; t.settled += delta; t.balance -= delta;
     const s = { ops: delta * this.p.split.ops / 10_000n, witness: delta * this.p.split.witness / 10_000n, fidelity: delta * this.p.split.fidelity / 10_000n };
     s.treasury = delta - s.ops - s.witness - s.fidelity;
+    if (n.status === 'retired') { s.treasury += s.witness; s.witness = 0n; }   // A2-07: a retired notary's witness share to the treasury
     const toBond = min(s.ops, this.p.bondTarget > n.bond ? this.p.bondTarget - n.bond : 0n);
     n.bond += toBond; this.bonds.notary += toBond; n.income += s.ops - toBond; this.pool.ops += s.ops - toBond;
     this.pool.witness += s.witness; this.pool.fidelity += s.fidelity; this.pool.treasury += s.treasury;
     n.witnessAccrued += s.witness;
-    this.settles.push({ tab: id, delta, calls, exempt: dEx, day, slot: this.slot, split: s });
-    return { ok: true, delta, calls, exempt: dEx, toBond, split: s };
+    this.settles.push({ tab: id, delta, calls, exempt: admitted, dropped: dEx - admitted, day, slot: this.slot, split: s });
+    return { ok: true, delta, calls, exempt: admitted, dropped: dEx - admitted, toBond, split: s };
+  }
+  /** CONTRACT §8 (A2-04/A2-16): the notary's signed cumulative reservation of the tab's deposit, from what no other notary holds unspent */
+  reserve(notaryPub, id, reserved, generation = null) {
+    const n = this.notary(notaryPub);
+    if (!n || n.status !== 'active' || !n.wasActive) return NO('NotaryState');
+    const t = this.tabs.get(id);
+    if (!t || t.closed) return NO('TabClosed');
+    if (generation !== null && BigInt(generation) !== BigInt(t.generation)) return NO('WrongGeneration');
+    if (n.grade < t.minGrade) return NO('GradeTooLow');
+    if (t.closeAt !== null) return NO('TabClosing');
+    const k = this.hex(notaryPub);
+    if (!t.meters.has(k) && t.meters.size >= 4) return NO('TooManyNotaries');
+    t.res ||= new Map();
+    const rs = t.res.get(k) ?? { reserved: 0n, charged: 0n }; reserved = BigInt(reserved);
+    if (reserved < rs.reserved) return NO('MeterBackwards');
+    const added = reserved - rs.reserved;
+    if (added === 0n) return NO('NothingToSettle');
+    let held = 0n; for (const r of t.res.values()) held += r.reserved - r.charged;
+    if (added > (t.balance > held ? t.balance - held : 0n)) return NO('NoAllowance');
+    rs.reserved = reserved; t.res.set(k, rs); if (!t.meters.has(k)) t.meters.set(k, 0n);
+    return { ok: true, added };
+  }
+  unspent(id, notaryPub) { const r = this.tabs.get(id)?.res?.get(this.hex(notaryPub)); return r ? r.reserved - r.charged : 0n; }
+  /** CONTRACT §2 (A2-05): permissionless; frees a tab's meter slot of a faulted notary, or of a retired one after the settle window;
+   *  its unspent reservation is released (CONTRACT §8) */
+  freeMeter(notaryPub, id) {
+    const n = this.notary(notaryPub);
+    if (!n || !(n.status === 'faulted' || (n.status === 'retired' && this.slot > n.retiredSlot + this.p.retireSettleSlots))) return NO('NotaryState');
+    const t = this.tabs.get(id);
+    if (!t || t.closed) return NO('TabClosed');
+    const k = this.hex(notaryPub);
+    if (!t.meters.has(k)) return NO('NothingToMove');
+    for (const m of [t.meters, t.tokens, t.exempts, t.res]) m?.delete(k);
+    return { ok: true };
   }
   settle(notaryPub, id, paidCumulative, generation = null, tokens = null) {
     const t = this.tabs.get(id), k = this.hex(notaryPub);
@@ -302,6 +355,13 @@ export class Life extends World {
       if (n.status === 'proposed' && (n.bond || n.income || n.nextSeq)) bad.push('N a proposed notary holds money or batches');
       if (n.status !== 'active' && n.status !== 'faulted' && n.batches.size && n.status === 'proposed') bad.push('N batches from a never-active notary');
     }
+    for (const t of this.tabs.values()) {
+      if (t.closed || !t.res) continue;
+      let held = 0n; for (const r of t.res.values()) { held += r.reserved - r.charged; if (r.charged > r.reserved && this.p.reservations) bad.push(`R2 tab ${t.id}: a notary charged ${r.charged} > reserved ${r.reserved}`); }
+      if (this.p.reservations && held > t.balance) bad.push(`R1 tab ${t.id}: unspent reservations ${held} > balance ${t.balance}`);
+      if (t.meters.size > 4) bad.push(`R3 tab ${t.id}: ${t.meters.size} meter slots`);
+    }
+    for (const n of this.notaries.values()) if (n.status === 'retired' && n.witnessAccrued !== 0n) bad.push('A2-07 a retired notary keeps a witness accrual');
     if (this.configClosed) {
       let tabs = 0n; for (const t of this.tabs.values()) tabs += t.balance;
       const held = this.pool.ops + this.pool.witness + this.pool.fidelity + this.pool.treasury + this.bonds.notary + this.bonds.witness + tabs;

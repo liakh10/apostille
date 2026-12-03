@@ -6,9 +6,14 @@ import crypto from 'node:crypto';
 import { sha256 } from '../lib/rng.mjs';
 
 export const TAG = {
-  LEAF: 'APOSTILLE-1', PROMISE: 'APOSTILLE-PROMISE-1', HEAD: 'APOSTILLE-HEAD-1', NOTARY: 'APOSTILLE-NOTARY-1',
-  TAB: 'APOSTILLE-TAB-1', COSIGN: 'APOSTILLE-COSIGN-2', SETTLE: 'APOSTILLE-SETTLE-1', BATCH: 'APOSTILLE-BATCH-2',
+  LEAF: 'APOSTILLE-1', PROMISE: 'APOSTILLE-PROMISE-2', HEAD: 'APOSTILLE-HEAD-2', NOTARY: 'APOSTILLE-NOTARY-1',
+  TAB: 'APOSTILLE-TAB-2', COSIGN: 'APOSTILLE-COSIGN-2', SETTLE: 'APOSTILLE-SETTLE-2', BATCH: 'APOSTILLE-BATCH-2',
+  RESERVE: 'APOSTILLE-RESERVE-1',
 };
+// CONTRACT §3 v2 (A2-09): every signed message carries the cluster domain (Config.domain = the genesis hash, 32 bytes) right after the
+// program id. The tab token is APOSTILLE-TAB-2 with the domain per CONTRACT §8 (gateway half); the §0 tag table and the program's
+// vectors still name APOSTILLE-TAB-1 (FZ-16, a documentation mismatch: the program never reads tab tokens).
+export const MAINNET_DOMAIN = Buffer.from('45296998a6f8e2a784db5d9f95e18fc23f70441a1039446801089879b08c7ef0', 'hex');
 export const MAX_STR = 64;
 // OPEN(1): CONTRACT §0 says strings are length-prefixed u8; Borsh's own String is u32-prefixed. The model follows §0 (u8); set
 // APOSTILLE_STR_PREFIX=4 to model plain Borsh. Both are checked for injectivity; the vectors decide which one the program uses.
@@ -80,22 +85,20 @@ export const MIN_SIZE = LAYOUT.reduce((n, [, k]) => n + (k === 'str' ? STR_PREFI
 export const leafOfBytes = bytes => sha256(Buffer.from([0]), Buffer.from(TAG.LEAF), bytes);
 export const leaf = r => leafOfBytes(encodeReceipt(r));
 
-// promise (CONTRACT §3, fixed 12-02, AP-01/AP-02): tag || program_id || notary || u64 seq || u32 index || leaf || u64 issue_slot = 135 B.
-// The skeleton's 63 B form (tag || seq || index || leaf) is kept as promiseMsgV0 for the domain checks only.
-export const promiseMsgV0 = (seq, index, leafHash) => Buffer.concat([Buffer.from(TAG.PROMISE), u64(seq), u32(index), Buffer.from(leafHash)]);
-export const promiseMsg = (programId, notary, seq, index, leafHash, issueSlot) =>
-  Buffer.concat([Buffer.from(TAG.PROMISE), Buffer.from(programId), Buffer.from(notary), u64(seq), u32(index), Buffer.from(leafHash), u64(issueSlot)]);
-// OPEN(2): the head. CONTRACT §3 draft: tag || program_id || notary || u64 seq || size || root, size width unstated (u32 here). The
-// gateway's proposal (BOARD 12-02) appends u64 first_after_slot || u64 last_after_slot so every post_batch argument is signed.
-// APOSTILLE_HEAD=gateway selects that form; both are fuzzed for domain separation.
-export const HEAD_FORM = process.env.APOSTILLE_HEAD || 'gateway'; // CONTRACT §3 fixed: 140 B with the after range
-export const headMsg = (programId, notary, seq, size, root, firstAfter = 0n, lastAfter = 0n, form = HEAD_FORM) =>
-  Buffer.concat([Buffer.from(TAG.HEAD), Buffer.from(programId), Buffer.from(notary), u64(seq), u32(size), Buffer.from(root),
-    ...(form === 'gateway' ? [u64(firstAfter), u64(lastAfter)] : [])]);
-
-/** settle message (CONTRACT §3): tag || program_id || tab || u64 generation || u64 paid || u64 exempt || u64 tokens_in || u64 tokens_out || meter_root = 154 B */
-export const settleMsg = (programId, tab, generation, paid, exempt, tin, tout, meterRoot) => Buffer.concat([Buffer.from(TAG.SETTLE), Buffer.from(programId),
-  Buffer.from(tab), u64(generation), u64(paid), u64(exempt), u64(tin), u64(tout), Buffer.from(meterRoot)]);
+// promise (CONTRACT §3 v2): tag || program_id || domain || notary || u64 seq || u32 index || leaf || u64 issue_slot = 167 B
+export const promiseMsg = (programId, domain, notary, seq, index, leafHash, issueSlot) =>
+  Buffer.concat([Buffer.from(TAG.PROMISE), Buffer.from(programId), Buffer.from(domain), Buffer.from(notary), u64(seq), u32(index), Buffer.from(leafHash), u64(issueSlot)]);
+/** head (CONTRACT §3 v2): tag || program_id || domain || notary || u64 seq || u32 size || root || u64 first_after || u64 last_after = 172 B */
+export const headMsg = (programId, domain, notary, seq, size, root, firstAfter = 0n, lastAfter = 0n) =>
+  Buffer.concat([Buffer.from(TAG.HEAD), Buffer.from(programId), Buffer.from(domain), Buffer.from(notary), u64(seq), u32(size), Buffer.from(root), u64(firstAfter), u64(lastAfter)]);
+/** head offsets of size and root (for drivers that rebuild post_batch args from a signed head) */
+export const HEAD_ROOT_AT = 16 + 32 + 32 + 32 + 8 + 4;
+/** settle (CONTRACT §3 v2): tag || program_id || domain || tab || u64 generation || u64 paid || u64 exempt || u64 tokens_in || u64 tokens_out || meter_root = 186 B */
+export const settleMsg = (programId, domain, tab, generation, paid, exempt, tin, tout, meterRoot) => Buffer.concat([Buffer.from(TAG.SETTLE), Buffer.from(programId),
+  Buffer.from(domain), Buffer.from(tab), u64(generation), u64(paid), u64(exempt), u64(tin), u64(tout), Buffer.from(meterRoot)]);
+/** reserve (CONTRACT §3, A2-04): tag || program_id || domain || tab || u64 generation || u64 reserved (cumulative lamports) = 131 B */
+export const reserveMsg = (programId, domain, tab, generation, reserved) => Buffer.concat([Buffer.from(TAG.RESERVE), Buffer.from(programId),
+  Buffer.from(domain), Buffer.from(tab), u64(generation), u64(reserved)]);
 /** signers_hash: h0 = 32 zero bytes, h(i+1) = sha256(h(i) || witness_pubkey(i)) in cosign order */
 export const signersHash = signers => signers.reduce((h, w) => sha256(h, Buffer.from(w)), Buffer.alloc(32));
 /** batch leaf v2 (CONTRACT §3): sha256(0x00 || "APOSTILLE-BATCH-2" || u64 seq || u32 size || root || u64 posted_slot || u8 cosigns || signers_hash) */
@@ -135,11 +138,12 @@ export function verifySig(pub32, msg, sig) {
 // the gateway/devx form from BOARD 12-02: base64url(tab32 || session_pubkey32 || u64 expires_slot || sig64), sig over
 // "APOSTILLE-TAB-1" || tab || session_pubkey || expires_slot, and sha256(session_pubkey) must equal Tab.session_key_hash.
 // AP-17 (audit, adopted by devx 12-02): the signature also covers program_id (the audience) right after the tag
-export const tabMsg = (programId, tab, pk, expires) => Buffer.concat([Buffer.from(TAG.TAB), Buffer.from(programId), Buffer.from(tab), Buffer.from(pk), u64(expires)]);
-export function tabToken(programId, sessionKp, tab, expires) {
-  return Buffer.concat([Buffer.from(tab), sessionKp.pub, u64(expires), sign(sessionKp, tabMsg(programId, tab, sessionKp.pub, expires))]).toString('base64url');
+// A2-09: v2 binds the cluster domain right after the program id ("APOSTILLE-TAB-2", CONTRACT §8 gateway half)
+export const tabMsg = (programId, domain, tab, pk, expires) => Buffer.concat([Buffer.from(TAG.TAB), Buffer.from(programId), Buffer.from(domain), Buffer.from(tab), Buffer.from(pk), u64(expires)]);
+export function tabToken(programId, domain, sessionKp, tab, expires) {
+  return Buffer.concat([Buffer.from(tab), sessionKp.pub, u64(expires), sign(sessionKp, tabMsg(programId, domain, tab, sessionKp.pub, expires))]).toString('base64url');
 }
-export function checkTabToken(token, { programId, tab, sessionKeyHash, slot }) {
+export function checkTabToken(token, { programId, domain, tab, sessionKeyHash, slot }) {
   if (typeof token !== 'string' || !/^[A-Za-z0-9_-]+$/.test(token)) return 'format';
   const b = Buffer.from(token, 'base64url');
   if (b.toString('base64url') !== token) return 'non-canonical base64url';
@@ -148,6 +152,6 @@ export function checkTabToken(token, { programId, tab, sessionKeyHash, slot }) {
   if (!t.equals(Buffer.from(tab))) return 'tab';
   if (BigInt(slot) > exp) return 'expired';
   if (!sha256(pk).equals(Buffer.from(sessionKeyHash))) return 'session key';
-  if (!verifySig(pk, tabMsg(programId, t, pk, exp), sig)) return 'signature';
+  if (!verifySig(pk, tabMsg(programId, domain, t, pk, exp), sig)) return 'signature';
   return null;
 }

@@ -13,12 +13,13 @@ import * as C from './model/codec.mjs';
 import * as M from './model/merkle.mjs';
 import * as K from './model/canon.mjs';
 import { World, splitFee, epochLeafOf, DEFAULTS } from './model/state.mjs';
+import { Life } from './model/life.mjs';
 import { loadTargets, FUZZ } from './lib/targets.mjs';
 
 const SEED = process.env.SEED || '1';
 const SCALE = Number(process.env.SCALE || 1);
 const [ONLY_SUITE, ONLY_CASE] = (process.env.ONLY || '').split(':');
-const PLAN = { static: 1, codec: 10000, merkle: 8000, consistency: 2500, epoch: 1200, faults: 6000, walk: 5000, token: 800, canon: 10000, stream: 7000 };
+const PLAN = { static: 1, codec: 10000, merkle: 8000, consistency: 2500, epoch: 1200, faults: 6000, walk: 5000, life: 5000, token: 800, canon: 10000, stream: 7000 };
 const T = await loadTargets();
 const out = { seed: SEED, scale: SCALE, started: new Date().toISOString(), plan: {}, cases: 0, checks: 0, byInv: {}, failures: [], observations: {}, targets: { prog: !!T.prog, gateway: !!T.gateway, sdk: !!T.sdk, log: !!T.log, notes: T.notes } };
 let cur = '';
@@ -32,6 +33,7 @@ const throws = f => { try { f(); return false; } catch { return true; } };
 const athrows = async f => { try { await f(); return false; } catch { return true; } };
 const hex = b => Buffer.from(b).toString('hex');
 const PID = sha256(Buffer.from('apostille-fuzz-program-id'));
+const DOM = C.MAINNET_DOMAIN;   // CONTRACT §3 v2: Config.domain (vectors use mainnet-beta's genesis hash)
 
 /* ------------------------------------------------------------------ static checks (one case) */
 async function sStatic() {
@@ -41,8 +43,10 @@ async function sStatic() {
   const minTx = buf => { // legacy or v0 message: header(3) [+ version byte] + compact-u16 n + 32·n keys + 32 blockhash + compact-u16
     let o = buf[0] & 0x80 ? 1 : 0; o += 3; let n = buf[o] & 0x7f; if (buf[o] & 0x80) n |= (buf[o + 1] & 0x7f) << 7; return o + 1 + 32 * n + 32 + 1; };
   const z = Buffer.alloc(32);
-  const msgs = { promise: C.promiseMsg(PID, PID, 1n, 1, z, 1n), head: C.headMsg(PID, PID, 1n, 1, z, 1n, 2n), settle: C.settleMsg(PID, z, 1n, 1n, 1n, 1n, 1n, z) };
-  check('K9 fixed lengths 135/140/154', msgs.promise.length === 135 && msgs.head.length === 140 && msgs.settle.length === 154);
+  const msgs = { promise: C.promiseMsg(PID, DOM, PID, 1n, 1, z, 1n), head: C.headMsg(PID, DOM, PID, 1n, 1, z, 1n, 2n), settle: C.settleMsg(PID, DOM, z, 1n, 1n, 1n, 1n, 1n, z),
+    reserve: C.reserveMsg(PID, DOM, z, 1n, 1n), tab: C.tabMsg(PID, DOM, z, z, 1n) };
+  check('K9 fixed lengths 167/172/186/131 (v2 with the domain)', msgs.promise.length === 167 && msgs.head.length === 172 && msgs.settle.length === 186 && msgs.reserve.length === 131,
+    Object.entries(msgs).map(([k, m]) => `${k} ${m.length}`).join(' '));
   for (const [k, m] of Object.entries(msgs)) check('K8 signed message never a transaction message', m.length < minTx(m), `${k} ${m.length} ≥ ${minTx(m)}`);
   check('K2 fixed size', C.MIN_SIZE === 277, `fixed part ${C.MIN_SIZE}`);
   check('M1 empty root', M.mth([]).equals(sha256(Buffer.alloc(0))));
@@ -89,16 +93,24 @@ async function sCodec(R) {
   check('K6 u64 overflow refused', throws(() => C.encodeReceipt({ ...r, after_slot: 1n << 64n })));
   check('K6 31-byte key refused', throws(() => C.encodeReceipt({ ...r, notary: R.bytes(31) })));
   // promise/head/settle messages (CONTRACT §3): fixed lengths, injective in their fields
-  const seq = R.edgeU64(), idx = R.edgeU32(), iss = R.edgeU64();
-  const pm = C.promiseMsg(PID, r.notary, seq, idx, leaf, iss);
-  check('K9 promise length', pm.length === 135);
-  check('K9 promise binds program, notary, seq, index, issue slot', !pm.equals(C.promiseMsg(R.bytes(32), r.notary, seq, idx, leaf, iss)) && !pm.equals(C.promiseMsg(PID, R.bytes(32), seq, idx, leaf, iss))
-    && !pm.equals(C.promiseMsg(PID, r.notary, seq ^ 1n, idx, leaf, iss)) && !pm.equals(C.promiseMsg(PID, r.notary, seq, (idx ^ 1) >>> 0, leaf, iss)) && !pm.equals(C.promiseMsg(PID, r.notary, seq, idx, leaf, iss ^ 1n)));
+  const seq = R.edgeU64(), idx = R.edgeU32(), iss = R.edgeU64(), dom = R.bool(0.5) ? DOM : R.bytes(32), dom2 = R.bytes(32);
+  const pm = C.promiseMsg(PID, dom, r.notary, seq, idx, leaf, iss);
+  check('K9 promise length', pm.length === 167);
+  check('K9 promise binds program, domain, notary, seq, index, issue slot', !pm.equals(C.promiseMsg(R.bytes(32), dom, r.notary, seq, idx, leaf, iss)) && !pm.equals(C.promiseMsg(PID, dom2, r.notary, seq, idx, leaf, iss))
+    && !pm.equals(C.promiseMsg(PID, dom, R.bytes(32), seq, idx, leaf, iss))
+    && !pm.equals(C.promiseMsg(PID, dom, r.notary, seq ^ 1n, idx, leaf, iss)) && !pm.equals(C.promiseMsg(PID, dom, r.notary, seq, (idx ^ 1) >>> 0, leaf, iss)) && !pm.equals(C.promiseMsg(PID, dom, r.notary, seq, idx, leaf, iss ^ 1n)));
   const size = R.range(1, 4096), root = R.bytes(32), fa = R.edgeU64(), la = R.edgeU64();
-  const hm = C.headMsg(PID, r.notary, seq, size, root, fa, la);
-  check('K9 head length', hm.length === 140);
+  const hm = C.headMsg(PID, dom, r.notary, seq, size, root, fa, la);
+  check('K9 head length', hm.length === 172);
+  check('K9 head binds the domain (A2-09)', !hm.equals(C.headMsg(PID, dom2, r.notary, seq, size, root, fa, la)));
   const tab = R.bytes(32), gen = R.edgeU64(), paid = R.edgeU64(), ex = R.edgeU64(), ti = R.edgeU64(), to = R.edgeU64(), mr = R.bytes(32);
-  const sm = C.settleMsg(PID, tab, gen, paid, ex, ti, to, mr);
+  const sm = C.settleMsg(PID, dom, tab, gen, paid, ex, ti, to, mr);
+  check('K9 settle length and domain', sm.length === 186 && !sm.equals(C.settleMsg(PID, dom2, tab, gen, paid, ex, ti, to, mr)));
+  const resv = R.edgeU64(), rm = C.reserveMsg(PID, dom, tab, gen, resv);
+  check('K9 reserve binds program, domain, tab, generation, amount (A2-04)', rm.length === 131 && !rm.equals(C.reserveMsg(PID, dom2, tab, gen, resv)) && !rm.equals(C.reserveMsg(R.bytes(32), dom, tab, gen, resv))
+    && !rm.equals(C.reserveMsg(PID, dom, R.bytes(32), gen, resv)) && !rm.equals(C.reserveMsg(PID, dom, tab, gen ^ 1n, resv)) && !rm.equals(C.reserveMsg(PID, dom, tab, gen, resv ^ 1n)));
+  // K7/K8 across messages: no two message kinds can be confused (distinct tags and lengths)
+  check('K7 a reserve message never equals a settle prefix', !sm.subarray(0, 131).equals(rm));
   const signers = Array.from({ length: R.int(8) }, () => R.bytes(32)), sh = C.signersHash(signers), bslot = R.edgeU64();
   const bleaf = C.batchLeaf(seq, size, root, bslot, signers.length, sh);
   if (signers.length > 1) check('K10 signers_hash binds the cosign order', !C.signersHash([...signers].reverse()).equals(sh) || signers[0].equals(signers[signers.length - 1]));
@@ -110,9 +122,10 @@ async function sCodec(R) {
     try { pb = Buffer.from(P.encodeReceipt(r)); } catch { pb = null; }
     if (pb) check('D1 program-js encode = model', pb.equals(bytes)); else observe('program-js encodeReceipt refused a model receipt (input shape)');
     check('D1 program-js leaf = model', Buffer.from(P.leafHash(bytes)).equals(leaf));
-    check('D1 program-js promise = model', Buffer.from(P.promiseMsg(PID, r.notary, seq, idx, leaf, iss)).equals(pm));
-    check('D1 program-js head = model', Buffer.from(P.headMsg(PID, r.notary, seq, size, root, fa, la)).equals(hm));
-    check('D1 program-js settle = model', Buffer.from(P.settleMsg(PID, tab, gen, paid, ex, ti, to, mr)).equals(sm));
+    check('D1 program-js promise = model', Buffer.from(P.promiseMsg(PID, dom, r.notary, seq, idx, leaf, iss)).equals(pm));
+    check('D1 program-js head = model', Buffer.from(P.headMsg(PID, dom, r.notary, seq, size, root, fa, la)).equals(hm));
+    check('D1 program-js settle = model', Buffer.from(P.settleMsg(PID, dom, tab, gen, paid, ex, ti, to, mr)).equals(sm));
+    if (P.reserveMsg) check('D1 program-js reserve = model (A2-04)', Buffer.from(P.reserveMsg(PID, dom, tab, gen, resv)).equals(rm)); else observe('program-js has no reserveMsg (allowance not committed)');
     check('D1 program-js signers_hash and batch leaf = model', Buffer.from(P.signersHash(signers)).equals(sh) && Buffer.from(P.batchLeaf(seq, size, root, bslot, signers.length, sh)).equals(bleaf));
     check('D1 program-js sample = model (COSIGN-2)', P.sampleIndex(seedS, root, ws, sz) === C.sampleIndex(seedS, root, ws, sz));
     check('D1 program-js report_data = model', Buffer.from(P.notaryReportData(PID, r.notary)).equals(C.reportData(PID, r.notary).subarray(0, 32)));
@@ -127,8 +140,9 @@ async function sCodec(R) {
     let gb; try { gb = g.encodeReceipt(r); } catch (e) { gb = null; }
     check('D1 gateway encode = model', gb && Buffer.from(gb).equals(bytes), () => gb ? `${hex(gb).slice(0, 80)}… vs ${hex(bytes).slice(0, 80)}…` : 'gateway threw');
     check('D1 gateway leaf = model', Buffer.from(g.leafOf(bytes)).equals(leaf));
-    check('D1 gateway promise = model', Buffer.from(g.promiseMessage({ programId: PID, notary: r.notary, seq, index: idx, leaf, issueSlot: iss })).equals(pm));
-    check('D1 gateway head = model', Buffer.from(g.headMessage({ programId: PID, notary: r.notary, seq, size, root, firstAfterSlot: fa, lastAfterSlot: la })).equals(hm));
+    check('D1 gateway promise = model', Buffer.from(g.promiseMessage({ programId: PID, domain: dom, notary: r.notary, seq, index: idx, leaf, issueSlot: iss })).equals(pm));
+    check('D1 gateway head = model', Buffer.from(g.headMessage({ programId: PID, domain: dom, notary: r.notary, seq, size, root, firstAfterSlot: fa, lastAfterSlot: la })).equals(hm));
+    if (g.settleMessage) check('D1 gateway settle = model', Buffer.from(g.settleMessage({ programId: PID, domain: dom, tab, generation: gen, paid, exempt: ex, tokensIn: ti, tokensOut: to, meterRoot: mr })).equals(sm));
     const fl = Buffer.from(bytes); const fo = bytes.length - 2; fl.writeUInt16LE((r.flags & 0xff) | (R.int(255) + 1) << 8, fo);
     check('D2 gateway decode refuses reserved flags', throws(() => g.decodeReceipt(fl)));
     const g3 = Buffer.from(bytes); g3.writeUInt16LE((r.flags & ~C.FLAG.GRADE_MASK) | (3 << 3), fo);
@@ -144,8 +158,9 @@ async function sCodec(R) {
     try { lb = Buffer.from(L.encodeReceipt(r)); } catch { lb = null; }
     check('D1 log encode = model', lb && lb.equals(bytes));
     check('D1 log leaf = model', Buffer.from(L.leafOf(bytes)).equals(leaf));
-    check('D1 log promise = model', Buffer.from(L.promiseMsg(PID, r.notary, seq, idx, leaf, iss)).equals(pm));
-    check('D1 log head = model', Buffer.from(L.headMsg(PID, r.notary, { seq, size, root, first_after_slot: fa, last_after_slot: la })).equals(hm));
+    check('D1 log promise = model', Buffer.from(L.promiseMsg(PID, dom, r.notary, seq, idx, leaf, iss)).equals(pm));
+    check('D1 log head = model', Buffer.from(L.headMsg(PID, dom, r.notary, { seq, size, root, first_after_slot: fa, last_after_slot: la })).equals(hm));
+    if (L.settleMsg) check('D1 log settle = model', Buffer.from(L.settleMsg({ programId: PID, domain: dom, tab, generation: gen, paid, exempt: ex, tokensIn: ti, tokensOut: to, meterRoot: mr })).equals(sm));
     check('D1 log report_data = model', Buffer.from(L.reportData(PID, r.notary)).subarray(0, 32).equals(C.reportData(PID, r.notary).subarray(0, 32)));
     let ls = null; try { ls = L.sampleIndex.length >= 4 ? L.sampleIndex(seedS, root, ws, sz) : L.sampleIndex(root, ws, sz); } catch { ls = null; }
     check('D1 log sample index = model (COSIGN-2)', ls === C.sampleIndex(seedS, root, ws, sz));
@@ -163,8 +178,9 @@ async function sCodec(R) {
     try { sb = Buffer.from(s.encodeReceipt(toSdk(s, r))); } catch (e) { sb = null; observe('sdk encode threw: ' + e.message.slice(0, 60)); }
     check('D1 sdk encode = model', sb && sb.equals(bytes));
     check('D1 sdk leaf = model', Buffer.from(await s.leafOf(bytes)).equals(leaf));
-    check('D1 sdk promise = model', Buffer.from(s.promiseMessage(PID, r.notary, seq, idx, leaf, iss)).equals(pm));
-    check('D1 sdk head = model', Buffer.from(s.headMessage(PID, r.notary, seq, size, root, fa, la)).equals(hm));
+    check('D1 sdk promise = model', Buffer.from(s.promiseMessage(PID, dom, r.notary, seq, idx, leaf, iss)).equals(pm));
+    check('D1 sdk head = model', Buffer.from(s.headMessage(PID, dom, r.notary, seq, size, root, fa, la)).equals(hm));
+    if (s.settleMessage) check('D1 sdk settle = model', Buffer.from(s.settleMessage(PID, dom, tab, gen, paid, ex, ti, to, mr)).equals(sm));
     if (s.batchLeaf) { const sl = Buffer.from(await (s.batchLeaf.length >= 6 ? s.batchLeaf(seq, size, root, bslot, signers.length, sh) : s.batchLeaf(seq, size, root, bslot, signers.length))); check('D1 sdk batch leaf = CONTRACT BATCH-2', sl.equals(bleaf)); }
     let sd; try { sd = s.decodeReceipt(bytes); } catch { sd = null; }
     check('D2 sdk decode/encode round trip', sd && Buffer.from(s.encodeReceipt(sd)).equals(bytes), () => `model strings ${JSON.stringify([r.model_requested, r.model_reported]).slice(0, 120)}`);
@@ -286,7 +302,7 @@ function postBatch(R, ctx, o = {}) {
   const afterBase = Math.max(0, W.slot - 50);
   const receipts = Array.from({ length: size }, (_, i) => ({ ...G.receipt(R, { notary: kp.pub, seq, index: i, afterSlot: BigInt(afterBase + R.int(40)) }), flags: gradeOk(R, W, kp) }));
   const leaves = receipts.map(C.leaf);
-  const promises = leaves.map((l, i) => { const issueSlot = BigInt(W.slot - R.int(10)); return { seq, index: i, leaf: l, issueSlot, sig: C.sign(kp, C.promiseMsg(PID, kp.pub, seq, i, l, issueSlot)) }; });
+  const promises = leaves.map((l, i) => { const issueSlot = BigInt(W.slot - R.int(10)); return { seq, index: i, leaf: l, issueSlot, sig: C.sign(kp, C.promiseMsg(PID, W.domain, kp.pub, seq, i, l, issueSlot)) }; });
   const published = [...leaves];
   if (o.omit != null) published[o.omit] = G.leafLike(R);
   const postedSize = o.truncate != null ? o.truncate : size;
@@ -309,7 +325,7 @@ function cosignAll(R, ctx, b, count) {
     check('W1 honest cosign accepted', r.ok, r.err);
   }
 }
-const signHead = (kp, h) => C.sign(kp, C.headMsg(h.programId, h.notary, h.seq, h.size, h.root, h.firstAfter ?? 0n, h.lastAfter ?? 0n));
+const signHead = (kp, h) => C.sign(kp, C.headMsg(h.programId, h.domain ?? DOM, h.notary, h.seq, h.size, h.root, h.firstAfter ?? 0n, h.lastAfter ?? 0n));
 const head = (kp, seq, size, root, o = {}) => ({ programId: PID, notary: kp.pub, seq: BigInt(seq), size, root, firstAfter: 0n, lastAfter: 0n, ...o });
 
 async function sEpoch(R) {
@@ -420,7 +436,10 @@ async function sFaults(R) {
   attempts.push(['omission with a bad signature', () => { const s = Buffer.from(pr.sig); s[R.int(64)] ^= 1; return W.proveOmission(kp.pub, { ...pr, leaf: G.leafLike(R) }, s, null); }]);
   attempts.push(['omission at index ≥ size, unsigned', () => W.proveOmission(kp.pub, { ...pr, index: b.size + R.int(3) }, pr.sig, null)]);
   attempts.push(['omission with an interior node as the other leaf', () => b.size >= 3 ? W.proveOmission(kp.pub, pr, pr.sig, { leaf: M.node(b.tree[0], b.tree[1]), proof: M.inclusionPath(k, b.tree).slice(1) }) : { ok: false }]);
-  attempts.push(['omission with a promise for another program', () => { const other = R.bytes(32); const p2 = { ...pr, index: b.size + 1 }; return W.proveOmission(kp.pub, p2, C.sign(kp, C.promiseMsg(other, kp.pub, p2.seq, p2.index, p2.leaf, p2.issueSlot)), null); }]);
+  attempts.push(['omission with a promise for another program', () => { const other = R.bytes(32); const p2 = { ...pr, index: b.size + 1 }; return W.proveOmission(kp.pub, p2, C.sign(kp, C.promiseMsg(other, W.domain, kp.pub, p2.seq, p2.index, p2.leaf, p2.issueSlot)), null); }]);
+  attempts.push(['omission with a promise signed for another cluster (A2-09)', () => { const p2 = { ...pr, index: b.size + 1 }; return W.proveOmission(kp.pub, p2, C.sign(kp, C.promiseMsg(PID, R.bytes(32), kp.pub, p2.seq, p2.index, p2.leaf, p2.issueSlot)), null); }]);
+  attempts.push(['late with a promise signed for another cluster (A2-09)', () => { const p2 = { ...pr, seq: W.notary(kp.pub).nextSeq + 2n, issueSlot: BigInt(W.slot + 50) }; return W.proveLate(kp.pub, p2, C.sign(kp, C.promiseMsg(PID, R.bytes(32), kp.pub, p2.seq, p2.index, p2.leaf, p2.issueSlot))); }]);
+  attempts.push(['equivocation: two heads signed for another cluster (A2-09)', () => { const d = R.bytes(32), h1 = head(kp, b.seq, b.size, G.leafLike(R), { domain: d }), h2 = { ...h1, root: G.leafLike(R) }; return W.proveEquivocation(kp.pub, h1, signHead(kp, h1), h2, signHead(kp, h2)); }]);
   attempts.push(['late on a batch posted in time', () => { W.advance(W.p.maxMergeSlots + 5); return W.proveLate(kp.pub, pr, pr.sig); }]);
   attempts.push(['late with the promise edited to a future seq', () => W.proveLate(kp.pub, { ...pr, seq: W.notary(kp.pub).nextSeq + 5n }, pr.sig)]);
   attempts.push(['late with the issue slot edited into the future', () => W.proveLate(kp.pub, { ...pr, issueSlot: BigInt(W.slot + 1000) }, pr.sig)]);
@@ -443,7 +462,7 @@ async function sFaults(R) {
   else if (kind === 'late' || kind === 'late-future-issue') {
     const seq = W.notary(kp.pub).nextSeq + BigInt(R.int(3)); faultSeq = seq;
     const p = { seq, index: R.int(50), leaf: G.leafLike(R), issueSlot: BigInt(kind === 'late' ? W.slot : W.slot + R.range(1, 500)) };
-    const sig = C.sign(kp, C.promiseMsg(PID, kp.pub, p.seq, p.index, p.leaf, p.issueSlot));
+    const sig = C.sign(kp, C.promiseMsg(PID, W.domain, kp.pub, p.seq, p.index, p.leaf, p.issueSlot));
     if (kind === 'late') { check('F1 not late before max_merge_slots', !W.proveLate(kp.pub, p, sig).ok); W.advance(W.p.maxMergeSlots + 1); }
     proof = () => W.proveLate(kp.pub, p, sig);
   } else if (kind === 'equivocation') {
@@ -533,25 +552,141 @@ async function sWalk(R) {
   for (const t of W.tabs.values()) if (t.closed) check('S8 no settle on a closed tab', !W.settle(notaries[0].pub, t.id, (t.meters.get(hex(notaries[0].pub)) ?? 0n) + 1n).ok);
 }
 
+/* ------------------------------------------------------------------ lives (round 3): CONTRACT §2/§8 after audit 2 */
+// Life model (fuzz/model/life.mjs) under random operation sequences: reservations (A2-04/A2-16), exempt calls dropped never blocking
+// (A2-02/03), the owner-signed refresh_exempt, the retired settle window and its witness share to the treasury (A2-07), free_meter
+// (A2-05), activated-only settle/draw (FZ-12), witness owners must be wallets (FZ-11), vouches only by witnesses registered before the
+// proposal (FZ-14), zero-budget batches spaced by batch_slots / 2 (A2-18), then the one-run wind-down. Every refused operation must leave
+// the state byte-identical (L4); the invariants of World + Life hold after every step.
+const lifeSnap = W => JSON.stringify(W, (k, v) => typeof v === 'bigint' ? String(v) : v instanceof Map ? [...v] : v instanceof Set ? [...v] : (v && v.type === 'Buffer' && Array.isArray(v.data)) ? Buffer.from(v.data).toString('hex') : v);
+async function sLife(R) {
+  const P = { daySlots: R.pick([30, 200]), exemptQuota: R.pick([3, 10]), exemptSlots: R.pick([10, 50]), holderMin: 100n, minTabDeposit: 1n, maxTabDeposit: 10n ** 12n,
+    feePerCall: R.pick([1n, 1000n, 7777n]), maxSettle: R.pick([5000n, 10n ** 9n]), closeDelay: R.pick([3, 20]), batchSlots: R.pick([1, 6, 20]), cring: R.range(2, 6), ring: 64, epochBatches: 32,
+    cosignDelay: 0, cosignWindow: 50, cosignK: R.range(1, 4), notaryDelay: R.pick([1, 5]), measurementDelay: R.pick([1, 5]), unbondSlots: R.pick([2, 30]), witnessUnbond: R.pick([2, 10]),
+    witnessBond: 10n, vouchMinBond: R.pick([10n, 50n]), vouchAge: R.pick([0, 5, 40]), vouchWeightCap: 100n, vouchQuorum: R.range(1, 3), vouchQuorumBond: R.pick([10n, 150n]),
+    retireSettleSlots: R.pick([3, 25]), bondTarget: R.pick([0n, 5000n, 10n ** 9n]), reservations: R.bool(0.85), freeBatchSpacing: R.bool(0.85) };
+  const W = new Life(PID, P); W.rootMint = true; W.genesisRequired = R.bool(0.5);
+  const notaries = [], wits = [], owners = ['ann', 'ben', 'cat'], digests = [];
+  const bags = { ann: R.pick([0n, 500n]), ben: R.pick([0n, 99n, 100n]), cat: 1000n };
+  const pickN = (f = () => true) => R.pick(notaries.filter(k => f(W.notary(k))));
+  for (let i = R.range(1, 3); i > 0; i--) { const kp = C.keypair(R.bytes(32)); W.proposeNotary(kp.pub, 0, null, 'ops'); notaries.push(kp.pub); }
+  W.advance(P.notaryDelay); for (const n of notaries) W.activateNotary(n);
+  for (const o of owners) W.openTab(o, R.pick([50_000n, 10n ** 7n]), 10n ** 9n, 0);
+  for (let s = R.range(25, 70); s > 0; s--) {
+    W.advance(R.pick([0, 1, 1, 2, 5, R.int(40)]));
+    const before = lifeSnap(W);
+    const tabs = [...W.tabs.keys()], tab = tabs.length ? R.pick(tabs) : 0;
+    let r = { ok: true }, name;
+    switch (R.int(22)) {
+      case 0: { name = 'propose_notary'; const kp = C.keypair(R.bytes(32)), g = R.pick([0, 0, 1, 2]); const d = g ? (digests.length && R.bool(0.9) ? R.pick(digests) : R.bytes(32)) : null;
+        r = W.proposeNotary(kp.pub, g, d, 'ops'); if (r.ok) notaries.push(kp.pub); break; }
+      case 1: { name = 'measurement'; if (!digests.length || R.bool(0.3)) { const d = R.bytes(32); r = W.proposeMeasurement(d); if (r.ok) digests.push(d); } else r = R.bool(0.8) ? W.activateMeasurement(R.pick(digests)) : W.retireMeasurement(R.pick(digests)); break; }
+      case 2: { name = 'vouch'; const n = pickN(n => n.status === 'proposed'), w = wits.length ? R.pick(wits) : null; if (!n || !w) continue;
+        const mn = W.notary(n), mw = W.witnesses.get(hex(w)); r = W.vouch(n, w);
+        if (r.ok) check('FZ-14 a vouch only from a witness registered before the proposal', mw.registered < mn.proposedSlot, `${mw.registered} vs ${mn.proposedSlot}`);
+        break; }
+      case 3: { name = 'activate'; const n = pickN(n => n.status === 'proposed'); if (!n) continue; r = W.activateNotary(n); break; }
+      case 4: { name = 'retire'; const n = pickN(n => n.status === 'proposed' || n.status === 'active'); if (!n || R.bool(0.5)) continue;
+        const t0 = W.pool.treasury, acc = W.notary(n).witnessAccrued; r = W.retireNotary(n);
+        if (r.ok) check('A2-07 retire moves the unassigned witness accrual to the treasury', W.pool.treasury === t0 + acc && W.notary(n).witnessAccrued === 0n);
+        break; }
+      case 5: { name = 'register_witness'; const kind = R.pick(['wallet', 'wallet', 'wallet', 'pda', 'sysvar', 'program', 'token-account']), w = R.bytes(32);
+        r = W.registerWitness(w, R.pick([5n, 10n, 60n, 120n]), 'o', kind); if (r.ok) wits.push(w);
+        check('FZ-11 only a wallet owns a witness', !r.ok || kind === 'wallet', kind);
+        if (W.genesisRequired && r.ok && R.bool(0.4)) W.setGenesis(w);
+        break; }
+      case 6: { name = 'leave/close witness'; const w = wits.length ? R.pick(wits) : null; if (!w) continue; r = R.bool(0.5) ? W.requestLeave(w) : W.closeWitness(w); break; }
+      case 7: { name = 'open_tab'; r = W.openTab(R.pick(owners), R.pick([0n, 1000n, 50_000n, 10n ** 7n]), R.pick([1n, 7777n, 10n ** 6n, 10n ** 9n]), R.pick([0, 0, 1, 2])); break; }
+      case 8: { name = 'top_up'; r = W.topUp(tab, R.pick([1n, 5000n, 10n ** 6n])); break; }
+      case 9: case 10: { name = 'reserve'; const n = R.bool(0.8) ? pickN(n => n.status === 'active') : pickN(); if (!n || !tab) continue; const t = W.tabs.get(tab);
+        const cur = t?.res?.get(hex(n))?.reserved ?? 0n; const want = R.pick([cur, cur + 1n, cur + R.big(1n, 20_000n), cur + (t ? t.balance : 0n), cur > 0n ? cur - 1n : 0n]);
+        r = W.reserve(n, tab, want, R.bool(0.95) ? t?.generation : (t?.generation ?? 0) + 1);
+        if (r.ok) check('A2-04 a reservation comes only from what no other notary holds', W.tabs.get(tab).res.get(hex(n)).reserved === want);
+        break; }
+      case 11: case 12: case 13: { name = 'settle'; const n = R.bool(0.6) ? pickN(n => n.status !== 'proposed' && n.status !== 'faulted') : pickN(); if (!n || !tab) continue; const t = W.tabs.get(tab), k = hex(n);
+        const done = t?.meters.get(k) ?? 0n, ex0 = t?.exempts?.get(k) ?? 0n, mn = W.notary(n);
+        const un = W.unspent(tab, n), st = mn.status, was = mn.wasActive, slotOk = W.maySettle(mn);
+        const holder = R.pick([null, t?.owner, t?.owner, R.pick(owners)]);
+        const dEx = R.pick([0n, 0n, 1n, 4n, 20n]);
+        const h = holder ? W.holders.get(holder) : null, day = Math.floor(W.slot / W.p.daySlots);
+        const used0 = h ? (h.day === day ? h.used : 0n) : 0n;
+        const accTr = W.pool.treasury, accW = W.pool.witness;
+        r = W.settleX(n, tab, { paid: done + R.pick([0n, 1n, 3n, 50n, 10_000n]), exempt: ex0 + dEx, tin: 0n, tout: R.pick([0n, BigInt(s)]) }, t?.generation ?? null, holder);
+        if (r.ok) {
+          check('FZ-12 only an activated notary settles; a retired one only within retire_settle_slots (A2-07)', was && (st === 'active' || slotOk), st);
+          if (P.reservations) check('A2-04 a settle never moves more than the unspent reservation', r.delta <= un, `${r.delta} > ${un}`);
+          check('A2-02 exempt admitted ≤ new exempt calls, the rest dropped', r.exempt + r.dropped === dEx);
+          if (r.exempt > 0n) { const hh = W.holders.get(t.owner); check('X1 exempt within the owner\'s daily quota', hh.used <= BigInt(W.p.exemptQuota) && hh.tab === tab, `${hh.used}`); }
+          if (holder !== t.owner || !h || h.tab !== tab) check('X1 no exemption without the owner\'s holder on this tab', r.exempt === 0n);
+          else if (h.until + W.p.daySlots >= W.slot) check('A2-03 quota clamped: admitted = min(new, quota − used)', r.exempt === (dEx < BigInt(W.p.exemptQuota) - used0 ? dEx : (BigInt(W.p.exemptQuota) > used0 ? BigInt(W.p.exemptQuota) - used0 : 0n)));
+          if (st === 'retired') check('A2-07 a retired notary\'s witness share goes to the treasury', W.pool.witness === accW && W.pool.treasury - accTr === r.split.treasury && r.split.witness === 0n);
+        } else if (r.err === 'NotaryState') check('FZ-12 / A2-07 refusal is right', !(was && slotOk));
+        break; }
+      case 14: { name = 'refresh_exempt'; if (!tab) continue; const t = W.tabs.get(tab); const src = R.bool(0.8) ? t.owner : R.pick(owners), signer = R.bool(0.8) ? t.owner : R.pick(owners);
+        r = W.refreshExempt(tab, { accountOwner: src, mintOk: R.bool(0.9), whole: bags[src], signer });
+        if (r.ok) check('A2-02/03 refresh_exempt is signed by the tab owner', signer === t.owner);
+        break; }
+      case 15: { name = 'free_meter'; const n = pickN(); if (!n || !tab) continue; const mn = W.notary(n), t = W.tabs.get(tab);
+        const had = t?.meters?.has(hex(n)), un = W.unspent(tab, n);
+        r = W.freeMeter(n, tab);
+        if (r.ok) { check('A2-05 free_meter only for a faulted notary or a retired one past its window', mn.status === 'faulted' || (mn.status === 'retired' && W.slot > mn.retiredSlot + W.p.retireSettleSlots)); check('A2-16 the freed slot releases its unspent reservation', had && W.unspent(tab, n) === 0n, `${un}`); }
+        break; }
+      case 16: { name = 'fault'; const n = pickN(n => n.status !== 'proposed'); if (!n || R.bool(0.6)) continue; const mn = W.notary(n);
+        const fb = W.pool.fidelity; r = W._open(n, mn.nextSeq)[1] ? { ok: false, err: 'state' } : W._pay(mn, 'equivocation', 'x', mn.nextSeq);
+        if (r.ok) check('F6 fund never shrinks on a fault', W.pool.fidelity >= fb);
+        break; }
+      case 17: case 18: { name = 'post_batch'; const n = pickN(n => n.status === 'active'); if (!n) continue; const mn = W.notary(n);
+        const lf = G.leafLike(R), prevFree = mn.lastFreePost, wouldBudget = mn.witnessAccrued;
+        r = W.postBatch(n, { seq: mn.nextSeq, root: lf, size: 1, firstAfter: 0, lastAfter: 0 });
+        if (r.ok) { const b = mn.batches.get(mn.nextSeq - 1n); (mn.leaves ||= new Map()).set(b.seq, lf);
+          if (b.budget === 0n && P.freeBatchSpacing && prevFree != null) check('A2-18 zero-budget batches at least batch_slots / 2 apart', W.slot >= prevFree + Math.floor(P.batchSlots / 2), `${prevFree} → ${W.slot}`); }
+        else if (r.err === 'FreeBatchTooSoon') check('A2-18 refused only for a zero budget', wouldBudget === 0n);
+        break; }
+      case 19: { name = 'cosign'; const n = pickN(n => n.batches.size > 0), w = wits.length ? R.pick(wits) : null; if (!n || !w) continue; const mn = W.notary(n);
+        const b = R.pick([...mn.batches.values()]); r = W.cosign(n, w, b.seq, mn.leaves.get(b.seq), [], null); break; }
+      case 20: { name = 'request_close/close'; if (!tab) continue; const t = W.tabs.get(tab); r = t.closeAt === null ? W.requestClose(tab, t.owner) : W.closeTab(tab); break; }
+      case 21: { name = 'draw/withdraw'; const n = pickN(); if (!n) continue; const mn = W.notary(n);
+        r = R.bool(0.5) ? W.drawOps(n, R.pick([1n, mn.income])) : W.withdrawBond(n);
+        if (r.ok) check('FZ-12 draw/withdraw only for a notary that was activated, or a bond after retiring', mn.wasActive || r.amount !== undefined);
+        break; }
+    }
+    if (!r.ok) check('L4 a refused operation changes nothing: ' + name, lifeSnap(W) === before, r.err);
+    const ok = `${name}: ${r.ok ? 'ok' : r.err}`; (out.lifeOps ||= {})[ok] = (out.lifeOps[ok] || 0) + 1;
+    for (const msg of W.invariants()) check('L/R/S/X life invariant', false, `${name}: ${msg}`);
+  }
+  // the one-run wind-down from wherever the walk stopped
+  W.closeBegin();
+  check('Z after close_begin: no tab, witness or batch', !W.openTab('ann', 1000n, 1000n).ok && !W.registerWitness(R.bytes(32), 100n, 'o').ok);
+  for (const t of W.tabs.values()) if (!t.closed) W.closeTab(t.id);
+  for (const k of wits) W.closeWitness(k, true);
+  for (const o of owners) if (W.holders.has(o)) W.closeHolder(o, true);
+  for (const n of notaries) { for (const e of W.notary(n).epochs.keys()) W.closeEpoch(n, e); W.closeNotary(n); }
+  for (const d of digests) W.closeMeasurement(d);
+  const cc = W.closeConfig();
+  check('Z close_config once everything is closed', cc.ok, cc.err);
+  for (const msg of W.invariants()) check('Z every lamport back (model)', false, msg);
+}
+
 /* ------------------------------------------------------------------ tab tokens */
 async function sToken(R) {
   const kp = C.keypair(R.bytes(32)), tab = R.bytes(32), exp = R.edgeU64(), hash = sha256(kp.pub);
-  const tok = C.tabToken(PID, kp, tab, exp);
+  const tok = C.tabToken(PID, DOM, kp, tab, exp);
   const slot = exp > 0n ? R.big(0n, exp) : 0n;
-  const ctxT = { programId: PID, tab, sessionKeyHash: hash, slot };
+  const ctxT = { programId: PID, domain: DOM, tab, sessionKeyHash: hash, slot };
+  check('T2 token for another cluster refused (A2-09)', C.checkTabToken(tok, { ...ctxT, domain: R.bytes(32) }) === 'signature');
   check('T1 valid token accepted', C.checkTabToken(tok, ctxT) === null, C.checkTabToken(tok, ctxT));
   check('T2 token for another program refused (AP-17)', C.checkTabToken(tok, { ...ctxT, programId: R.bytes(32) }) === 'signature');
   if (exp < (1n << 64n) - 1n) check('T2 expired refused', C.checkTabToken(tok, { ...ctxT, slot: exp + 1n }) === 'expired');
   check('T2 other tab refused', C.checkTabToken(tok, { ...ctxT, tab: R.bytes(32) }) !== null);
-  check('T2 other session key refused', C.checkTabToken(C.tabToken(PID, C.keypair(R.bytes(32)), tab, exp), ctxT) !== null);
+  check('T2 other session key refused', C.checkTabToken(C.tabToken(PID, DOM, C.keypair(R.bytes(32)), tab, exp), ctxT) !== null);
   const b = Buffer.from(tok, 'base64url'); const pos = R.int(b.length); b[pos] ^= 1 << R.int(8);
   check('T2 any flipped bit refused', C.checkTabToken(b.toString('base64url'), ctxT) !== null, `byte ${pos}`);
   check('T2 padded / non-canonical form refused', C.checkTabToken(tok + '=', ctxT) !== null);
-  if (T.gateway) { const gm = Buffer.from(T.gateway.receipt.tabMessage.length >= 4 ? T.gateway.receipt.tabMessage(PID, tab, kp.pub, exp) : T.gateway.receipt.tabMessage(tab, kp.pub, exp)); check('D4 gateway tab message = model (AP-17 audience)', gm.equals(C.tabMsg(PID, tab, kp.pub, exp))); }
+  if (T.gateway) { const gm = Buffer.from(T.gateway.receipt.tabMessage(PID, DOM, tab, kp.pub, exp)); check('D4 gateway tab message = model (TAB-2 with the domain)', gm.equals(C.tabMsg(PID, DOM, tab, kp.pub, exp))); }
   if (T.sdk?.verifyTabToken) {
-    const v = await T.sdk.verifyTabToken(tok, { programId: PID, currentSlot: slot, sessionKeyHash: hex(hash) }).catch(e => ({ ok: false, reason: e.message }));
+    const v = await T.sdk.verifyTabToken(tok, { programId: PID, domain: DOM, currentSlot: slot, sessionKeyHash: hex(hash) }).catch(e => ({ ok: false, reason: e.message }));
     check('D4 sdk accepts the model token', v.ok, v.reason);
-    const v2 = await T.sdk.verifyTabToken(b.toString('base64url'), { programId: PID, currentSlot: slot, sessionKeyHash: hex(hash) }).catch(() => ({ ok: false }));
+    const v2 = await T.sdk.verifyTabToken(b.toString('base64url'), { programId: PID, domain: DOM, currentSlot: slot, sessionKeyHash: hex(hash) }).catch(() => ({ ok: false }));
     check('D4 sdk refuses a flipped bit', !v2.ok, `byte ${pos}`);
   }
 }
@@ -668,7 +803,7 @@ async function sStream(R) {
 }
 
 /* ------------------------------------------------------------------ run */
-const SUITES = { static: sStatic, codec: sCodec, merkle: sMerkle, consistency: sConsistency, epoch: sEpoch, faults: sFaults, walk: sWalk, token: sToken, canon: sCanon, stream: sStream };
+const SUITES = { static: sStatic, codec: sCodec, merkle: sMerkle, consistency: sConsistency, epoch: sEpoch, faults: sFaults, walk: sWalk, life: sLife, token: sToken, canon: sCanon, stream: sStream };
 const t0 = Date.now();
 for (const [name, fn] of Object.entries(SUITES)) {
   if (ONLY_SUITE && ONLY_SUITE !== name) continue;
@@ -687,7 +822,6 @@ for (const [name, fn] of Object.entries(SUITES)) {
 out.ms = Date.now() - t0;
 // failures already registered with an owner (audit AP-NN / fuzz FZ-NN, see reports/fuzz.md): reported, not counted as new
 const KNOWN = {
-  'D4 gateway tab message = model (AP-17 audience)': 'AP-17 (gateway half open)',
   'D2 gateway decode/encode round trip': 'FZ-01 (U+FEFF dropped by TextDecoder)',
   'D2 sdk decode/encode round trip': 'FZ-01 (U+FEFF dropped by TextDecoder)',
   'D2 log decode/encode round trip': 'FZ-01 (U+FEFF dropped by TextDecoder)',
@@ -703,5 +837,5 @@ console.log('targets:', JSON.stringify(out.targets));
 for (const [k, v] of failedInv) console.log(`  ✗ ${k}: ${v.failed}/${v.checks}  e.g. ${out.failures.find(f => f.inv === k)?.case} ${out.failures.find(f => f.inv === k)?.what.slice(0, 200)}`);
 for (const [k, v] of Object.entries(out.known)) console.log(`  ~ known ${v.id}: ${k} ${v.failed}/${v.checks}`);
 for (const [k, v] of Object.entries(out.observations)) console.log(`  · ${k}: ${v}`);
-if (!ONLY_SUITE) { fs.mkdirSync(path.join(FUZZ, 'results'), { recursive: true }); fs.writeFileSync(path.join(FUZZ, `results/props-${SEED}.json`), JSON.stringify(out, (k, v) => typeof v === 'bigint' ? String(v) : v, 1)); }
+if (!ONLY_SUITE || process.env.WRITE) { fs.mkdirSync(path.join(FUZZ, 'results'), { recursive: true }); fs.writeFileSync(path.join(FUZZ, `results/props-${SEED}.json`), JSON.stringify(out, (k, v) => typeof v === 'bigint' ? String(v) : v, 1)); }
 process.exit(failedInv.length ? 1 : 0);
