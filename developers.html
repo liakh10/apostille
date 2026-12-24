@@ -139,15 +139,15 @@ if (refusal?.action === "wait_day") stopUntilTomorrow();</code></pre></div>
 <p>Fees, caps, settles and the split are on <a href="/docs/fees">Fees and tabs</a>.</p>
 
 <h2 id="sdk">Verify with the SDK<a class="anchor" href="#sdk" aria-label="Link to this section">#</a></h2>
-<p>The Apostille SDK verifies a receipt with no network: the receipt bytes, the leaf, the notary's promise (bound to the program id, the cluster, the notary, the batch place and the issue slot), the inclusion proof, the signed batch head, the epoch fold and, if you pass the salt and texts, both commits. The receipt page runs the same code in your browser.</p>
+<p>The Apostille SDK verifies a receipt with no network: the receipt bytes, the leaf, the notary's promise (bound to the program id, the cluster, the notary, the batch place and the issue slot), the inclusion proof, the signed batch head, the epoch fold and, if you pass the salt and texts, both commits. Both signatures on the promise are checked, Ed25519 and SLH-DSA-SHA2-128s, and a receipt with either one wrong or missing is refused. <code>PQ_KEY</code> is the notary's post-quantum public key from <code>config.js</code> on this site: pin it once, and never take it from a receipt. The second check needs Node 24.8 or later, or OpenSSL 3.5 or later. The receipt page runs the same code in your browser, with the second signature checked by our server.</p>
 <div class="code" data-lang="ts"><span class="code-lang">ts</span><button class="code-copy" type="button">Copy</button><pre><code>import { ApostilleClient, verifyBundle } from "@apostille-sol/sdk";
 
-const client = new ApostilleClient({ api: "/v1", programId: PROGRAM_ID, domain: MAINNET_DOMAIN });
+const client = new ApostilleClient({ api: "/v1", programId: PROGRAM_ID, domain: MAINNET_DOMAIN, pqKey: PQ_KEY });
 const r = await client.verify(id, { salt, request, response });   // fetch, then check everything locally
 // r.ok, r.level: "promised" | "included" | "epoch", r.checks
 
 // or check a bundle you already hold, with no network at all
-const res = await verifyBundle(bundle, { programId: PROGRAM_ID, domain: MAINNET_DOMAIN });</code></pre></div>
+const res = await verifyBundle(bundle, { programId: PROGRAM_ID, domain: MAINNET_DOMAIN, pqKey: PQ_KEY });</code></pre></div>
 <p>Pass the program id and the cluster domain (the genesis hash; <code>MAINNET_DOMAIN</code> for mainnet): promises and heads are bound to one deployment on one cluster, and a bundle without them does not verify. The grade that counts is the notary's registered grade on chain, never the bits the receipt claims about itself; offline it reads <code>unverified</code> until you pass the registered one.</p>
 
 <h2 id="cli">CLI<a class="anchor" href="#cli" aria-label="Link to this section">#</a></h2>

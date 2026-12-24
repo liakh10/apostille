@@ -24,7 +24,7 @@ const LABEL = {
   'receipt bytes match fields': 'Its bytes match its fields',
   'leaf hash': 'Leaf recomputed from the receipt',
   'promise signature': 'Promise signed by the notary key (Ed25519)',
-  'post-quantum signature': 'Same promise signed with hashes (SLH-DSA), checked by our server: browsers have no SLH-DSA',
+  'post-quantum signature': 'Same promise signed with SLH-DSA, checked by our server',
   'issued after the call started': 'Promise issued after the call started',
   'program id': 'Bound to the Post-Quantum Apostille program',
   'bundle is for the expected program': 'For this deployment of the program',
@@ -108,7 +108,7 @@ function record(v, s) {
       ['Witnesses', (b.cosigns || []).map(c => `${c.witness} (slot ${group(c.slot)})`).join('\n') || 'none yet']] : []),
     ['Leaf', hashGroups(v.leaf)],
     ['Promise signature (Ed25519)', v.promise_sig],
-    ['Post-quantum signature (SLH-DSA-SHA2-128s, base64)', v.pq_sig ? `${v.pq_sig.slice(0, 96)}… (7,856 bytes, whole in the bundle JSON)` : 'missing'],
+    ['Second signature (SLH-DSA)', v.pq_sig ? `${v.pq_sig.slice(0, 96)}… (SHA2-128s, 7,856 bytes, whole in the bundle JSON)` : 'missing'],
   ];
   $('[data-ftable]').innerHTML = rows.map(([k, val]) => `<tr><th scope="row">${esc(k)}</th><td>${esc(val).replace(/\n/g, '<br>')}</td></tr>`).join('');
   const p = v.published;

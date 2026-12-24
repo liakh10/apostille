@@ -240,7 +240,7 @@ deposit it has reserved.
 
 ```js
 import { ApostilleClient, verifyBundle } from "@apostille-sol/sdk";
-const client = new ApostilleClient({ api: "https://<site>/v1", programId: PROGRAM_ID, domain: MAINNET_DOMAIN });
+const client = new ApostilleClient({ api: "https://<site>/v1", programId: PROGRAM_ID, domain: MAINNET_DOMAIN, pqKey: PQ_KEY });
 const r = await client.verify(id, { salt, request, response });   // fetch, then check everything locally
 console.log(r.ok, r.level, r.checks);
 ```
