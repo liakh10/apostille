@@ -23,8 +23,8 @@ const FOOT = [
  * site: { origin, x }
  */
 export function shell(page, site) {
-  const title = 'Apostille';
-  const desc = page.description || 'Change one base URL, keep your own provider key, and every AI response comes back with a receipt anchored on Solana.';
+  const title = 'Post-Quantum Apostille';
+  const desc = page.description || 'Change one base URL, keep your own provider key, and every AI response comes back with a receipt signed twice, once with hashes alone, and anchored on Solana.';
   const url = site.origin + (page.canonical || '/');
   const og = page.og || `${site.origin}/api/card?id=home`;
   const nav = NAV.map(([id, href, label]) => `<a href="${href}"${page.nav === id ? ' aria-current="page"' : ''}>${label}</a>`).join('');
@@ -46,8 +46,8 @@ export function shell(page, site) {
 <link rel="stylesheet" href="/ui/tokens.css">
 <link rel="stylesheet" href="/ui/site.css">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Apostille">
-<meta property="og:title" content="${esc(page.ogTitle || 'Apostille')}">
+<meta property="og:site_name" content="Post-Quantum Apostille">
+<meta property="og:title" content="${esc(page.ogTitle || 'Post-Quantum Apostille')}">
 <meta property="og:description" content="${esc(desc)}">
 <meta property="og:url" content="${esc(url)}">
 <meta property="og:image" content="${esc(og)}">
@@ -63,7 +63,7 @@ ${scripts}
 <body class="${esc(page.bodyClass || '')}" data-page="${esc(page.nav || '')}">
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
-  <a class="brand" href="/" aria-label="Apostille, home">${markSVG({ size: 26 })}<span>Apostille</span></a>
+  <a class="brand" href="/" aria-label="Post-Quantum Apostille, home">${markSVG({ size: 26 })}<span>Post-Quantum Apostille</span></a>
   <nav class="nav" aria-label="Main">${nav}</nav>
   <div class="links" data-links></div>
 </header>
@@ -74,7 +74,7 @@ ${page.body}
   <div class="foot-grid">
 ${FOOT.map(([h, links]) => `    <div><h2>${h}</h2>${links.map(([href, label]) => `<a href="${href}">${label}</a>`).join('')}</div>`).join('\n')}
   </div>
-  <p class="foot-line"><span>${markSVG({ size: 18 })}</span>Receipts state what a provider's endpoint returned. Grade B receipts are signed by our server key and say so on every page.</p>
+  <p class="foot-line"><span>${markSVG({ size: 18 })}</span>Receipts state what a provider's endpoint returned. Grade B receipts are signed by our server key and say so on every page. The second, hash-based signature covers the receipt; the batch on Solana still rests on Ed25519.</p>
 </footer>
 </body>
 </html>

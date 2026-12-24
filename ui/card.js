@@ -28,12 +28,12 @@ export function cardSVG(view, { host: rawHost = '', registeredGrade, specimen = 
   const D = 'font-family="Darker Grotesque"';
   const M = 'font-family="Courier Prime"';
   if (!s) {
-    out.push(`<text x="${x}" y="150" ${D} font-weight="900" font-size="30" letter-spacing="4" fill="#1b1b1f">APOSTILLE</text>`);
+    out.push(`<text x="${x}" y="150" ${D} font-weight="900" font-size="30" letter-spacing="2" fill="#1b1b1f">POST-QUANTUM APOSTILLE</text>`);
     out.push(`<text x="${x}" y="250" ${D} font-weight="900" font-size="64" fill="#1b1b1f">Every AI call</text>`);
     out.push(`<text x="${x}" y="314" ${D} font-weight="900" font-size="64" fill="#1b1b1f">comes back</text>`);
     out.push(`<text x="${x}" y="378" ${D} font-weight="900" font-size="64" fill="#3d2f9c">certified</text>`);
-    out.push(`<text x="${x}" y="456" ${M} font-size="19" fill="#5d6862">one base URL, your own key,</text>`);
-    out.push(`<text x="${x}" y="482" ${M} font-size="19" fill="#5d6862">a receipt anchored on Solana</text>`);
+    out.push(`<text x="${x}" y="456" ${M} font-size="19" fill="#5d6862">two signatures, one of them</text>`);
+    out.push(`<text x="${x}" y="482" ${M} font-size="19" fill="#5d6862">built from hashes alone</text>`);
     if (host) out.push(`<text x="${x}" y="566" ${M} font-weight="700" font-size="22" fill="#3d2f9c">${esc(host)}</text>`);
   } else {
     const model = fit(s.modelReported, 30);

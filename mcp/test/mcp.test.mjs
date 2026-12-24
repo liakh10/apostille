@@ -128,7 +128,7 @@ test("stdio: the official client against the real binary over a deployed /v1", a
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [path.join(here, "..", "stdio.js")],
-    env: { PATH: process.env.PATH, APOSTILLE_API: api.url, APOSTILLE_GATEWAY: `http://127.0.0.1:${gw.address().port}`, APOSTILLE_SITE: "https://apostille.test", APOSTILLE_TAB: await sdk.makeTabToken({ programId: PROGRAM_ID, domain: DOMAIN, tab: w.tab, expiresSlot: 99999, sessionSecretKey: w.session.seed }), ANTHROPIC_API_KEY: FAKE_KEY, OPENAI_API_KEY: FAKE_KEY },
+    env: { PATH: process.env.PATH, APOSTILLE_PQ_PUB: process.env.APOSTILLE_PQ_PUB, APOSTILLE_API: api.url, APOSTILLE_GATEWAY: `http://127.0.0.1:${gw.address().port}`, APOSTILLE_SITE: "https://apostille.test", APOSTILLE_TAB: await sdk.makeTabToken({ programId: PROGRAM_ID, domain: DOMAIN, tab: w.tab, expiresSlot: 99999, sessionSecretKey: w.session.seed }), ANTHROPIC_API_KEY: FAKE_KEY, OPENAI_API_KEY: FAKE_KEY },
     stderr: "pipe",
   });
   const client = new Client({ name: "test", version: "1" });

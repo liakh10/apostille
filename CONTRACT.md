@@ -141,6 +141,11 @@ report_data = sha256("APOSTILLE-NOTARY-1" ‖ program_id ‖ notary)   (first 32
   Epoch.root), with the batch's size, posted_slot, cosigns and signers_hash (`EpochProof`).
 - `cosign(seq, receipt, proof)`: the witness shows the full receipt bytes at the sample index and its path.
 
+**Second signature (off chain only).** `pq msg = "APOSTILLE-PQ-1" ‖ promise msg`, 181 B, signed with SLH-DSA-SHA2-128s (FIPS 205, pure mode,
+empty context): public key 32 B, signature 7,856 B. Bundles carry `pq_alg: "SLH-DSA-SHA2-128s"` and `pq_sig` (base64); the log keeps
+`<notary>/<seq>/pq/<leaf_index>.sig`. A bundle verifies only when both signatures are right; the public key is pinned by the verifier
+(`pqKey`, `APOSTILLE_PQ_PUB`, `PQ_KEY` in config.js) and never taken from the bundle. The program does not read it.
+
 ## §4 Canonicalisation, salts, receipt fields (gateway)
 Vectors: `gateway/test/vectors/canon.json` (every shape, stream and buffered, fixed salt; `node gateway/scripts/vectors.mjs --check`) and
 two live captures `gateway/test/vectors/live-anthropic-{buffered,stream}.json` (real Claude Haiku 5.5 through the gateway).

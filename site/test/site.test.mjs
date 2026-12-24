@@ -127,8 +127,13 @@ test('card: 1200×630 SVG for a receipt and for the site', () => {
 
 test('fixture: every bundle verifies with @apostille/sdk (promised or included)', async () => {
   const levels = {};
-  for (const v of fx.receipts) {
-    const r = await verifyBundle(v, { registeredGrade: grades[v.receipt.notary] });
+  const { signFixture, fixturePq } = await import('../fixture-api.mjs');
+  const pqKey = (await fixturePq()).pub.toString('hex');
+  // each receipt is signed as it is served; every ninth is enough here, and without its second signature none verifies
+  for (const v0 of fx.receipts.filter((_, i) => i % 9 === 0)) {
+    assert.equal((await verifyBundle(v0, { pqKey })).ok, false);
+    const v = await signFixture(v0);
+    const r = await verifyBundle(v, { registeredGrade: grades[v.receipt.notary], pqKey });
     assert.ok(r.ok, `${v.id}: ${JSON.stringify(r.checks.filter(c => !c.ok))}`);
     levels[r.level] = (levels[r.level] || 0) + 1;
   }

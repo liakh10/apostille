@@ -11,7 +11,7 @@ You pay your provider as you always do, with your own key. Apostille adds a smal
 |---|---|
 | Fee per sealed call | 0.00005 SOL. A tab keeps the fee it opened with: a later cut reaches it, a rise does not |
 | Tab deposit | 0.001 to 100 SOL, with a daily cap you choose when you open it and can change later |
-| Free for holders | 2,000 calls per owner per day on the one tab the owner points at, with 1,000,000 $APOSTILLE in the owner's token account |
+| Free for holders | 2,000 calls per owner per day on the one tab the owner points at, with 1,000,000 $PQA in the owner's token account |
 | Split of each fee | 55% operations, 15% witnesses, 20% Fidelity Fund, 10% treasury |
 | Daily cap | taken when a notary reserves: no notary can reserve more of a tab in a day than its cap |
 | One notary | holds at most 500 calls' worth of a tab unspent |

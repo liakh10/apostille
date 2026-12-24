@@ -46,8 +46,8 @@ Your tab rides in a header, `Apostille-Tab: <token>`, or in the path when a clie
 One command sets all of it for any program:
 
 ```sh
-npx github:liakh10/apostille wrap --gateway https://<gateway> --tab "$APOSTILLE_TAB" -- python my_agent.py
-npx github:liakh10/apostille env  --gateway https://<gateway> --tab "$APOSTILLE_TAB"   # prints export lines instead
+npx github:liakh10/apostille wrap --gateway https://<gateway> --tab "$PQA_TAB" -- python my_agent.py
+npx github:liakh10/apostille env  --gateway https://<gateway> --tab "$PQA_TAB"   # prints export lines instead
 ```
 
 `wrap` sets `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`, `OPENAI_BASE_URL`, `OPENAI_API_BASE`, `GOOGLE_GEMINI_BASE_URL`,
@@ -57,7 +57,7 @@ npx github:liakh10/apostille env  --gateway https://<gateway> --tab "$APOSTILLE_
 
 ```sh
 export ANTHROPIC_BASE_URL=https://<gateway>/anthropic
-export ANTHROPIC_CUSTOM_HEADERS="Apostille-Tab: $APOSTILLE_TAB"
+export ANTHROPIC_CUSTOM_HEADERS="Apostille-Tab: $PQA_TAB"
 claude
 ```
 
@@ -161,7 +161,7 @@ the agent: `APOSTILLE_GATEWAY`, `APOSTILLE_TAB`, `ANTHROPIC_API_KEY` or `OPENAI_
 
 ## Tabs and tokens
 
-A tab is an on-chain deposit that pays the per-call fee; holders of 1,000,000 $APOSTILLE seal for free inside a daily quota.
+A tab is an on-chain deposit that pays the per-call fee; holders of 1,000,000 $PQA seal for free inside a daily quota.
 The gateway never sees your wallet: you open the tab once, then a throwaway session key signs short-lived tokens.
 
 ```sh

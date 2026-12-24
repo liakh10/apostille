@@ -29,7 +29,7 @@ main p code { font-size: .84em; }   /* Courier runs large beside Darker Grotesqu
 }
 .brand { display: inline-flex; align-items: center; gap: 11px; text-decoration: none; color: var(--type); }
 .brand svg { color: var(--violet); flex: none; }
-.brand span { font-weight: 900; font-size: 27px; letter-spacing: .13em; text-transform: uppercase; line-height: 1; padding-top: 2px; }
+.brand span { font-weight: 900; font-size: 22px; letter-spacing: .07em; text-transform: uppercase; line-height: 1; padding-top: 2px; }
 .nav { display: flex; gap: 26px; justify-content: center; }
 .nav a {
   text-decoration: none; font-weight: 800; font-size: 17px; letter-spacing: .09em; text-transform: uppercase; color: var(--mute);
@@ -254,7 +254,7 @@ hr.rule { border: 0; border-top: 1.5px solid var(--type); margin: 0; }
 @media (max-width: 760px) {
   body { font-size: 18px; }
   .top { grid-template-columns: 1fr auto; gap: 10px 12px; padding-top: 14px; }
-  .brand span { font-size: 23px; }
+  .brand span { font-size: 18px; letter-spacing: .04em; }
   .nav { grid-column: 1 / -1; grid-row: 2; justify-content: space-between; gap: 10px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; min-width: 0; }
   .nav::-webkit-scrollbar { display: none; }
   .nav a { font-size: 13px; letter-spacing: .045em; flex: none; }

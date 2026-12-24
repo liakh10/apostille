@@ -1,6 +1,6 @@
 # Security
 
-Apostille is pre-launch. Nothing is deployed on mainnet. This file is the disclosure policy, the list of known issues and where the
+Post-Quantum Apostille is pre-launch. Nothing is deployed on mainnet. This file is the disclosure policy, the list of known issues and where the
 internal audit lives.
 
 ## Reporting a problem

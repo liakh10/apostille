@@ -22,10 +22,10 @@ function links() {
   const box = document.querySelector('[data-links]');
   if (!box) return;
   const parts = [];
-  if (cfg.X) parts.push(`<a class="ico" href="${cfg.X}" target="_blank" rel="noopener" aria-label="Apostille on X">${X_ICON}</a>`);
+  if (cfg.X) parts.push(`<a class="ico" href="${cfg.X}" target="_blank" rel="noopener" aria-label="Post-Quantum Apostille on X">${X_ICON}</a>`);
   const ca = String(cfg.CA || '').trim();
-  if (!ca || ca.toUpperCase() === 'SOON') parts.push('<span class="ca soon"><span class="k">$APOSTILLE</span><b>SOON</b></span>');
-  else parts.push(`<span class="ca"><span class="k">$APOSTILLE</span><code>${ca.slice(0, 4)}…${ca.slice(-4)}</code><button class="btn-copy" type="button" data-copy="${ca}" aria-label="Copy the contract address">Copy</button></span>`);
+  if (!ca || ca.toUpperCase() === 'SOON') parts.push('<span class="ca soon"><span class="k">$PQA</span><b>SOON</b></span>');
+  else parts.push(`<span class="ca"><span class="k">$PQA</span><code>${ca.slice(0, 4)}…${ca.slice(-4)}</code><button class="btn-copy" type="button" data-copy="${ca}" aria-label="Copy the contract address">Copy</button></span>`);
   box.innerHTML = parts.join('');
 }
 

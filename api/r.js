@@ -24,7 +24,7 @@ export default function handler(req, res) {
   const html = page
     .replace(/<link rel="canonical" href="[^"]*">/, `<link rel="canonical" href="${esc(url)}">`)
     .replace(/<meta property="og:url" content="[^"]*">/, `<meta property="og:url" content="${esc(url)}">`)
-    .replace(/<meta property="og:title" content="[^"]*">/, `<meta property="og:title" content="Apostille ${esc(id)}">`)
+    .replace(/<meta property="og:title" content="[^"]*">/, `<meta property="og:title" content="Post-Quantum Apostille ${esc(id)}">`)
     .replace(/<meta property="og:image" content="[^"]*">/, `<meta property="og:image" content="${esc(card)}">`)
     .replace(/<meta name="twitter:image" content="[^"]*">/, `<meta name="twitter:image" content="${esc(card)}">`);
   res.statusCode = 200;

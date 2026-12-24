@@ -152,7 +152,7 @@ for (const d of docs) {
       + `<h2 id="scale">Severity and status</h2>${scale}${statusTable}`
       + `<h2 id="in-full">Every finding in full</h2>${full}`;
     route('/reports/audit');
-    emit('reports/audit.html', shell({ nav: '', canonical: '/reports/audit', description: `Apostille audit findings: ${summary}.`, body: `<div class="doc">${docAside('', [{ depth: 2, id: 'findings', text: 'Findings' }, { depth: 2, id: 'scale', text: 'Severity and status' }, { depth: 2, id: 'in-full', text: 'Every finding in full' }])}<article class="prose report">${body}</article></div>` }, site));
+    emit('reports/audit.html', shell({ nav: '', canonical: '/reports/audit', description: `Post-Quantum Apostille audit findings: ${summary}.`, body: `<div class="doc">${docAside('', [{ depth: 2, id: 'findings', text: 'Findings' }, { depth: 2, id: 'scale', text: 'Severity and status' }, { depth: 2, id: 'in-full', text: 'Every finding in full' }])}<article class="prose report">${body}</article></div>` }, site));
     items.push({ slug: 'audit', title: 'Audit findings', summary });
   }
 
@@ -170,14 +170,14 @@ for (const d of docs) {
     const r = render(dashFix(filterMarkdown(body).md), { link: () => '', origin: site.origin });
     route(`/reports/${slug}`);
     const html = r.html.replace(/<a href="">([\s\S]*?)<\/a>/g, '$1');   // no links into the source files
-    emit(`reports/${slug}.html`, shell({ nav: '', canonical: `/reports/${slug}`, description: meta.summary || `${r.title || slug}: Apostille report.`, body: `<div class="doc">${docAside('', r.outline)}<article class="prose report">${html}</article></div>` }, site));
+    emit(`reports/${slug}.html`, shell({ nav: '', canonical: `/reports/${slug}`, description: meta.summary || `${r.title || slug}: Post-Quantum Apostille report.`, body: `<div class="doc">${docAside('', r.outline)}<article class="prose report">${html}</article></div>` }, site));
     items.push({ slug, title: meta.title || r.title || slug, summary: meta.summary || '' });
   }
   const list = items.length
     ? `<ul class="report-list">${items.map(i => `<li><a href="/reports/${i.slug}">${esc(i.title)}</a>${i.summary ? `<span>${esc(i.summary)}</span>` : ''}</li>`).join('')}</ul>`
     : '<p class="mute">The first audit and fuzz reports are published here as they land.</p>';
   route('/reports');
-  emit('reports.html', shell({ nav: '', canonical: '/reports', description: 'Apostille reports: audit findings, the second audit and the fuzz runs.', body: `<div class="doc">${docAside('', [])}<article class="prose"><h1>Reports</h1><p>Audit findings, the independent second audit and the fuzz runs. Every finding has an id, a severity, a fix owner and a test that proves it.</p>${list}</article></div>` }, site));
+  emit('reports.html', shell({ nav: '', canonical: '/reports', description: 'Post-Quantum Apostille reports: audit findings, the second audit and the fuzz runs.', body: `<div class="doc">${docAside('', [])}<article class="prose"><h1>Reports</h1><p>Audit findings, the independent second audit and the fuzz runs. Every finding has an id, a severity, a fix owner and a test that proves it.</p>${list}</article></div>` }, site));
 }
 
 /* ------------------------------------------------------------------ static assets */

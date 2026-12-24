@@ -26,7 +26,7 @@ const LABEL = {
   'promise signature': 'Promise signed by the notary key (Ed25519)',
   'post-quantum signature': 'Same promise signed with hashes (SLH-DSA), checked by our server: browsers have no SLH-DSA',
   'issued after the call started': 'Promise issued after the call started',
-  'program id': 'Bound to the Apostille program',
+  'program id': 'Bound to the Post-Quantum Apostille program',
   'bundle is for the expected program': 'For this deployment of the program',
   "proof is for this receipt's place": 'The proof is for this batch and leaf',
   'inclusion in batch root': 'Leaf included in the batch root',

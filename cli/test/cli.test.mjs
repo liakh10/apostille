@@ -12,7 +12,7 @@ const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "apost
 let w, api, tmp;
 const run = (args, env = {}) =>
   new Promise((resolve) => {
-    execFile(process.execPath, [bin, ...args], { env: { PATH: process.env.PATH, HOME: tmp, APOSTILLE_API: api.url, ...env } }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr }));
+    execFile(process.execPath, [bin, ...args], { env: { PATH: process.env.PATH, HOME: tmp, APOSTILLE_PQ_PUB: process.env.APOSTILLE_PQ_PUB, APOSTILLE_API: api.url, ...env } }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr }));
   });
 
 before(async () => {

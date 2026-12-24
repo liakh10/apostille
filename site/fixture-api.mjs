@@ -15,7 +15,17 @@ const load = () => {
 const T0 = Date.now();
 const revealed = () => Math.max(0, 24 - Math.floor((Date.now() - T0) / 6000));
 
-export function fixtureApi(url, res) {
+// receipts are signed with SLH-DSA on demand, by a key made for this process (a signature is 7,856 bytes: the file holds none)
+let pqKey = null;
+export const fixturePq = () => (pqKey ??= import('../gateway/src/pq.mjs').then(async m => m.pqSigner(await m.pqGenerate())));
+export async function signFixture(v) {
+  const sdk = await import('../sdk/dist/index.js');
+  const r = v.receipt;
+  const msg = sdk.promiseMessage(v.program_id, v.domain, r.notary, r.batch_seq, r.leaf_index, v.leaf, v.issue_slot);
+  return { ...v, pq_alg: sdk.PQ_ALG, pq_sig: Buffer.from(await (await fixturePq()).sign(Buffer.from(msg))).toString('base64') };
+}
+
+export async function fixtureApi(url, res, req) {
   const f = load();
   const send = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
   const q = url.searchParams;
@@ -35,7 +45,15 @@ export function fixtureApi(url, res) {
   let m;
   if ((m = /^\/receipts\/(.+)$/.exec(p))) {
     const r = f.receipts.find(x => x.id === decodeURIComponent(m[1]));
-    return r ? send(200, r) : send(404, { error: 'unknown receipt' });
+    return r ? send(200, await signFixture(r)) : send(404, { error: 'unknown receipt' });
+  }
+  if (p === '/pq/verify' && req?.method === 'POST') {
+    let t = '';
+    for await (const c of req) t += c;
+    const { handleV1 } = await import('../api/v1/_core.js');
+    const o = await handleV1({ method: 'POST', path: '/v1/pq/verify', headers: {}, body: JSON.parse(t), source: {} });
+    res.writeHead(o.status, { 'content-type': 'application/json' });
+    return res.end(o.body);
   }
   if (p === '/census') return send(200, f.census);
   if (p === '/batches') return send(200, { items: f.batches.slice(0, limit) });

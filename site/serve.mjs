@@ -10,7 +10,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { fixtureApi } from './fixture-api.mjs';
+import { fixtureApi, fixturePq } from './fixture-api.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(here, '..');
@@ -65,7 +65,7 @@ function decorate(req, res, url) {
 
 let v1 = null;
 async function proxyV1(req, res, url) {
-  if (FIXTURES) return fixtureApi(url, res);
+  if (FIXTURES) return fixtureApi(url, res, req);
   if (!API) {
     v1 ||= Promise.all([import(pathToFileURL(path.join(ROOT, 'api/v1/_http.js')).href), import(pathToFileURL(path.join(ROOT, 'api/v1/_source.js')).href)])
       .then(([h, s]) => ({ serve: h.serveV1, source: s.sourceFromEnv(process.env) }));
@@ -103,6 +103,11 @@ const server = http.createServer(async (req, res) => {
       const mod = await import(pathToFileURL(f).href + `?t=${fs.statSync(f).mtimeMs}`);
       decorate(req, res, target);
       return await (mod.default || mod.handler)(req, res);
+    }
+    if (FIXTURES && p === '/config.js') {
+      const key = (await fixturePq()).pub.toString('hex');
+      res.writeHead(200, { 'content-type': TYPES['.js'], 'cache-control': 'no-store' });
+      return res.end(fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8').replace('const PQ_KEY = "";', `const PQ_KEY = "${key}";`));
     }
     const f = staticFile(p === '/' ? '/index.html' : p);
     if (!f) {

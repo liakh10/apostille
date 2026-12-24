@@ -1,11 +1,11 @@
 // A small, dependency-free MCP server core (JSON-RPC 2.0). Transports call handlePayload() and write what it returns.
 import { TOOLS, callTool, ToolError } from "./tools.js";
 
-export const SERVER_INFO = { name: "apostille", title: "Apostille", version: "0.1.0" };
+export const SERVER_INFO = { name: "apostille", title: "Post-Quantum Apostille", version: "0.1.0" };
 export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 export const INSTRUCTIONS =
-  "Apostille seals AI calls: every call through its gateway gets a receipt (provider, exact model, salted hashes of the request and " +
+  "Post-Quantum Apostille seals AI calls: every call through its gateway gets a receipt (provider, exact model, salted hashes of the request and " +
   "the response, token usage, slot window) anchored on Solana and co-signed by witnesses. When you quote a model's answer publicly, " +
   "make the call with seal_call and attach the receipt link. When someone shows you a receipt, check it with verify_receipt. A receipt " +
   "proves what a provider's API returned for a request and model string; it never proves which weights ran, and it never says a provider lied.";

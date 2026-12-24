@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Apostille</title>
+<title>Post-Quantum Apostille</title>
 <meta name="description" content="What a sealed call costs, how tabs, reservations and settles work, and where the fees go.">
 <link rel="canonical" href="/docs/fees">
 <meta name="theme-color" content="#e3e9e4">
@@ -15,8 +15,8 @@
 <link rel="stylesheet" href="/ui/tokens.css">
 <link rel="stylesheet" href="/ui/site.css">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Apostille">
-<meta property="og:title" content="Apostille">
+<meta property="og:site_name" content="Post-Quantum Apostille">
+<meta property="og:title" content="Post-Quantum Apostille">
 <meta property="og:description" content="What a sealed call costs, how tabs, reservations and settles work, and where the fees go.">
 <meta property="og:url" content="/docs/fees">
 <meta property="og:image" content="/api/card?id=home">
@@ -32,14 +32,14 @@
 <body class="" data-page="docs">
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
-  <a class="brand" href="/" aria-label="Apostille, home"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect x="1.6" y="1.6" width="28.8" height="28.8" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="4.6" y="4.6" width="22.8" height="22.8" rx="1.5" fill="none" stroke="currentColor" stroke-width=".9"/><path d="M9.2 24.2 14.1 7.8h3.8l4.9 16.4h-3.5l-1.05-3.7h-4.5l-1.05 3.7zM13.6 17.7h3.25L15.22 11.9z" fill="currentColor" fill-rule="evenodd"/></svg><span>Apostille</span></a>
+  <a class="brand" href="/" aria-label="Post-Quantum Apostille, home"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect x="1.6" y="1.6" width="28.8" height="28.8" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="4.6" y="4.6" width="22.8" height="22.8" rx="1.5" fill="none" stroke="currentColor" stroke-width=".9"/><path d="M9.2 24.2 14.1 7.8h3.8l4.9 16.4h-3.5l-1.05-3.7h-4.5l-1.05 3.7zM13.6 17.7h3.25L15.22 11.9z" fill="currentColor" fill-rule="evenodd"/></svg><span>Post-Quantum Apostille</span></a>
   <nav class="nav" aria-label="Main"><a href="/register">Register</a><a href="/census">Census</a><a href="/witnesses">Witnesses</a><a href="/docs" aria-current="page">Docs</a><a href="/developers">Developers</a></nav>
   <div class="links" data-links></div>
 </header>
 <main id="main" class="">
 <div class="doc"><aside><span class="k">Docs</span><a href="/docs">Trust points</a><a href="/docs/receipt">The receipt, byte by byte</a><a href="/docs/fidelity">Fidelity Fund and faults</a><a href="/docs/fees" aria-current="page">Fees and tabs</a><a href="/docs/privacy">Privacy</a><span class="k">On this page</span><a href="#reservations">Reservations</a><a href="#when-the-gateway-refuses">When the gateway refuses</a><a href="#settles">Settles</a><a href="#holders-and-x402">Holders and x402</a></aside><article class="prose"><h1 id="fees-and-tabs">Fees and tabs</h1>
 <p>You pay your provider as you always do, with your own key. Apostille adds a small fee per sealed call, settled from a <strong>tab</strong>: a deposit the program holds for you. The gateway never sees your wallet: you open the tab once, then a throwaway session key signs short-lived tab tokens.</p>
-<div class="table"><table><thead><tr><th></th><th>Launch setting</th></tr></thead><tbody><tr><td>Fee per sealed call</td><td>0.00005 SOL. A tab keeps the fee it opened with: a later cut reaches it, a rise does not</td></tr><tr><td>Tab deposit</td><td>0.001 to 100 SOL, with a daily cap you choose when you open it and can change later</td></tr><tr><td>Free for holders</td><td>2,000 calls per owner per day on the one tab the owner points at, with 1,000,000 $APOSTILLE in the owner's token account</td></tr><tr><td>Split of each fee</td><td>55% operations, 15% witnesses, 20% Fidelity Fund, 10% treasury</td></tr><tr><td>Daily cap</td><td>taken when a notary reserves: no notary can reserve more of a tab in a day than its cap</td></tr><tr><td>One notary</td><td>holds at most 500 calls' worth of a tab unspent</td></tr><tr><td>One settle</td><td>moves at most 1 SOL, and never more than that notary's unspent reservation</td></tr><tr><td>Leaving</td><td>any time: you ask, and after a notice window of 9,000 slots everything left returns to you; a final settle may land inside the window</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th></th><th>Launch setting</th></tr></thead><tbody><tr><td>Fee per sealed call</td><td>0.00005 SOL. A tab keeps the fee it opened with: a later cut reaches it, a rise does not</td></tr><tr><td>Tab deposit</td><td>0.001 to 100 SOL, with a daily cap you choose when you open it and can change later</td></tr><tr><td>Free for holders</td><td>2,000 calls per owner per day on the one tab the owner points at, with 1,000,000 $PQA in the owner's token account</td></tr><tr><td>Split of each fee</td><td>55% operations, 15% witnesses, 20% Fidelity Fund, 10% treasury</td></tr><tr><td>Daily cap</td><td>taken when a notary reserves: no notary can reserve more of a tab in a day than its cap</td></tr><tr><td>One notary</td><td>holds at most 500 calls' worth of a tab unspent</td></tr><tr><td>One settle</td><td>moves at most 1 SOL, and never more than that notary's unspent reservation</td></tr><tr><td>Leaving</td><td>any time: you ask, and after a notice window of 9,000 slots everything left returns to you; a final settle may land inside the window</td></tr></tbody></table></div>
 <p>Every parameter has a hard cap in the program. Every leaf in the log names its tab, so a tab owner can recount every fee.</p>
 <h2 id="reservations">Reservations<a class="anchor" href="#reservations" aria-label="Link to this section">#</a></h2>
 <p>A notary serves paid calls only inside the part of your deposit it has <strong>reserved</strong> on chain, and a settle never moves more than that notary's unspent reservation. Several notaries can serve one tab (up to four), each inside its own part, so two notaries can never spend the same lamports. The program bounds every reservation three ways: it fits in the deposit no other notary holds unspent, it keeps one notary's unspent part at 500 calls' worth or less, and it counts against the tab's <strong>daily cap</strong>. The cap is spent when a notary reserves, not when it settles: lowering the cap later limits only future reservations, never what is already reserved.</p>
@@ -66,7 +66,7 @@
     <div><h2>Build</h2><a href="/developers">Developers</a><a href="/developers#base-url">Base URL</a><a href="/developers#verify-by-cpi">Verify by CPI</a><a href="/developers#mcp">MCP server</a></div>
     <div><h2>Record</h2><a href="/changelog">Changelog</a><a href="/reports">Reports</a><a href="/docs/fees">Fees and tabs</a><a href="/docs/privacy">Privacy</a></div>
   </div>
-  <p class="foot-line"><span><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true"><rect x="1.6" y="1.6" width="28.8" height="28.8" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="4.6" y="4.6" width="22.8" height="22.8" rx="1.5" fill="none" stroke="currentColor" stroke-width=".9"/><path d="M9.2 24.2 14.1 7.8h3.8l4.9 16.4h-3.5l-1.05-3.7h-4.5l-1.05 3.7zM13.6 17.7h3.25L15.22 11.9z" fill="currentColor" fill-rule="evenodd"/></svg></span>Receipts state what a provider's endpoint returned. Grade B receipts are signed by our server key and say so on every page.</p>
+  <p class="foot-line"><span><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true"><rect x="1.6" y="1.6" width="28.8" height="28.8" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="4.6" y="4.6" width="22.8" height="22.8" rx="1.5" fill="none" stroke="currentColor" stroke-width=".9"/><path d="M9.2 24.2 14.1 7.8h3.8l4.9 16.4h-3.5l-1.05-3.7h-4.5l-1.05 3.7zM13.6 17.7h3.25L15.22 11.9z" fill="currentColor" fill-rule="evenodd"/></svg></span>Receipts state what a provider's endpoint returned. Grade B receipts are signed by our server key and say so on every page. The second, hash-based signature covers the receipt; the batch on Solana still rests on Ed25519.</p>
 </footer>
 </body>
 </html>

@@ -1,7 +1,7 @@
 {
   "name": "apostille",
   "private": true,
-  "description": "Apostille: receipts for AI calls, anchored on Solana. Root package for the Vercel functions under api/ (card rendering) and for running the CLI straight from this repository: npx github:liakh10/apostille <command> (the npm package named apostille is not this project).",
+  "description": "Post-Quantum Apostille: receipts for AI calls, anchored on Solana. Root package for the Vercel functions under api/ (card rendering) and for running the CLI straight from this repository: npx github:liakh10/apostille <command> (the npm package named apostille is not this project).",
   "engines": { "node": ">=20" },
   "bin": { "apostille": "cli/apostille.js" },
   "files": [

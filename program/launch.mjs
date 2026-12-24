@@ -1,16 +1,17 @@
-/* Launch day for Apostille, run with the dev wallet (the program's upgrade authority, the config's admin and dev, the creator of the root
+/* Launch day for Post-Quantum Apostille, run with the dev wallet (the program's upgrade authority, the config's admin and dev, the creator of the root
    coin). In one run, every step skipped when already done (a second run finishes a half-done launch and changes nothing on a finished
    one):
      0. crons parked in vercel.crons.json (if any) go back into vercel.json, pushed, before anything else
      1. the service keys in ~/.config/apostille/ (made here when missing, chmod 600, never printed): notary.json (the Grade B notary's
         server key; the gateway signs with it: APOSTILLE_NOTARY_KEY), ops.json (the batcher's payer = the notary's ops payer),
         witness.json and witness-2.json (our two genesis witnesses)
+        and notary-pq.pem (the SLH-DSA key of the second signature: APOSTILLE_PQ_KEY); needs Node 24.8+ or OpenSSL 3.5+ on this Mac
      2. `apostille` deployed through sol-ops when missing, then init_config (the launch parameters are in the program: CONTRACT §2)
      3. the coin's address first: the owner's own CA (in config.js `CA`, or --ca) or a mint key ending in "pump" (made into --mint-key);
         CA and PROGRAM into config.js, pushed, the live site checked until it shows the CA
      4. the root coin on pump.fun: with the owner's own CA the script waits for HIS create from this wallet (and checks its creator);
         otherwise a plain create_v2 from this wallet, 100% of creator fees to it, no fee sharing, no buy unless --buy
-     5. set_root_mint: a tab owner holding 1,000,000 $APOSTILLE calls free within the daily quota
+     5. set_root_mint: a tab owner holding 1,000,000 $PQA calls free within the daily quota
      6. our two genesis witnesses: each key gets its 0.1 SOL bond + rent from the dev, registers itself (owner = the dev), and is named
         genesis (a grade A quorum needs one while genesis_required)
      7. the Grade B notary proposed with its BatchLog (~0.68 SOL rent): it activates notary_delay (9,000 slots) later by the permissionless
@@ -48,7 +49,7 @@ const readCfg = () => fs.readFileSync(cfgFile, 'utf8');
 const fieldRe = k => new RegExp(`(\\b${k}\\s*[:=]\\s*")([^"]*)(")`);
 const field = k => (fieldRe(k).exec(readCfg()) || [])[2] || '';
 const setField = (k, v) => { const b = readCfg(); if (!fieldRe(k).test(b)) { console.log(`  config.js has no ${k} field: not written`); return false; } const a = b.replace(fieldRe(k), `$1${v}$3`); if (a !== b) fs.writeFileSync(cfgFile, a); return a !== b; };
-const NAME = field('NAME') || 'Apostille', TICKER = field('TICKER') || 'APOSTILLE';
+const NAME = field('NAME') || 'Post-Quantum Apostille', TICKER = field('TICKER') || 'PQA';
 const SITE_URL = `https://${(field('DOMAIN') || 'apostille-sol.vercel.app').replace(/^https?:\/\//, '')}`;
 const BUY = Math.round(Number(flag('buy', '0')) * LAMPORTS_PER_SOL);
 const sdk = new P.PumpSdk();
@@ -98,7 +99,17 @@ function ensureKey(n) {
 }
 const NOTARY = flag('notary', '') ? new PublicKey(flag('notary')) : ensureKey('notary');
 const OPS_PAYER = ensureKey('ops');
+// the second signature on every receipt: an SLH-DSA key as PEM, for APOSTILLE_PQ_KEY on the gateway; its public half is what
+// verifiers pin (config.js PQ_KEY). It is made once and never replaced here: a new key would orphan every receipt before it.
+const pqFile = path.join(KEYS, 'notary-pq.pem');
+let PQ_PUB = null;
+if (fs.existsSync(pqFile) || !DRY) {
+  const { pqGenerate, pqSigner } = await import(new URL('../gateway/src/pq.mjs', import.meta.url));
+  if (!fs.existsSync(pqFile)) { fs.writeFileSync(pqFile, await pqGenerate(), { mode: 0o600, flag: 'wx' }); console.log(`  made ${pqFile}`); }
+  PQ_PUB = (await pqSigner(fs.readFileSync(pqFile, 'utf8'))).pub.toString('hex');
+}
 const WITNESSES = ['witness', 'witness-2'].map(n => ({ name: n, pub: ensureKey(n) }));
+console.log(`  post-quantum key ${PQ_PUB || '(made on the real run)'}`);
 console.log(`  notary ${NOTARY ? NOTARY.toBase58() : '(made on the real run)'} · ops payer ${OPS_PAYER ? OPS_PAYER.toBase58() : '(made on the real run)'}`);
 
 /* 2. the program and init_config */
@@ -180,7 +191,7 @@ if (DRY) {
   const before = fs.existsSync(coinFile) ? fs.readFileSync(coinFile, 'utf8') : '';
   const next = JSON.stringify(meta, null, 1) + '\n';
   if (before !== next) fs.writeFileSync(coinFile, next);
-  const changed = [setField('CA', MINT.toBase58()), setField('PROGRAM', PID.toBase58())].some(Boolean);
+  const changed = [setField('CA', MINT.toBase58()), setField('PROGRAM', PID.toBase58()), ...(PQ_PUB ? [setField('PQ_KEY', PQ_PUB)] : [])].some(Boolean);
   if (changed || before !== next) { console.log('  config.js: CA, PROGRAM written · coin.json written'); push(['config.js', 'coin.json'], `CA ${MINT.toBase58()}`); }
   else console.log('  config.js: CA already there');
   if (!NO_PUSH) {
@@ -275,7 +286,7 @@ if (OPS_PAYER) {
   } else if (!DRY) console.log(`  ops float: ${sol(have)} SOL, enough`);
 }
 
-if (!DRY) push(['config.js'], 'Apostille is live on chain');
+if (!DRY) push(['config.js'], 'Post-Quantum Apostille is live on chain');
 const done = DRY ? '' : ` · the launch cost the dev ${sol(start - (await conn.getBalance(dev, 'confirmed')))} SOL in all`;
 console.log(`\n  done. ${NAME} is on chain${done}\n`);
 process.exit(0);

@@ -49,15 +49,15 @@ const msg = await client.messages.create({ model: "claude-haiku-5-5", max_tokens
 <h2 id="claude-code">Claude Code and Cursor<a class="anchor" href="#claude-code" aria-label="Link to this section">#</a></h2>
 <p>Claude Code reads the base URL and custom headers from the environment. For clients that cannot send a header, put the tab token in the path.</p>
 <div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>export ANTHROPIC_BASE_URL={{API}}
-export ANTHROPIC_CUSTOM_HEADERS="Apostille-Tab: $APOSTILLE_TAB"
+export ANTHROPIC_CUSTOM_HEADERS="Apostille-Tab: $PQA_TAB"
 # or, header-free:
-export ANTHROPIC_BASE_URL={{API}}/t/$APOSTILLE_TAB
+export ANTHROPIC_BASE_URL={{API}}/t/$PQA_TAB
 
 # one command for a child process: sets the base URLs and the tab header for every provider
-npx github:liakh10/apostille wrap --gateway {{API}} --tab "$APOSTILLE_TAB" -- claude</code></pre></div>
+npx github:liakh10/apostille wrap --gateway {{API}} --tab "$PQA_TAB" -- claude</code></pre></div>
 
 <h2 id="tabs">Tabs and tokens<a class="anchor" href="#tabs" aria-label="Link to this section">#</a></h2>
-<p>A tab is a SOL deposit held by the program. Each sealed call costs a fixed fee settled from it, capped per day; holders of 1,000,000 $APOSTILLE seal a daily quota free. The gateway never sees your wallet: you open the tab once, then a throwaway session key signs short-lived tab tokens. You can leave at any time; what is left returns after a notice window in slots. x402 agents can pay per call with an <code>upto</code> payment instead.</p>
+<p>A tab is a SOL deposit held by the program. Each sealed call costs a fixed fee settled from it, capped per day; holders of 1,000,000 $PQA seal a daily quota free. The gateway never sees your wallet: you open the tab once, then a throwaway session key signs short-lived tab tokens. You can leave at any time; what is left returns after a notice window in slots. x402 agents can pay per call with an <code>upto</code> payment instead.</p>
 <div class="code" data-lang="sh"><span class="code-lang">sh</span><button class="code-copy" type="button">Copy</button><pre><code>npx github:liakh10/apostille tab session          # a new session key (file chmod 600); prints only the public key and its hash
 npx github:liakh10/apostille tab open --owner &lt;wallet&gt; --id 0 --deposit &lt;lamports&gt; --cap &lt;lamports&gt;   # prints open_tab for your wallet to sign
 npx github:liakh10/apostille tab token --tab &lt;tab address&gt; --expires &lt;slot&gt; --program-id &lt;program id&gt; --domain &lt;cluster genesis hash&gt;

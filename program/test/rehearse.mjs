@@ -3,7 +3,7 @@
 // sol-ops, runs init_config, writes the CA first (a scratch config.js served with a stand-in coin.png on a local port), creates the coin
 // with all its creator fees to the dev, sets the root mint, registers our two genesis witnesses with their bonds, proposes the grade B
 // notary with its BatchLog and tops up the ops float; a second run finds everything done and spends nothing; --dry simulates. Then a
-// first day: a holder buys 1,000,000+ $APOSTILLE on the curve (a Token-2022 account), opens a tab and its exemption is refreshed from
+// first day: a holder buys 1,000,000+ $PQA on the curve (a Token-2022 account), opens a tab and its exemption is refreshed from
 // that account. wind-down.mjs then closes everything in one run from that live state: the tab's deposit to its owner, the witnesses'
 // bonds to the dev, the BatchLog's rent back, our keys swept to the dev, the program closed; a second run has nothing to do.
 // AP_OWN_CA=1: the owner brings his own CA (in config.js): launch.mjs waits for his create from the dev wallet.
@@ -123,7 +123,7 @@ try {
   await sendAs(user)([await m.openTab(new BN(0), new BN(50_000_000), hash, new BN(10_000_000), 0).accountsPartial({ owner: user.publicKey, config: K.config, tab: K.tab(user.publicKey, 0) }).instruction()], 'open tab');
   await sendAs(user)([await m.refreshExempt().accountsPartial({ payer: user.publicKey, config: K.config, tab: K.tab(user.publicKey, 0), holder: K.holder(user.publicKey), tokenAccount: ata }).instruction()], 'refresh');
   const h = await ap.fetch('holder', K.holder(user.publicKey));
-  ok(h && h.tab.equals(K.tab(user.publicKey, 0)), 'day one: a buyer of 1,000,000+ $APOSTILLE (Token-2022 account) opens a tab and is exempt (refresh_exempt reads the account)');
+  ok(h && h.tab.equals(K.tab(user.publicKey, 0)), 'day one: a buyer of 1,000,000+ $PQA (Token-2022 account) opens a tab and is exempt (refresh_exempt reads the account)');
 } catch (e) { dayOne = false; console.log('       ' + e.message); }
 ok(dayOne, 'day one ran');
 

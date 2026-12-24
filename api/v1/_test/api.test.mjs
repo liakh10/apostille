@@ -170,7 +170,7 @@ test("OpenAPI 3.1 documents every route and nothing else", async () => {
   const documented = Object.entries(openapi.paths).flatMap(([p, ops]) => Object.keys(ops).map((m) => `${m.toUpperCase()} ${p}`)).sort();
   assert.deepEqual(documented, [...ENDPOINTS].sort());
   const r = await call("/v1/openapi.json");
-  assert.equal(r.body.info.title, "Apostille API");
+  assert.equal(r.body.info.title, "Post-Quantum Apostille API");
   // every $ref resolves
   const refs = JSON.stringify(openapi).match(/#\/components\/schemas\/\w+/g);
   for (const x of refs) assert.ok(openapi.components.schemas[x.split("/").pop()], x);

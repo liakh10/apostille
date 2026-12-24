@@ -122,7 +122,7 @@ const paths = {
 const doc = {
   openapi: "3.1.0",
   info: {
-    title: "Apostille API",
+    title: "Post-Quantum Apostille API",
     version: API_VERSION,
     summary: "Receipts for AI calls, anchored on Solana.",
     description: "Read-only public API over the Apostille log and the on-chain indexer (one write: POST /v1/feeds). Every receipt verifies offline with the Apostille SDK; nothing here needs to be trusted. Rate limits: 120 requests per minute per IP; responses carry cache-control.",

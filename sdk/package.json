@@ -1,7 +1,7 @@
 {
   "name": "@apostille-sol/sdk",
   "version": "0.1.0",
-  "description": "Apostille SDK: verify AI-call receipts offline and against Solana, decode verify return data, tab and reserve instructions, tab tokens, env helper. Not on npm yet: install from the release tarball in this repository.",
+  "description": "Post-Quantum Apostille SDK: verify AI-call receipts offline and against Solana, decode verify return data, tab and reserve instructions, tab tokens, env helper. Not on npm yet: install from the release tarball in this repository.",
   "type": "module",
   "license": "Apache-2.0",
   "main": "./dist/index.js",

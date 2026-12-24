@@ -20,6 +20,21 @@ The gateway signs a **promise** the moment it answers: the batch and the leaf in
 
 If a notary ever signs something the log contradicts, anyone can prove it to the program and is paid from the **Fidelity Fund**: see [Fidelity Fund and faults](fidelity.md).
 
+## The second signature {#second-signature}
+
+Every receipt is signed twice over the same promise: with Ed25519 and with SLH-DSA-SHA2-128s (FIPS 205), whose security rests on SHA-256 alone. A large quantum computer running Shor's algorithm would break the first. It would still have to break the second to forge a receipt.
+
+What that covers: the receipt's fields, its place in the log, this program and this cluster. Checking it takes the SDK, the CLI or MCP with the notary's post-quantum public key pinned.
+
+What still rests on Ed25519 or other elliptic curves:
+
+- the batch head, the witnesses' cosigns, tabs, settles, and every Solana transaction, so the anchor and the slot of a batch;
+- `verify` inside a Solana program, which sees only the Ed25519 side: a program that calls it gets no post-quantum guarantee;
+- the hardware quote behind Grade A (ECDSA) and the TLS connection to the provider;
+- the pinned key itself, which reaches you from this site and the repository over ordinary TLS.
+
+Browsers have no SLH-DSA, so on a receipt page our server checks the second signature and the page shows its answer. To check without trusting us, run the CLI: it needs Node 24.8 or later, or OpenSSL 3.5 or later. The key is held by the gateway's server; whoever takes that server can sign with both.
+
 ## Threat model {#threat-model}
 
 | Threat | Impact | Mitigation |
