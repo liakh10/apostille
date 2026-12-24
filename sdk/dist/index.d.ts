@@ -1,6 +1,7 @@
 export * from "./bytes.js";
 export * from "./base58.js";
 export * from "./receipt.js";
+export * from "./pq.js";
 export * from "./merkle.js";
 export * from "./canonical.js";
 export * from "./verify.js";

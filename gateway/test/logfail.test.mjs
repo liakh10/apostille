@@ -8,6 +8,7 @@ import path from 'node:path';
 import { NotaryLog, loadBatch } from '../src/log.mjs';
 import { loadNotary } from '../src/notary.mjs';
 import { verify, headMessage } from '../src/receipt.mjs';
+import { testPq } from './lib/pq.mjs';
 import { root } from '../src/merkle.mjs';
 import { tempDir, writeKey, PROGRAM_ID, DOMAIN } from './lib/harness.mjs';
 
@@ -21,7 +22,7 @@ function failWrites(n) {
 }
 async function setup() {
   const dir = tempDir('logfail');
-  const notary = await loadNotary({ grade: 'B', keyFile: writeKey(dir).file, programId: PROGRAM_ID, domain: DOMAIN });
+  const notary = await loadNotary({ grade: 'B', keyFile: writeKey(dir).file, programId: PROGRAM_ID, domain: DOMAIN, pq: await testPq() });
   const alerts = [];
   return { dir, notary, alerts, log: new NotaryLog({ dir, notary, retryMs: 5, onAlert: a => alerts.push(a) }) };
 }

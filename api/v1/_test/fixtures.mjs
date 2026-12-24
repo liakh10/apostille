@@ -1,5 +1,6 @@
 // A local world for /v1, MCP and CLI tests: a notary that issues real signed receipts into the gateway's log layout
 // (log/.data/<notary>/<seq>/…) plus an indexer state file. Pure local files; no chain, no keys outside the temp dir.
+import { testPq } from "../../../gateway/test/lib/pq.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,6 +8,7 @@ import http from "node:http";
 import * as sdk from "../../../sdk/dist/index.js";
 import { filesSource } from "../_source.js";
 import { serveV1 } from "../_http.js";
+const pq = await testPq();
 
 export const PROGRAM_ID = sdk.encodeBase58(new Uint8Array(32).fill(0xa9));
 export const DOMAIN = sdk.encodeBase58(new Uint8Array(32).fill(0xd0));
@@ -85,6 +87,8 @@ export async function makeWorld({ batches = [5, 3], onchain = [true, false], cos
     fs.writeFileSync(path.join(bd, "promises.bin"), Buffer.concat(promises.map((p) => Buffer.from(p))));
     fs.writeFileSync(path.join(bd, "issue.bin"), Buffer.concat(Array.from({ length: n }, (_, i) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(firstAfter + i + 1)); return b; })));
     fs.writeFileSync(path.join(bd, "ids.bin"), Buffer.concat(bid.map((x) => Buffer.from(sdk.decodeBase58(x)))));
+    fs.mkdirSync(path.join(bd, "pq"), { recursive: true });
+    for (let i = 0; i < n; i++) fs.writeFileSync(path.join(bd, "pq", `${i}.sig`), await pq.sign(Buffer.from(sdk.promiseMessage(PROGRAM_ID, DOMAIN, notary.address, s, i, leaves[i], firstAfter + i + 1))));
     if (published.length) fs.writeFileSync(path.join(bd, "published.jsonl"), published.join("\n") + "\n");
     fs.writeFileSync(path.join(bd, "head.json"), JSON.stringify({ v: 1, notary: notary.address, seq: String(s), size: n, root: sdk.toHex(root), first_after_slot: String(firstAfter), last_after_slot: String(lastAfter), head_sig: sdk.toHex(headSig) }));
     if (onchain[s]) ix.batches[`${notary.address}/${s}`] = { slot: lastAfter + 150, tx: "5".repeat(88), root: sdk.toHex(root), size: n, first_after_slot: firstAfter, last_after_slot: lastAfter, cosigns: witnesses.slice(0, cosigns).map((w, k) => ({ witness: w.address, slot: lastAfter + 160 + k })) };

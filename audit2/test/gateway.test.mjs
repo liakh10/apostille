@@ -80,7 +80,7 @@ export function fakeChain(programId, domain, { batchSlots = 150n, maxLeaves = 40
 
 test('A2-01 fixed: under steady load the posting lag stays bounded (no on-chain spacing, the batcher posts at its next step)', async () => {
   const dir = tmp('lag');
-  const notary = await loadNotary({ grade: 'B', keyFile: keyFile(dir), programId: PROGRAM, domain: DOMAIN });
+  const notary = await loadNotary({ grade: 'B', keyFile: keyFile(dir), programId: PROGRAM, domain: DOMAIN, pq: await (await import(path.join(R, 'gateway/test/lib/pq.mjs'))).testPq() });
   const log = new NotaryLog({ dir, notary, batchSlots: 150, maxLeaves: 4096 });
   const LAND = BigInt(process.env.AP2_LAND || 2);
   const chain = fakeChain(notary.programId, notary.domain, { land: LAND });
@@ -116,7 +116,7 @@ test('A2-01 fixed: under steady load the posting lag stays bounded (no on-chain 
 test('A2-23 fixed: full budget-less batches post at once: the lag stays bounded above max_leaves per wait', async () => {
   // the round-3 scaled model: max_leaves 8 (launch 4,096), one call per slot, a full batch every 8 slots; round 3: lag 11, 81, ... 641
   const dir = tmp('full');
-  const notary = await loadNotary({ grade: 'B', keyFile: keyFile(dir), programId: PROGRAM, domain: DOMAIN });
+  const notary = await loadNotary({ grade: 'B', keyFile: keyFile(dir), programId: PROGRAM, domain: DOMAIN, pq: await (await import(path.join(R, 'gateway/test/lib/pq.mjs'))).testPq() });
   const log = new NotaryLog({ dir, notary, batchSlots: 150, maxLeaves: 8 });
   const chain = fakeChain(notary.programId, notary.domain, { land: 2n, maxLeaves: 8 });
   const batcher = new Batcher({ chain, store: new DirStore(dir), notary: notary.pubB58, payer: { publicKey: { toBase58: () => 'payer' } } });

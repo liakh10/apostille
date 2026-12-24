@@ -93,7 +93,7 @@ export class ApostilleClient {
     /** Fetch a bundle and verify it offline. Network is used only to fetch; every check runs locally. */
     async verify(id, reveal) {
         const bundle = await this.receipt(id);
-        const r = await verifyBundle(bundle, { programId: this.opts.programId, domain: this.opts.domain, reveal });
+        const r = await verifyBundle(bundle, { programId: this.opts.programId, domain: this.opts.domain, reveal, pqKey: this.opts.pqKey });
         return { ...r, bundle };
     }
 }

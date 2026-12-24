@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { handleV1 } from "./_core.js";
 
 const OPENAPI = JSON.parse(fs.readFileSync(new URL("./openapi.json", import.meta.url), "utf8"));
-const MAX_BODY = 8 * 1024;
+const MAX_BODY = 16 * 1024; // a post-quantum signature alone is 10.5 KB of base64
 
 async function readBody(req) {
   if (req.body !== undefined && req.body !== null) return typeof req.body === "string" ? JSON.parse(req.body) : Buffer.isBuffer(req.body) ? JSON.parse(req.body.toString("utf8")) : req.body;

@@ -94,7 +94,7 @@ test('Grade A receipts carry grade bits 1 and verify', async () => {
   const { NotaryLog } = await import('../src/log.mjs');
   const { Clock } = await import('../src/clock.mjs');
   const { createGateway } = await import('../src/server.mjs');
-  const notary = await loadNotary({ grade: 'A', programId: PROGRAM, domain: (await import('./lib/mocks.mjs')).TEST_GENESIS, dstackSocket: sock });
+  const notary = await loadNotary({ grade: 'A', programId: PROGRAM, domain: (await import('./lib/mocks.mjs')).TEST_GENESIS, dstackSocket: sock, pq: await (await import('./lib/pq.mjs')).testPq() });
   const log = new NotaryLog({ dir: path.join(dir, 'log'), notary });
   const clock = new Clock({ rpcs: [rpc.url], minAgree: 1, intervalMs: 50 });
   await clock.start();
@@ -103,7 +103,7 @@ test('Grade A receipts carry grade bits 1 and verify', async () => {
   const s = log.append({ provider_id: 1, endpoint_id: 1, model_requested: 'm', model_reported: 'm', request_commit: Buffer.alloc(32), response_commit: Buffer.alloc(32), usage_in: 1, usage_out: 1, provider_request_id_hash: Buffer.alloc(32), tls_spki_hash: Buffer.alloc(32), after_blockhash: clock.now().blockhash, after_slot: clock.now().slot, t_start_ms: 0, t_end_ms: 0, tab: Buffer.alloc(32), flags: FLAG.salted | (1 << 3) }, { id: ID, issueSlot: clock.now().slot });
   assert.equal(gradeOf(1 << 3 | FLAG.salted), 'A');
   await log.close();
-  const v = log.lookup(ID);
+  const v = await log.view(ID);
   checkView(v, PROGRAM);
   assert.equal(v.receipt.flags & (3 << 3), 1 << 3);
   assert.equal(s.index, 0);

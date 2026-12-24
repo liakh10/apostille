@@ -13,5 +13,8 @@ const X = "";
 const API = "";
 // Program id once deployed (CONTRACT §1).
 const PROGRAM = "";
+// The notary's post-quantum public key (64 hex characters, printed by gateway/scripts/make-pq-key.mjs). Every verifier pins it;
+// while it is empty no receipt verifies.
+const PQ_KEY = "";
 
-window.APOSTILLE = { CA, DOMAIN, API_BASE, X, API, PROGRAM };
+window.APOSTILLE = { CA, DOMAIN, API_BASE, X, API, PROGRAM, PQ_KEY };

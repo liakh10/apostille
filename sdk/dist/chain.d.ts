@@ -1,5 +1,6 @@
 import { type AddressLike } from "./base58.js";
 import { type DomainLike, type Grade } from "./receipt.js";
+import type { PqVerify } from "./pq.js";
 import { type Bundle, type VerifyResult, type Reveal } from "./verify.js";
 export declare const PROGRAM_ID: string;
 export declare const SYSTEM_PROGRAM_ID = "11111111111111111111111111111111";
@@ -240,4 +241,6 @@ export declare function verifyOnChain(bundle: Bundle, opts: {
     programId?: string;
     domain?: string;
     reveal?: Reveal;
+    pqKey?: Uint8Array | string;
+    pqVerify?: PqVerify;
 }): Promise<ChainResult>;

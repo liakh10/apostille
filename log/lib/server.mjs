@@ -12,7 +12,7 @@ import { readBatch, checkBatch, splitReceipts, headJson } from './batch.mjs';
 import { decodeReceipt, receiptView, batchLeaf, promiseMsg, signersHash } from './receipt.mjs';
 import { inclusionPath } from './merkle.mjs';
 import { b58, fromB58, hex, fromHex } from './bytes.mjs';
-import { isStorePath } from './store.mjs';
+import { isStorePath, batchPath } from './store.mjs';
 
 export class LogService {
   constructor({ store, programId, domain = null, indexerFile = null, maxCache = 64 }) {

@@ -1,6 +1,6 @@
 // /r/:id: the stamp for one receipt, every check run in the browser with the Apostille SDK, the full record, the published
 // content (opt-in), a reveal form for the caller's salt, and share actions (link, X, card image, bundle JSON).
-import { verifyBundle, requestCommit, responseCommit, parseStrictJson } from '/sdk/dist/index.js';
+import { verifyBundle, requestCommit, responseCommit, parseStrictJson, toBase64 } from '/sdk/dist/index.js';
 import { receipt, notaries } from './data.js';
 import { normalize, stampSVG } from './stamp.js';
 import { SPECIMEN } from './specimen.js';
@@ -23,7 +23,8 @@ const LABEL = {
   'receipt encodes': 'The receipt decodes (APOSTILLE-1)',
   'receipt bytes match fields': 'Its bytes match its fields',
   'leaf hash': 'Leaf recomputed from the receipt',
-  'promise signature': 'Promise signed by the notary key',
+  'promise signature': 'Promise signed by the notary key (Ed25519)',
+  'post-quantum signature': 'Same promise signed with hashes (SLH-DSA), checked by our server: browsers have no SLH-DSA',
   'issued after the call started': 'Promise issued after the call started',
   'program id': 'Bound to the Apostille program',
   'bundle is for the expected program': 'For this deployment of the program',
@@ -55,6 +56,14 @@ async function runChecks() {
   const opts = {};
   if (registered) opts.registeredGrade = registered;
   if (cfg.PROGRAM) opts.programId = cfg.PROGRAM;
+  // the second signature: the key is the one published in config.js, never one the receipt brings
+  opts.pqKey = cfg.PQ_KEY || undefined;
+  opts.pqVerify = async (key, message, signature) => {
+    const r = await fetch(`${cfg.API || ''}/v1/pq/verify`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: toBase64(key), message: toBase64(message), signature: toBase64(signature) }) });
+    const j = await r.json();
+    if (j.ok === null || j.ok === undefined) throw Error(j.detail || j.error?.message || 'the check did not run');
+    return j.ok === true;
+  };
   const res = await verifyBundle(bundle, opts);
   const rows = res.checks.map(c => ({ ok: c.ok, label: LABEL[c.name] || c.name, detail: c.name === 'leaf hash' ? hashGroups(c.detail) : c.detail || '' }));
   // chain-side facts the API reports (the indexer reads the program's events)
@@ -98,7 +107,8 @@ function record(v, s) {
     ...(b ? [['Batch root', hashGroups(b.root)], ['Batch slot', `${group(b.slot)}${b.tx ? ` · ${b.tx}` : ''}`],
       ['Witnesses', (b.cosigns || []).map(c => `${c.witness} (slot ${group(c.slot)})`).join('\n') || 'none yet']] : []),
     ['Leaf', hashGroups(v.leaf)],
-    ['Promise signature', v.promise_sig],
+    ['Promise signature (Ed25519)', v.promise_sig],
+    ['Post-quantum signature (SLH-DSA-SHA2-128s, base64)', v.pq_sig ? `${v.pq_sig.slice(0, 96)}… (7,856 bytes, whole in the bundle JSON)` : 'missing'],
   ];
   $('[data-ftable]').innerHTML = rows.map(([k, val]) => `<tr><th scope="row">${esc(k)}</th><td>${esc(val).replace(/\n/g, '<br>')}</td></tr>`).join('');
   const p = v.published;

@@ -47,6 +47,7 @@ export const ENDPOINTS = [
   "GET /v1/programs",
   "GET /v1/feeds",
   "POST /v1/feeds",
+  "POST /v1/pq/verify",
   "GET /v1/status",
   "GET /v1/openapi.json",
 ];
@@ -232,6 +233,26 @@ function batchView(src, b) {
   };
 }
 
+// ---- SLH-DSA for browsers, which have none: { key, message, signature } (base64, public values) -> { ok }. The page builds the
+// message itself from the receipt and pins the key, so this answers only "does this signature match". `ok` is null when this server
+// has no SLH-DSA either, and a page then shows the receipt as not verified.
+async function pqCheck(b) {
+  let k, m, s;
+  try {
+    k = sdk.pqKeyBytes(sdk.fromBase64(String(b?.key ?? "")));
+    m = sdk.fromBase64(String(b?.message ?? ""));
+    s = sdk.pqSigBytes(String(b?.signature ?? ""));
+    if (m.length > 512) throw new Error("message too long");
+  } catch (e) {
+    throw new HttpError(400, "bad_request", `key, message and signature as base64: ${e.message}`);
+  }
+  try {
+    return { alg: sdk.PQ_ALG, ok: await sdk.nodePqVerify(k, m, s) };
+  } catch {
+    return { alg: sdk.PQ_ALG, ok: null, detail: "no SLH-DSA on this server" };
+  }
+}
+
 // ---- feeds (register_feed): an agent or app lists itself on the sealed-agents wall, proven by its tab token
 const FEED_NAME_MAX = 48;
 const FEED_URL_MAX = 200;
@@ -283,6 +304,7 @@ export async function handleV1(req) {
   try {
     if (req.method === "POST") {
       if (parts.length === 1 && parts[0] === "feeds") return json(200, await registerFeed(src, req.body, headers));
+      if (parts.length === 2 && parts[0] === "pq" && parts[1] === "verify") return json(200, await pqCheck(req.body));
       throw new HttpError(405, "method_not_allowed", "only POST /v1/feeds accepts writes");
     }
     if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, "method_not_allowed", "GET or POST /v1/feeds");

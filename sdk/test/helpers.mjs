@@ -1,4 +1,5 @@
 // Test helpers: a local notary that issues receipts, batches them and signs heads, exactly as CONTRACT §3 says.
+import { testPq } from "../../gateway/test/lib/pq.mjs";
 import * as sdk from "../dist/index.js";
 
 export const PROGRAM_ID = sdk.encodeBase58(new Uint8Array(32).fill(0xa9));
@@ -35,6 +36,11 @@ export function sampleReceipt(notary, seq, index, over = {}) {
   };
 }
 
+// the notary's post-quantum signer: a throwaway key; APOSTILLE_PQ_PUB pins its public half for every check in this process
+export const pq = await testPq();
+export const pqSign = async (programId, domain, notary, seq, index, leaf, issueSlot, signer = pq) =>
+  sdk.toBase64(new Uint8Array(await signer.sign(Buffer.from(sdk.promiseMessage(programId, domain, notary, seq, index, leaf, issueSlot)))));
+
 /** Issue n receipts in one batch; returns bundles with proofs and a signed head. */
 export async function makeBatch(kp, seq, n, programId = PROGRAM_ID, over = () => ({})) {
   const receipts = [];
@@ -60,6 +66,8 @@ export async function makeBatch(kp, seq, n, programId = PROGRAM_ID, over = () =>
       receipt_bytes: sdk.toBase64(sdk.encodeReceipt(receipts[i])),
       leaf: sdk.toHex(leaves[i]),
       promise_sig: sdk.toHex(sig),
+      pq_alg: sdk.PQ_ALG,
+      pq_sig: await pqSign(programId, DOMAIN, kp.address, seq, i, leaves[i], issue),
       issue_slot: String(issue),
       batch: { seq: String(seq), size: n, root: sdk.toHex(root), first_after_slot: "1000", last_after_slot: "1000", head_sig: sdk.toHex(headSig), slot: 1150, cosigns: [], quorum: 3 },
       proof: { index: i, size: n, path: path.map(sdk.toHex) },

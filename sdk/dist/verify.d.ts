@@ -1,3 +1,4 @@
+import { type PqVerify } from "./pq.js";
 import { describe, type Grade, type Receipt } from "./receipt.js";
 export declare const BUNDLE_FORMAT = "apostille-bundle-1";
 /**
@@ -19,6 +20,9 @@ export interface Bundle {
     receipt_bytes?: string;
     leaf?: string;
     promise_sig: string;
+    /** the second, hash-based signature over the same promise (base64), and its algorithm */
+    pq_sig?: string | null;
+    pq_alg?: string;
     /** the notary's slot when the leaf became final; signed in the promise (AP-02) */
     issue_slot?: string | number;
     batch?: {
@@ -82,7 +86,9 @@ export interface VerifyResult {
  * Verify a bundle offline:
  *  1. the receipt encodes (and, if given, `receipt_bytes` decode to the same receipt),
  *  2. the leaf is sha256(0x00 ‖ "APOSTILLE-1" ‖ borsh(receipt)),
- *  3. the notary's promise signature over (seq, index, leaf),
+ *  3. the notary's promise signature over (seq, index, leaf), twice: Ed25519 and SLH-DSA-SHA2-128s. The second one is checked against
+ *     a key the caller pins (`pqKey`, or APOSTILLE_PQ_PUB in Node), never against a key the bundle brings. A receipt with either
+ *     signature wrong or missing is invalid, and so is one the caller cannot check,
  *  4. if a batch is given: the RFC 9162 inclusion proof at `leaf_index` against the batch root, and the notary's signed head,
  *  5. if an epoch proof is given: the batch root's inclusion in the epoch root,
  *  6. if a reveal is given (or passed in opts): the salted request/response commits.
@@ -100,4 +106,6 @@ export declare function verifyBundle(bundle: Bundle, opts?: {
     reveal?: Reveal;
     expectRoot?: string;
     registeredGrade?: Grade;
+    pqKey?: Uint8Array | string;
+    pqVerify?: PqVerify;
 }): Promise<VerifyResult>;
