@@ -44,7 +44,7 @@ const schemas = {
   ReceiptView: {
     type: "object",
     description: "apostille-bundle-1: everything needed to verify offline with the Apostille SDK verifyBundle().",
-    required: ["format", "id", "grade", "status", "receipt", "leaf", "promise_sig", "issue_slot"],
+    required: ["format", "id", "grade", "status", "receipt", "leaf", "promise_sig", "pq_alg", "pq_sig", "issue_slot"],
     properties: {
       format: { type: "string", const: "apostille-bundle-1" }, id: { type: "string" }, program_id: { type: ["string", "null"] },
       domain: { type: ["string", "null"], description: "the cluster genesis hash (base58) every promise and head signs (A2-09)" },
@@ -52,6 +52,8 @@ const schemas = {
       status: { type: "string", enum: ["promised", "batched", "witnessed", "faulted"] },
       provider: { type: "string" }, endpoint: { type: "string" }, receipt: ref("Receipt"),
       receipt_bytes: { type: "string", contentEncoding: "base64" }, leaf: hex32,
+      pq_alg: { type: "string", enum: ["SLH-DSA-SHA2-128s"] },
+      pq_sig: { type: ["string", "null"], description: "base64, 7,856 bytes: SLH-DSA-SHA2-128s (FIPS 205) over APOSTILLE-PQ-1 ‖ the same promise message. A receipt without it does not verify." },
       promise_sig: { type: "string", description: "ed25519 over APOSTILLE-PROMISE-2 ‖ program_id ‖ domain ‖ notary ‖ u64 seq ‖ u32 index ‖ leaf ‖ u64 issue_slot (hex)" },
       issue_slot: { ...u64, description: "the notary's slot when the leaf became final (signed in the promise)" },
       batch: ref("BatchRef"), proof: ref("Proof"),

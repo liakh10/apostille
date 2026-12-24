@@ -12,9 +12,13 @@
 //   published.jsonl  opt-in plaintext {"index","salt","request","response"} (the Register)
 //   head.json     {v:1, notary, seq, size, root, first_after_slot, last_after_slot, head_sig}, written last, atomically: closed
 // Per notary: <dir>/<notary_b58>/attestation/{platform, quote.bin, event_log.json} (CONTRACT §5).
+//   pq/<index>.sig  the SLH-DSA-SHA2-128s signature over the same promise (pq.mjs), written after the leaf is durable and before the
+//                   receipt is handed out; one missing after a crash is signed again on demand (the scheme is stateless)
 // Every append is fsynced before the promise is returned to the caller.
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
+import { PQ_ALG, PQ_SIG_BYTES } from './pq.mjs';
 import { encodeReceipt, decodeReceipt, leafOf, promiseMessage, headMessage } from './receipt.mjs';
 import { root as merkleRoot, proof as merkleProof } from './merkle.mjs';
 import { b58encode, b58decode } from './b58.mjs';
@@ -307,7 +311,32 @@ export class NotaryLog {
     return b;
   }
 
-  /** The receipt view for GET /r/:id. */
+  /** The post-quantum signature of one leaf: read from the store, or signed now and stored. */
+  async pqSig(seq, index) {
+    const pq = this.notary.pq;
+    if (!pq) throw Error('log: the notary has no post-quantum key');
+    const f = path.join(this.batchDir(BigInt(seq)), 'pq', `${index}.sig`);
+    const have = readFile(f);
+    if (have && have.length === PQ_SIG_BYTES) return have;
+    const b = this.batch(seq);
+    if (!b || !b.leaves[index]) throw Error('log: unknown leaf');
+    const sig = await pq.sign(promiseMessage({ programId: this.notary.programId, domain: this.notary.domain, notary: this.notary.pub, seq: BigInt(seq), index, leaf: b.leaves[index], issueSlot: b.issues[index] }));
+    await fs.promises.mkdir(path.dirname(f), { recursive: true });
+    const tmp = `${f}.${crypto.randomBytes(4).toString('hex')}`;
+    const h = await fs.promises.open(tmp, 'w');
+    try { await h.writeFile(sig); await h.sync(); } finally { await h.close(); }
+    await fs.promises.rename(tmp, f);
+    return sig;
+  }
+
+  /** The receipt view for GET /r/:id, with both signatures. */
+  async view(id) {
+    const v = this.lookup(id);
+    if (!v) return null;
+    return { ...v, pq_alg: PQ_ALG, pq_sig: (await this.pqSig(v.seq, v.index)).toString('base64') };
+  }
+
+  /** The receipt view without the post-quantum signature. */
   lookup(id) {
     const loc = this.ids.get(id);
     if (!loc) return null;

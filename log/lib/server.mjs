@@ -77,7 +77,9 @@ export class LogService {
     const b = await this.batch(loc.notary, loc.seq);
     const i = loc.index;
     const receipt = b.receipts[i];
+    const pq = await this.store.get(batchPath(loc.notary, loc.seq, `pq/${i}.sig`)).catch(() => null);
     const out = {
+      pq_alg: 'SLH-DSA-SHA2-128s', pq_sig: pq ? Buffer.from(pq).toString('base64') : null,
       id, notary: loc.notary, seq: loc.seq, index: i, leaf: hex(b.leaves[i]), receipt_hex: hex(receipt), receipt: receiptView(decodeReceipt(receipt)),
       promise_sig: b.promises ? hex(b.promises.slice(64 * i, 64 * i + 64)) : null, issue_slot: b.issue?.[i]?.toString() ?? null,
       promise_msg: b.issue?.[i] !== undefined && this.domainNow() ? hex(promiseMsg(this.programId, this.domainNow(), fromB58(loc.notary, 32), BigInt(loc.seq), i, b.leaves[i], b.issue[i])) : null,

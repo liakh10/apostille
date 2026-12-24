@@ -103,8 +103,8 @@ async function main() {
       const reveal = f.salt ? { salt: f.salt, request: readJsonArg(f.request), response: readJsonArg(f.response) } : undefined;
       const rpcUrl = f.rpc ?? env.APOSTILLE_RPC;
       const v = rpcUrl
-        ? await sdk.verifyOnChain(bundle, { rpc: sdk.httpRpc(rpcUrl), programId: f["program-id"] ?? env.APOSTILLE_PROGRAM_ID, domain: f.domain ?? env.APOSTILLE_DOMAIN, reveal })
-        : await sdk.verifyBundle(bundle, { programId: f["program-id"] ?? env.APOSTILLE_PROGRAM_ID, domain: f.domain ?? env.APOSTILLE_DOMAIN, reveal });
+        ? await sdk.verifyOnChain(bundle, { rpc: sdk.httpRpc(rpcUrl), programId: f["program-id"] ?? env.APOSTILLE_PROGRAM_ID, domain: f.domain ?? env.APOSTILLE_DOMAIN, reveal, pqKey: f["pq-key"] })
+        : await sdk.verifyBundle(bundle, { programId: f["program-id"] ?? env.APOSTILLE_PROGRAM_ID, domain: f.domain ?? env.APOSTILLE_DOMAIN, reveal, pqKey: f["pq-key"] });
       if (f.json) out(JSON.stringify({ ...v, status: bundle.status ?? null, id: bundle.id ?? null }, null, 2));
       else {
         for (const c of v.checks) out(`${c.ok ? "ok  " : "FAIL"} ${c.name}${c.detail ? `  (${c.detail})` : ""}`);

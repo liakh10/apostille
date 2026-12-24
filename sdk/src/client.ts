@@ -8,6 +8,8 @@ export interface ClientOptions {
   fetch?: typeof fetch;
   /** program id used to check signed heads when a bundle does not carry it */
   programId?: string;
+  /** the notary's published post-quantum key (64 hex characters); in Node APOSTILLE_PQ_PUB is read when this is absent */
+  pqKey?: string;
   /** cluster domain (genesis hash) the receipts must be bound to; MAINNET_DOMAIN on mainnet */
   domain?: string;
   /** gateway origin: fresh receipts (not yet in the API's log copy) are read from its GET /r/:id */
@@ -101,7 +103,7 @@ export class ApostilleClient {
   /** Fetch a bundle and verify it offline. Network is used only to fetch; every check runs locally. */
   async verify(id: string, reveal?: Reveal): Promise<VerifyResult & { bundle: Bundle }> {
     const bundle = await this.receipt(id);
-    const r = await verifyBundle(bundle, { programId: this.opts.programId, domain: this.opts.domain, reveal });
+    const r = await verifyBundle(bundle, { programId: this.opts.programId, domain: this.opts.domain, reveal, pqKey: this.opts.pqKey });
     return { ...r, bundle };
   }
 }

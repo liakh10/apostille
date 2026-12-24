@@ -70,7 +70,7 @@ export function createGateway(cfg) {
       if (pathname === '/notary') return json(res, 200, notaryView());
       let m = /^\/r\/([1-9A-HJ-NP-Za-km-z]{10,40})$/.exec(pathname);
       if (m) {
-        const v = log.lookup(m[1]);
+        const v = await log.view(m[1]);
         if (v) return json(res, 200, v);
         if (inflight.has(m[1])) return json(res, 202, { id: m[1], status: 'in_flight' });
         return json(res, 404, { error: 'unknown receipt id' });
@@ -242,6 +242,7 @@ export function createGateway(cfg) {
       const published = publish ? { salt: salt.toString('hex'), request: reqEnv, response: envelope } : undefined;
       const sealedLeaf = log.append(fields, { id, published, issueSlot: clock.last?.slot ?? tick.slot });
       await sealedLeaf.durable; // nothing is charged or handed out before the leaf is on disk
+      await log.pqSig(sealedLeaf.seq, sealedLeaf.index); // nor before the second, post-quantum signature exists (GET /r/:id carries it)
       if (ticket) meter.charge(ticket, sealedLeaf.leaf, ex);
       if (x402Ticket) payments.charge(x402Ticket, sealedLeaf.leaf).catch(e => access({ t: Date.now(), event: 'x402_settle_error', id, message: String(e.message).slice(0, 200) }));
       budget?.record(model, ex, rid.id, budgetWorst);
@@ -363,7 +364,7 @@ export function createGateway(cfg) {
   function notaryView() {
     const a = notary.attestation;
     return {
-      notary: notary.pubB58, grade: notary.grade, program_id: b58encode(notary.programId), domain: b58encode(notary.domain), report_data: notary.reportData.toString('hex'),
+      notary: notary.pubB58, pq: notary.pq ? { alg: notary.pq.alg, key: notary.pq.pub.toString('hex') } : null, grade: notary.grade, program_id: b58encode(notary.programId), domain: b58encode(notary.domain), report_data: notary.reportData.toString('hex'),
       attestation: a ? { platform: a.platform, quote: a.quote.toString('hex'), quote_hash: a.quoteHash.toString('hex'), mr_td: a.mrTd.toString('hex'), rtmr: a.rtmr.map(x => x.toString('hex')), compose_hash: a.composeHash } : null,
       label: notary.grade === 'B' ? 'Grade B: signed by the operator server key; proves only that this server saw the exchange' : 'Grade A: key generated inside a TDX confidential VM',
     };

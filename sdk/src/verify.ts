@@ -3,6 +3,7 @@
  * Chain checks (the batch root is the one on chain, the notary is active, witness count) live in chain.ts.
  */
 import { fromBase64, toBase64, toHex, equalBytes, fromHex } from "./bytes.js";
+import { nodePqVerify, PQ_ALG, pqKeyBytes, pqMessage, pqSigBytes, type PqVerify } from "./pq.js";
 import { requestCommit, responseCommit } from "./canonical.js";
 import { verifyInclusion } from "./merkle.js";
 import { decodeFlags, domainBytes, batchLeaf, decodeReceipt, describe, encodeReceipt, epochLeaf, EPOCH_BATCHES, leafOf, verifyHead, verifyPromise, type Grade, type Receipt } from "./receipt.js";
@@ -28,6 +29,9 @@ export interface Bundle {
   receipt_bytes?: string;
   leaf?: string;
   promise_sig: string;
+  /** the second, hash-based signature over the same promise (base64), and its algorithm */
+  pq_sig?: string | null;
+  pq_alg?: string;
   /** the notary's slot when the leaf became final; signed in the promise (AP-02) */
   issue_slot?: string | number;
   batch?: {
@@ -84,7 +88,9 @@ function fail(checks: Check[], leaf = ""): VerifyResult {
  * Verify a bundle offline:
  *  1. the receipt encodes (and, if given, `receipt_bytes` decode to the same receipt),
  *  2. the leaf is sha256(0x00 ‖ "APOSTILLE-1" ‖ borsh(receipt)),
- *  3. the notary's promise signature over (seq, index, leaf),
+ *  3. the notary's promise signature over (seq, index, leaf), twice: Ed25519 and SLH-DSA-SHA2-128s. The second one is checked against
+ *     a key the caller pins (`pqKey`, or APOSTILLE_PQ_PUB in Node), never against a key the bundle brings. A receipt with either
+ *     signature wrong or missing is invalid, and so is one the caller cannot check,
  *  4. if a batch is given: the RFC 9162 inclusion proof at `leaf_index` against the batch root, and the notary's signed head,
  *  5. if an epoch proof is given: the batch root's inclusion in the epoch root,
  *  6. if a reveal is given (or passed in opts): the salted request/response commits.
@@ -112,6 +118,8 @@ export function toBundle(view: any, programId?: string, domain?: string): Bundle
     receipt_bytes: toBase64(bytes),
     leaf: view.leaf,
     promise_sig: view.promise_sig,
+    pq_sig: view.pq_sig,
+    pq_alg: view.pq_alg,
     issue_slot: view.issue_slot !== undefined ? String(view.issue_slot) : undefined,
     batch: h ? { seq: String(h.seq), size: h.size, root: h.root, first_after_slot: h.first_after_slot !== undefined ? String(h.first_after_slot) : undefined, last_after_slot: h.last_after_slot !== undefined ? String(h.last_after_slot) : undefined, head_sig: h.head_sig } : null,
     proof: view.proof ?? null,
@@ -119,7 +127,7 @@ export function toBundle(view: any, programId?: string, domain?: string): Bundle
   };
 }
 
-export async function verifyBundle(bundle: Bundle, opts: { programId?: string; domain?: string; reveal?: Reveal; expectRoot?: string; registeredGrade?: Grade } = {}): Promise<VerifyResult> {
+export async function verifyBundle(bundle: Bundle, opts: { programId?: string; domain?: string; reveal?: Reveal; expectRoot?: string; registeredGrade?: Grade; pqKey?: Uint8Array | string; pqVerify?: PqVerify } = {}): Promise<VerifyResult> {
   const checks: Check[] = [];
   try {
     bundle = toBundle(bundle, opts.programId, opts.domain);
@@ -161,6 +169,21 @@ export async function verifyBundle(bundle: Bundle, opts: { programId?: string; d
     checks.push({ name: "promise signature", ok: false, detail: (e as Error).message });
   }
   if (!checks.some((c) => c.name === "promise signature")) checks.push({ name: "promise signature", ok: promiseOk, detail: `notary ${r.notary}, program ${programId}` });
+  const pq: Check = { name: "post-quantum signature", ok: false };
+  try {
+    const pin = opts.pqKey ?? (globalThis as any).process?.env?.APOSTILLE_PQ_PUB;
+    if (!bundle.pq_sig) pq.detail = `the receipt has no ${PQ_ALG} signature`;
+    else if (bundle.pq_alg && bundle.pq_alg !== PQ_ALG) pq.detail = `unknown algorithm ${bundle.pq_alg}`;
+    else if (!pin) pq.detail = "no key to check it with: pass pqKey (or set APOSTILLE_PQ_PUB), the notary's published post-quantum key";
+    else {
+      const msg = pqMessage({ programId, domain, notary: r.notary, batchSeq: r.batch_seq, leafIndex: r.leaf_index, leaf, issueSlot: bundle.issue_slot });
+      pq.ok = (await (opts.pqVerify ?? nodePqVerify)(pqKeyBytes(pin), msg, pqSigBytes(bundle.pq_sig))) === true;
+      pq.detail = pq.ok ? PQ_ALG : `${PQ_ALG}: wrong signature`;
+    }
+  } catch (e) {
+    pq.detail = (e as Error).message;
+  }
+  checks.push(pq);
   checks.push({ name: "issued after the call started", ok: BigInt(bundle.issue_slot) >= BigInt(r.after_slot), detail: `after ${r.after_slot}, issued ${bundle.issue_slot}` });
 
   let level: Level = "promised";

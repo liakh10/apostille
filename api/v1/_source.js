@@ -203,7 +203,15 @@ export function filesSource({ logDir, indexerFile, feedsFile }) {
           ids,
           published,
         });
-        mem.addBatch({ notary, seq: String(head.seq ?? seq), ...parsed });
+        mem.addBatch({
+          notary,
+          seq: String(head.seq ?? seq),
+          ...parsed,
+          pq: (i) => {
+            const f = path.join(bd, "pq", `${i}.sig`);
+            return fs.existsSync(f) ? fs.readFileSync(f) : null;
+          },
+        });
       }
     }
   }

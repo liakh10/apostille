@@ -7,7 +7,7 @@ import { privateKeyFromSeed, rawPublicKey, sign as edSign, notaryReportData } fr
 import { b58encode, b58decode } from './b58.mjs';
 import { dstackQuote, bindQuote } from './attest.mjs';
 
-export async function loadNotary({ grade = 'B', keyFile, programId, domain, dstackSocket, quoteSource } = {}) {
+export async function loadNotary({ grade = 'B', keyFile, programId, domain, dstackSocket, quoteSource, pq = null } = {}) {
   const program = typeof programId === 'string' ? b58decode(programId) : Buffer.from(programId || Buffer.alloc(32));
   if (program.length !== 32) throw Error('notary: program id must be 32 bytes');
   // audit A2-09: the cluster domain (Config.domain = genesis hash) goes into every signed message; one key never serves two clusters
@@ -41,5 +41,6 @@ export async function loadNotary({ grade = 'B', keyFile, programId, domain, dsta
     attestation,
     reportData: notaryReportData(program, pub),
     sign: msg => edSign(priv, msg),
+    pq, // the second, hash-based signer (pq.mjs); its key outlives a boot, so verifiers can pin it
   });
 }

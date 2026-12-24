@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { loadNotary } from './notary.mjs';
+import { loadPq } from './pq.mjs';
 import { NotaryLog } from './log.mjs';
 import { Clock } from './clock.mjs';
 import { Meter, FileTabSource } from './meter.mjs';
@@ -34,6 +35,7 @@ export async function fromEnv(env = process.env, extra = {}) {
     programId: env.APOSTILLE_PROGRAM_ID || ZERO_PROGRAM,
     dstackSocket: env.APOSTILLE_DSTACK_SOCKET,
     quoteSource: extra.quoteSource,
+    pq: extra.pq || await loadPq(env.APOSTILLE_PQ_KEY), // no key, no gateway: a receipt without it does not verify
   });
   const dataDir = env.APOSTILLE_DATA || path.join(REPO, 'log/.data');
   const log = new NotaryLog({ dir: dataDir, notary, batchSlots: Number(env.APOSTILLE_BATCH_SLOTS || 150), maxLeaves: Number(env.APOSTILLE_MAX_LEAVES || 4096), firstSeq: BigInt(env.APOSTILLE_FIRST_SEQ || 0) });

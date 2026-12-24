@@ -2,6 +2,7 @@
      <notary_b58>/<seq>/leaves.bin     32·n   leaf hashes in index order
      <notary_b58>/<seq>/receipts.bin   (u16 len ‖ borsh Receipt)·n
      <notary_b58>/<seq>/promises.bin   64·n   promise signatures
+     <notary_b58>/<seq>/pq/<i>.sig    7856  SLH-DSA-SHA2-128s signature of leaf i over the same promise
      <notary_b58>/<seq>/ids.bin        16·n   Apostille-Id handles
      <notary_b58>/<seq>/head.json      written last: the batch is closed and ready to post
      <notary_b58>/<seq>/published.jsonl  optional, opt-in plaintext
@@ -13,7 +14,7 @@ import path from 'node:path';
 
 export const FILES = ['leaves.bin', 'receipts.bin', 'promises.bin', 'issue.bin', 'ids.bin', 'ids.jsonl', 'head.json', 'published.jsonl'];
 export const ATTESTATION_FILES = ['quote.bin', 'platform', 'collateral.json', 'event_log.json'];
-const SAFE = /^[1-9A-HJ-NP-Za-km-z]{32,44}\/((\d{1,20})\/(leaves\.bin|receipts\.bin|promises\.bin|issue\.bin|ids\.bin|ids\.jsonl|head\.json|published\.jsonl)|attestation\/(quote\.bin|platform|collateral\.json|event_log\.json))$/;
+const SAFE = /^[1-9A-HJ-NP-Za-km-z]{32,44}\/((\d{1,20})\/(leaves\.bin|receipts\.bin|promises\.bin|issue\.bin|ids\.bin|ids\.jsonl|head\.json|published\.jsonl|pq\/\d{1,5}\.sig)|attestation\/(quote\.bin|platform|collateral\.json|event_log\.json))$/;
 export const isStorePath = p => SAFE.test(p);
 export const batchPath = (notary, seq, file) => `${notary}/${BigInt(seq).toString()}/${file}`;
 export const attPath = (notary, file) => `${notary}/attestation/${file}`;

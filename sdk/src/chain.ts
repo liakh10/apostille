@@ -9,6 +9,7 @@ import { findProgramAddress } from "./pda.js";
 import { encodeBase58, toAddress, toAddressBytes, type AddressLike } from "./base58.js";
 import { fromBase64, toHex, u64le } from "./bytes.js";
 import { GRADES, decodeSig, reserveMessage, type DomainLike, type Grade } from "./receipt.js";
+import type { PqVerify } from "./pq.js";
 import { verifyBundle, type Bundle, type VerifyResult, type Reveal } from "./verify.js";
 
 const IDL = APOSTILLE_IDL as unknown as Idl;
@@ -412,7 +413,7 @@ export interface ChainResult extends VerifyResult {
  * root in its BatchLog ring (pinned, so "included" means the root that is on chain), or, for a batch that left the ring, the bundle's
  * epoch proof against the Epoch account's root. Neither on chain: the result is a valid promise at most (audit AP-32).
  */
-export async function verifyOnChain(bundle: Bundle, opts: { rpc: Rpc; programId?: string; domain?: string; reveal?: Reveal }): Promise<ChainResult> {
+export async function verifyOnChain(bundle: Bundle, opts: { rpc: Rpc; programId?: string; domain?: string; reveal?: Reveal; pqKey?: Uint8Array | string; pqVerify?: PqVerify }): Promise<ChainResult> {
   const programId = opts.programId ?? bundle.program_id ?? PROGRAM_ID;
   const r = bundle.receipt;
   const notary = await readNotary(opts.rpc, r.notary, programId);
@@ -433,7 +434,7 @@ export async function verifyOnChain(bundle: Bundle, opts: { rpc: Rpc; programId?
   const chainDomain = config?.domain ? toHex(config.domain as Uint8Array) : undefined;
   const quorum = config?.params?.witness_quorum ?? null;
   const registered: Grade | "unknown" | null = notary ? ((GRADES[notary.grade] as Grade | undefined) ?? "unknown") : null;
-  const offline = await verifyBundle(bundle, { programId, domain: chainDomain ?? opts.domain, reveal: opts.reveal, expectRoot: entry?.root, ...(registered && registered !== ("unknown" as string) ? { registeredGrade: registered as Grade } : {}) });
+  const offline = await verifyBundle(bundle, { programId, domain: chainDomain ?? opts.domain, reveal: opts.reveal, pqKey: opts.pqKey, pqVerify: opts.pqVerify, expectRoot: entry?.root, ...(registered && registered !== ("unknown" as string) ? { registeredGrade: registered as Grade } : {}) });
   const faulted = !!notary && notary.status === 3 && BigInt(r.batch_seq) >= BigInt(notary.fault_seq);
   const checks = [...offline.checks];
   checks.push({ name: "notary registered on chain", ok: !!notary && notary.status !== 0, detail: notary ? notary.status_name : "no Notary account" });
