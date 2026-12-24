@@ -45,7 +45,7 @@ try {
   const { tabMessage } = await import(path.join(repo, 'gateway/src/receipt.mjs'));
   const all = ['anthropic', 'openai', 'google', 'xai', 'openrouter'];
   gw = await fromEnv({
-    APOSTILLE_GRADE: 'B', APOSTILLE_LAB: '1', APOSTILLE_RPCS: RPC, APOSTILLE_MIN_RPCS: '1', APOSTILLE_NOTARY_KEY: gwKeyFile, APOSTILLE_PROGRAM_ID: chain.program.toBase58(),
+    APOSTILLE_GRADE: 'B', APOSTILLE_PQ_KEY: await (await import('../../../gateway/test/lib/pq.mjs')).testPqPem(), APOSTILLE_LAB: '1', APOSTILLE_RPCS: RPC, APOSTILLE_MIN_RPCS: '1', APOSTILLE_NOTARY_KEY: gwKeyFile, APOSTILLE_PROGRAM_ID: chain.program.toBase58(),
     APOSTILLE_DATA: gwDir, APOSTILLE_TABS: 'chain', APOSTILLE_BATCH_SLOTS: '6', APOSTILLE_MAX_UNSETTLED: '5', APOSTILLE_CLOCK_INTERVAL_MS: '200',
     APOSTILLE_UPSTREAM_OVERRIDES: JSON.stringify(Object.fromEntries(all.map(p => [p, up.url]))), APOSTILLE_PORT: '0',
   }, { accessLog: () => {} });

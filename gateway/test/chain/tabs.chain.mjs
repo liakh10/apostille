@@ -68,7 +68,7 @@ async function notaryGateway(name, reserveCalls) {
   const log = Keypair.generate();
   await send(admin, [await ap.createBatchLogIx(admin.publicKey, log.publicKey, 'quick'),
     await m.proposeNotary(pub, 0, [...Buffer.alloc(32)], [...sha256(Buffer.from('quote ' + name))], admin.publicKey).accountsPartial({ admin: admin.publicKey, config: K.config, notary: K.notary(pub), batchLog: log.publicKey, measurement: null }).instruction()], 'propose ' + name, [log]);
-  const notary = await loadNotary({ grade: 'B', keyFile: key.file, programId: PID.toBase58(), domain: genesis });
+  const notary = await loadNotary({ grade: 'B', keyFile: key.file, programId: PID.toBase58(), domain: genesis, pq: await (await import('../lib/pq.mjs')).testPq() });
   const nlog = new NotaryLog({ dir: path.join(dir, name, 'log'), notary });
   const clock = new Clock({ rpcs: [RPC], minAgree: 1, intervalMs: 400, onTick: t => nlog.tick(t.slot) });
   await clock.start();

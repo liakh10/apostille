@@ -46,7 +46,7 @@ const out = fs.openSync(path.join(S, 'gateway.out'), 'w');
 const child = spawn(process.execPath, ['--heapsnapshot-signal=SIGUSR2', path.join(GW_DIR, 'bin/gateway.mjs')], {
   cwd: S, stdio: ['ignore', out, out],
   env: {
-    PATH: process.env.PATH, HOME: process.env.HOME, APOSTILLE_LAB: '1', APOSTILLE_OPEN: '1', APOSTILLE_GRADE: 'B', APOSTILLE_PORT: String(PORT),
+    PATH: process.env.PATH, HOME: process.env.HOME, APOSTILLE_LAB: '1', APOSTILLE_PQ_KEY: await (await import('../lib/pq.mjs')).testPqPem(), APOSTILLE_OPEN: '1', APOSTILLE_GRADE: 'B', APOSTILLE_PORT: String(PORT),
     APOSTILLE_PROGRAM_ID: PROGRAM_ID, APOSTILLE_DATA: path.join(S, 'data'), APOSTILLE_RPCS: RPCS, APOSTILLE_MIN_RPCS: '2',
     APOSTILLE_BATCH_SLOTS: '25', APOSTILLE_BUDGET_USD: process.env.APOSTILLE_BUDGET_USD || '2', APOSTILLE_LEDGER: LEDGER,
     APOSTILLE_BUDGET_AGENT: 'gateway', APOSTILLE_BUDGET_PURPOSE: 'apostille gateway live e2e',

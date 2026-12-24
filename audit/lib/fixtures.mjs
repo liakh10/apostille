@@ -1,6 +1,8 @@
 // Audit fixtures: a local notary built only from the SDK's public exports (no imports from other parts' tests).
 // The audit never trusts these helpers to be right about the contract: each proof test states the secure behaviour itself.
 import * as sdk from '../../sdk/dist/index.js';
+import { testPq } from '../../gateway/test/lib/pq.mjs';
+const pq = await testPq();
 
 export { sdk };
 
@@ -77,6 +79,8 @@ export async function batch(kp, seq, n, { programId = PROGRAM_A, domain = DOMAIN
       receipt: receipts[i],
       leaf: sdk.toHex(leaves[i]),
       promise_sig: sdk.toHex(sig),
+      pq_alg: sdk.PQ_ALG,
+      pq_sig: sdk.toBase64(new Uint8Array(await pq.sign(Buffer.from(promiseMsg(programId, seq, i, leaves[i], kp.address, domain))))),
       issue_slot: ISSUE_SLOT,
       batch: { seq: String(seq), size: n, root: sdk.toHex(root), first_after_slot: '1000', last_after_slot: '1000', ...(headSig ? { head_sig: sdk.toHex(head) } : {}) },
       proof: { index: i, size: n, path: path.map(sdk.toHex) },

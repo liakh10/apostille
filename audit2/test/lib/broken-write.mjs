@@ -26,7 +26,7 @@ const { privateKey } = crypto.generateKeyPairSync('ed25519');
 const kf = path.join(dir, 'notary.json');
 fs.writeFileSync(kf, JSON.stringify([...privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(16), ...rawPublicKey(privateKey)]), { mode: 0o600 });
 const domain = crypto.createHash('sha256').update('audit2 cluster').digest();
-const notary = await loadNotary({ grade: 'B', keyFile: kf, programId: b58encode(crypto.createHash('sha256').update('audit2 program').digest()), domain });
+const notary = await loadNotary({ grade: 'B', keyFile: kf, programId: b58encode(crypto.createHash('sha256').update('audit2 program').digest()), domain, pq: await (await import(path.join(R, 'gateway/test/lib/pq.mjs'))).testPq() });
 const fields = after => ({
   provider_id: 1, endpoint_id: 1, model_requested: 'm', model_reported: 'm', request_commit: Buffer.alloc(32, 1), response_commit: Buffer.alloc(32, 2),
   usage_in: 1, usage_out: 1, provider_request_id_hash: Buffer.alloc(32, 3), tls_spki_hash: Buffer.alloc(32, 4), after_blockhash: Buffer.alloc(32, 5),
