@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { testPqPem } from './lib/pq.mjs';
 import { fileURLToPath } from 'node:url';
 import { mockUpstream, mockRpc } from './lib/mocks.mjs';
 import { tempDir, writeKey } from './lib/harness.mjs';
@@ -25,7 +26,7 @@ test('the provider key is absent from heap, logs and data after every kind of ca
   const out = fs.openSync(logFile, 'w');
   const child = spawn(process.execPath, ['--heapsnapshot-signal=SIGUSR2', BIN], {
     cwd: dir, stdio: ['ignore', out, out],
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, APOSTILLE_LAB: '1', APOSTILLE_OPEN: '1', APOSTILLE_PORT: String(port), APOSTILLE_DATA: path.join(dir, 'data'), APOSTILLE_RPCS: rpc.url, APOSTILLE_NOTARY_KEY: key.file, APOSTILLE_UPSTREAM_OVERRIDES: JSON.stringify(overrides), APOSTILLE_BATCH_SLOTS: '5', APOSTILLE_CLOCK_INTERVAL_MS: '100' },
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, APOSTILLE_PQ_KEY: await testPqPem(), APOSTILLE_LAB: '1', APOSTILLE_OPEN: '1', APOSTILLE_PORT: String(port), APOSTILLE_DATA: path.join(dir, 'data'), APOSTILLE_RPCS: rpc.url, APOSTILLE_NOTARY_KEY: key.file, APOSTILLE_UPSTREAM_OVERRIDES: JSON.stringify(overrides), APOSTILLE_BATCH_SLOTS: '5', APOSTILLE_CLOCK_INTERVAL_MS: '100' },
   });
   try {
     const gw = `http://127.0.0.1:${port}`;

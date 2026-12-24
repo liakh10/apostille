@@ -191,7 +191,7 @@ test("the gateway's /r/:id view verifies as it is", async () => {
   const b = bundles[1];
   const bytes = sdk.encodeReceipt(b.receipt);
   const view = {
-    id: "abc", notary: kp.address, grade: "B", seq: "4", index: 1, leaf: b.leaf, promise_sig: b.promise_sig, receipt_hex: sdk.toHex(bytes),
+    id: "abc", notary: kp.address, grade: "B", seq: "4", index: 1, leaf: b.leaf, promise_sig: b.promise_sig, pq_alg: b.pq_alg, pq_sig: b.pq_sig, receipt_hex: sdk.toHex(bytes),
     receipt: { junk: true }, status: "closed",
     head: { v: 1, notary: kp.address, seq: "4", size: 3, root: b.batch.root, first_after_slot: "1000", last_after_slot: "1000", head_sig: b.batch.head_sig },
     proof: b.proof,

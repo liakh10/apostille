@@ -7,6 +7,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fromEnv } from '../src/config.mjs';
+import { testPqPem } from './lib/pq.mjs';
 import { makeQuote } from './lib/quotes.mjs';
 import { mockUpstream, mockRpc } from './lib/mocks.mjs';
 import { tempDir, checkView } from './lib/harness.mjs';
@@ -41,7 +42,7 @@ test('Grade A: in-memory key bound to the quote, attestation published, receipts
   const ds = await dstackMock(sock);
   const up = await mockUpstream();
   const rpc = await mockRpc({ startSlot: 9000 });
-  const env = { APOSTILLE_GRADE: 'A', APOSTILLE_PROGRAM_ID: PROGRAM, APOSTILLE_DSTACK_SOCKET: sock, APOSTILLE_DATA: path.join(dir, 'data'), APOSTILLE_RPCS: rpc.url, APOSTILLE_OPEN: '1' };
+  const env = { APOSTILLE_GRADE: 'A', APOSTILLE_PQ_KEY: await testPqPem(), APOSTILLE_PROGRAM_ID: PROGRAM, APOSTILLE_DSTACK_SOCKET: sock, APOSTILLE_DATA: path.join(dir, 'data'), APOSTILLE_RPCS: rpc.url, APOSTILLE_OPEN: '1' };
   const gw = await fromEnv(env, { accessLog: () => {} });
   try {
     await gw.clock.start();
@@ -73,7 +74,7 @@ test('Grade A refuses the lab upstream override and a quote that does not bind i
   const dir = tempDir('gradea2');
   const sock = path.join(dir, 'dstack.sock');
   const ds = await dstackMock(sock);
-  const base = { APOSTILLE_GRADE: 'A', APOSTILLE_PROGRAM_ID: PROGRAM, APOSTILLE_DSTACK_SOCKET: sock, APOSTILLE_DATA: path.join(dir, 'data'), APOSTILLE_RPCS: 'http://127.0.0.1:9', APOSTILLE_DOMAIN: '11111111111111111111111111111111' };
+  const base = { APOSTILLE_GRADE: 'A', APOSTILLE_PQ_KEY: await testPqPem(), APOSTILLE_PROGRAM_ID: PROGRAM, APOSTILLE_DSTACK_SOCKET: sock, APOSTILLE_DATA: path.join(dir, 'data'), APOSTILLE_RPCS: 'http://127.0.0.1:9', APOSTILLE_DOMAIN: '11111111111111111111111111111111' };
   await assert.rejects(fromEnv({ ...base, APOSTILLE_LAB: '1', APOSTILLE_UPSTREAM_OVERRIDES: '{"anthropic":"http://127.0.0.1:1"}' }), /Grade B lab feature/);
   ds.close();
   const sock2 = path.join(dir, 'dstack2.sock');
@@ -108,4 +109,12 @@ test('Grade A receipts carry grade bits 1 and verify', async () => {
   assert.equal(v.receipt.flags & (3 << 3), 1 << 3);
   assert.equal(s.index, 0);
   clock.stop(); ds.close(); await up.close(); await rpc.close();
+});
+
+test('no post-quantum key, no gateway; a key of another kind is refused too', async () => {
+  const base = { APOSTILLE_GRADE: 'A', APOSTILLE_PROGRAM_ID: PROGRAM, APOSTILLE_RPCS: 'http://127.0.0.1:9', APOSTILLE_DOMAIN: '11111111111111111111111111111112' };
+  await assert.rejects(fromEnv(base), /APOSTILLE_PQ_KEY is not set/);
+  const { generateKeyPairSync } = await import('node:crypto');
+  const ed = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' });
+  await assert.rejects(fromEnv({ ...base, APOSTILLE_PQ_KEY: ed }), /not SLH-DSA-SHA2-128s/);
 });

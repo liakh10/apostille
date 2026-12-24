@@ -179,3 +179,21 @@ test("OpenAPI 3.1 documents every route and nothing else", async () => {
   for (const k of openapi.components.schemas.ReceiptView.required) assert.ok(k in v, k);
   for (const k of openapi.components.schemas.Receipt.required) assert.ok(k in v.receipt, k);
 });
+
+test("POST /v1/pq/verify: a right signature is true, a wrong one false, a malformed one 400; a receipt view without its signature does not verify", async () => {
+  const w = await makeWorld();
+  const api = await startApi(w);
+  try {
+    const v = await (await fetch(`${api.url}/receipts/${w.ids[0]}`)).json();
+    const r = v.receipt;
+    const message = sdk.toBase64(sdk.pqMessage({ programId: v.program_id, domain: v.domain, notary: r.notary, batchSeq: r.batch_seq, leafIndex: r.leaf_index, leaf: v.leaf, issueSlot: v.issue_slot }));
+    const key = sdk.toBase64(sdk.fromHex(process.env.APOSTILLE_PQ_PUB));
+    const post = async (b) => { const x = await fetch(`${api.url}/pq/verify`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }); return { status: x.status, body: await x.json() }; };
+    assert.equal((await post({ key, message, signature: v.pq_sig })).body.ok, true);
+    const bad = sdk.fromBase64(v.pq_sig); bad[100] ^= 1;
+    assert.equal((await post({ key, message, signature: sdk.toBase64(bad) })).body.ok, false);
+    assert.equal((await post({ key, message, signature: "AAAA" })).status, 400);
+    assert.equal((await sdk.verifyBundle(v)).ok, true);
+    assert.equal((await sdk.verifyBundle({ ...v, pq_sig: null })).ok, false);
+  } finally { await api.close(); w.cleanup(); }
+});
