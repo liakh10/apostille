@@ -127,6 +127,7 @@ async function counters() {
   }
   tipSlot = Number(st.slot) || tipSlot;
   const paid = Number(st.calls_paid) || 0, exempt = Number(st.calls_exempt) || 0;
+  document.getElementById('side').classList.toggle('fresh', !(paid + exempt));   // before the first sealed call the counters are all 0: the signature's size stands there instead
   set('calls', comma(paid + exempt));
   set('calls-sub', `${comma(paid)} paid · ${comma(exempt)} free for holders`);
   set('fund', `${sol(st.fidelity_lamports)} SOL`);
@@ -138,7 +139,7 @@ async function counters() {
   set('faults', comma(st.faults));
   const mini = document.querySelector('[data-mini]');
   mini.textContent = !(paid + exempt) ? `no calls sealed yet \u00b7 fund ${sol(st.fidelity_lamports)} SOL` : `${comma(paid + exempt)} sealed · ${sol(st.fidelity_lamports)} SOL unclaimed`;
-  mini.hidden = false;
+  mini.hidden = !(paid + exempt);
 }
 
 await tick();

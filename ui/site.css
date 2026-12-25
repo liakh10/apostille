@@ -92,6 +92,7 @@ hr.rule { border: 0; border-top: 1.5px solid var(--type); margin: 0; }
 .stamp-meta .typed { font-size: 15px; }
 
 .side { padding-top: 22px; }
+.side:not(.fresh) .c-sig, .side.fresh :is(.c-calls, .c-fund, .tiles) { display: none; }
 .counter .big {
   font-weight: 900; font-size: clamp(64px, 7.6vw, 118px); line-height: .84; letter-spacing: -.01em; margin: 8px 0 8px;
   font-variant-numeric: tabular-nums; white-space: nowrap;
@@ -277,6 +278,7 @@ hr.rule { border: 0; border-top: 1.5px solid var(--type); margin: 0; }
   .setting-tabs button { flex: none; font-size: 14px; }
   .envline code { white-space: normal; font-size: 14.5px; line-height: 1.45; overflow: visible; }
   .envline code i { display: block; overflow-wrap: anywhere; }
+  .side.fresh .c-sig { order: 2; }
   .mini:not([hidden]) { display: block; order: 2; font-size: 15px; color: var(--mute); margin: -10px 0 0; }
   .setting { order: 3; margin-top: 0; }
   .hero .stampcol { order: 4; }
