@@ -18,7 +18,8 @@ const accDir = path.join(run, 'accounts');
 fs.rmSync(accDir, { recursive: true, force: true });
 fs.mkdirSync(accDir, { recursive: true });
 const keysFile = path.join(process.env.HOME || '', '.config', 'helius', 'site_keys');
-const siteKeys = fs.existsSync(keysFile) ? fs.readFileSync(keysFile, 'utf8').split(/\s+/).filter(Boolean) : [];
+const siteKeys = (process.argv.includes('--keys') || process.env.USE_KEYS === '1') && fs.existsSync(keysFile) ?   // key files only when asked
+  fs.readFileSync(keysFile, 'utf8').split(/\s+/).filter(Boolean) : [];
 const conn = new Connection(process.env.MAINNET_RPC || (siteKeys.length ? `https://mainnet.helius-rpc.com/?api-key=${siteKeys[Math.floor(Math.random() * siteKeys.length)]}` : 'https://api.mainnet-beta.solana.com'), 'confirmed');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function retry(f, n = 6) { for (let i = 0; ; i++) { try { return await f(); } catch (e) { if (i >= n) throw e; await sleep(1500 * (i + 1)); } } }

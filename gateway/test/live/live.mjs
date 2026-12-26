@@ -5,7 +5,7 @@
 // (ANTHROPIC_BASE_URL + ANTHROPIC_CUSTOM_HEADERS). Every receipt is verified; then the child writes a heap snapshot and the provider key
 // is searched for in the snapshot, the child's logs and the whole data dir (count only, the key is never printed).
 // Budget: the gateway's lab guard (APOSTILLE_BUDGET_USD, ledger _x/flagship3/MODEL_LEDGER.tsv, allow-list claude-haiku-5-5 only).
-// Usage: node test/live/live.mjs [--no-claude-code] [--latency N]
+// Usage: node test/live/live.mjs --paid [--no-claude-code] [--latency N]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,6 +32,8 @@ const LEDGER = path.resolve(REPO, '../_x/flagship3/MODEL_LEDGER.tsv');
 const PROGRAM_ID = JSON.parse(fs.readFileSync(path.join(REPO, 'program/test/vectors.json'), 'utf8')).program_id;
 const RPCS = process.env.APOSTILLE_LIVE_RPCS || 'https://api.mainnet-beta.solana.com,https://solana-rpc.publicnode.com';
 
+if (!process.argv.includes('--paid')) { console.log('This test reads key files and makes paid model calls: run it with --paid. Nothing was read or called'); process.exit(0); }
+console.log('PAID RUN: at most $' + (process.env.APOSTILLE_BUDGET_USD || '2') + ' a day, the lab budget guard refuses a call that could pass it');
 const keyFile = path.join(os.homedir(), '.config/anthropic/api_key');
 const KEY = (process.env.ANTHROPIC_API_KEY || fs.readFileSync(keyFile, 'utf8')).trim();
 if (!KEY) throw Error('no Anthropic key');

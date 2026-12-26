@@ -43,6 +43,6 @@ APOSTILLE_LAB=1 APOSTILLE_OPEN=1 node bin/gateway.mjs   # Grade B lab on 127.0.0
 
 ## Tests
 `npm test` (mocks, no money): units, every route buffered and streamed, program vectors byte for byte, canonicalisation vectors, Grade A
-boot against a mock dstack, and the key-leak test (heap snapshot, logs, data). `node test/live/live.mjs --latency 5` spends about $0.002
+boot against a mock dstack, and the key-leak test (heap snapshot, logs, data). `node test/live/live.mjs --paid --latency 5` spends about $0.002
 on Haiku 5.5. `node test/bench.mjs` measures the added latency against the mock. `npm run test:chain` runs x402 `upto` and the tab reservations
 (two notaries, one tab) on a local validator with the program's quick build.

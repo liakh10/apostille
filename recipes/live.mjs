@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// One LIVE run (not in `npm test`): APOSTILLE_LIVE=1 node recipes/live.mjs
+// One LIVE run (not in `npm test`): node recipes/live.mjs --paid
 // A local gateway (Grade B lab, real Anthropic upstream, the lab budget guard with this part's $2/day cap and the shared ledger), the
 // Anthropic JS and Python recipes with the owner's key (read from ~/.config/anthropic/api_key into the child env, never printed), every
 // receipt verified with the Apostille SDK up to the notary's signed head. Cheapest exact model only.
@@ -13,10 +13,11 @@ import { mockRpc } from "../gateway/test/lib/mocks.mjs";
 import { startGateway, PROGRAM_ID, DOMAIN, waitFor } from "../gateway/test/lib/harness.mjs";
 import { labBudget } from "../gateway/src/budget.mjs";
 
-if (process.env.APOSTILLE_LIVE !== "1") {
-  console.log("set APOSTILLE_LIVE=1 to make real (paid) calls");
+if (!process.argv.includes("--paid")) {
+  console.log("this run reads the Anthropic key and makes paid calls: run it with --paid. Nothing was read or called");
   process.exit(0);
 }
+console.log("PAID RUN: at most $2 a day, the lab budget guard refuses a call that could pass it");
 const root = path.dirname(fileURLToPath(import.meta.url));
 const keyFile = path.join(os.homedir(), ".config/anthropic/api_key");
 const key = (process.env.ANTHROPIC_API_KEY || fs.readFileSync(keyFile, "utf8")).trim();
