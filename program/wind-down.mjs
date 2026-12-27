@@ -15,7 +15,7 @@
      --url http://127.0.0.1:<port> [--keys-dir <dir>] for a local chain */
 import fs from 'node:fs';
 import path from 'node:path';
-import { web3, flag, has, home, sol, t, guard, pickUrl, isLocal, connOf, loadKey, makeAp, makeSender, solOps, authorityOf } from './ops.mjs';
+import { web3, flag, has, home, sol, t, guard, pickUrl, isLocal, connOf, loadKey, makeAp, makeSender, solOps, authorityOf, hideKey } from './ops.mjs';
 guard();
 const { PublicKey, SystemProgram } = web3;
 
@@ -34,8 +34,8 @@ const start = DRY ? 0 : await conn.getBalance(dev, 'confirmed');
 const send = makeSender(conn, dev, { local: LOCAL, dry: DRY, signer });
 console.log(`\n  closing Apostille · program ${PID.toBase58()}\n  dev ${dev.toBase58()} (${sol(start)} SOL)${DRY ? ' (simulation)' : ''}${LOCAL ? ' · local' : ''}`);
 const run = async (ixs, label, units = 400_000) => { try { return await send(ixs, label, { units }); } catch (e) { console.log('  ' + e.message.split('\n')[0]); if (!DRY) process.exit(1); return null; } };
-// this is an operator script, not product code: it lists the program's accounts by type (getProgramAccounts with the discriminator)
-const all = async kind => { try { return await ap.program.account[kind].all(); } catch (e) { console.log(`  could not list ${kind} accounts (${String(e.message).slice(0, 80)}): run again with an RPC that serves getProgramAccounts`); process.exit(1); } };
+// the program's accounts by type (connOf reads lists whole, or throws)
+const all = async kind => { try { return await ap.program.account[kind].all(); } catch (e) { console.log(`  could not list ${kind} accounts (${String(e.message).slice(0, 80)}): stopped, run again with a node that lists program accounts (--url)`); process.exit(1); } };
 
 // FZ-15: "no config account" and "could not read it" are different: only the first means closed
 let c = null;
@@ -79,12 +79,15 @@ else {
   }
 }
 if (!DRY) {
-  const left = await conn.getProgramAccounts(PID, { dataSlice: { offset: 0, length: 0 } }).catch(() => null);
-  if (left && left.length) { console.log(`  STOPPED: the program still owns ${left.length} account(s); the program is not closed. Run again (or look at them) before closing it.\n`); process.exit(2); }
-  console.log(left === null ? '  (this RPC does not list program accounts: the counters in the config were zero at close_config)' : '  the program owns no account');
+  let left;
+  try { left = await conn.getProgramAccounts(PID, { dataSlice: { offset: 0, length: 0 } }); }
+  catch (e) { console.log(`  STOPPED: could not read what the program still owns (${hideKey(e.message).slice(0, 120)}); the program is not closed. Run again with a node that lists program accounts (--url).\n`); process.exit(2); }
+  if (left.length) { console.log(`  STOPPED: the program still owns ${left.length} account(s); the program is not closed. Run again (or look at them) before closing it.\n`); process.exit(2); }
+  console.log('  the program owns no account');
 }
 
 /* 6: our service keys send what they hold to the dev */
+let undone = 0;
 for (const n of ['ops', 'notary', 'witness', 'witness-2']) {
   const f = path.join(KEYS, `${n}.json`);
   if (!fs.existsSync(f)) continue;
@@ -92,7 +95,7 @@ for (const n of ['ops', 'notary', 'witness', 'witness-2']) {
   const bal = await conn.getBalance(kp.publicKey, 'confirmed');
   if (bal <= 5000) continue;
   if (DRY) { console.log(`  ${n} key: ${sol(bal)} SOL would go to the dev`); continue; }
-  await makeSender(conn, kp.publicKey, { local: LOCAL, signer: kp })([SystemProgram.transfer({ fromPubkey: kp.publicKey, toPubkey: dev, lamports: bal - 5000 - (LOCAL ? 0 : 1000) })], `${n} key: ${sol(bal - 5000)} SOL to the dev`, { units: 1000 }).catch(e => console.log('  ' + e.message.split('\n')[0]));
+  await makeSender(conn, kp.publicKey, { local: LOCAL, signer: kp })([SystemProgram.transfer({ fromPubkey: kp.publicKey, toPubkey: dev, lamports: bal - 5000 - (LOCAL ? 0 : 1000) })], `${n} key: ${sol(bal - 5000)} SOL to the dev`, { units: 1000 }).catch(e => { undone++; console.log(`  ${n} key: NOT swept: ${e.message.split('\n')[0]}`); });
 }
 
 /* 7 */
@@ -104,7 +107,8 @@ if (!has('keep-program')) {
     console.log(`  ${t()}  sol-ops close apostille…`);
     const r = solOps('close', keyFile, url);
     console.log(r.tail);
+    if (r.status !== 0) { undone++; console.log('  the program is NOT closed'); }
   }
 }
-if (!DRY) console.log(`\n  done: ${sol((await conn.getBalance(dev, 'confirmed')) - start)} SOL back to the dev in this run\n`);
-process.exit(0);
+if (!DRY) console.log(`\n  done: ${sol((await conn.getBalance(dev, 'confirmed')) - start)} SOL back to the dev in this run${undone ? `; ${undone} step(s) NOT done, run this again` : ''}\n`);
+process.exit(undone ? 2 : 0);

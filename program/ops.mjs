@@ -41,7 +41,21 @@ export async function pickUrl() {
   return 'https://solana-rpc.publicnode.com';
 }
 export const isLocal = url => /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(url);
-export const connOf = url => new Connection(url, 'confirmed');
+/* lists of accounts through _solkit/scan.js: the paged method, then the old name; whole, or an error */
+const { makeScan } = await import('../../_solkit/scan.js');
+export const connOf = url => {
+  const conn = new Connection(url, 'confirmed');
+  const rpc = async (method, params) => {
+    for (let a = 0; ; a++) {
+      const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(30_000) }).catch(e => ({ failed: e }));
+      if (r.failed || r.status === 429 || r.status >= 500) { if (a < 5) { await sleep(600 * 2 ** a); continue; } throw Object.assign(Error(`${method}: the node did not answer${r.status ? ` (${r.status})` : ''}`), { code: r.status || -32603 }); }
+      const j = await r.json().catch(() => ({ error: { code: r.status, message: `the node answered ${r.status}` } }));
+      if (j.error) throw Object.assign(Error(`${method}: ${hideKey(j.error.message)}`), { code: j.error.code });
+      return j.result;
+    }
+  };
+  return makeScan({ rpc }).patchConnection(conn, { PublicKey });
+};
 
 export function loadKey(file) {
   const raw = fs.readFileSync(home(file), 'utf8').trim();
