@@ -53,7 +53,7 @@ for (let i = 0; i < list.length; i += 100) {
     if (!info) return;
     if (info.executable) { if (info.owner.toBase58() === 'BPFLoaderUpgradeab1e11111111111111111111111') programs.add(k.toBase58()); return; }
     if (skipOwners.has(info.owner.toBase58())) return;
-    const file = { pubkey: k.toBase58(), account: { lamports: info.lamports, data: [Buffer.from(info.data).toString('base64'), 'base64'], owner: info.owner.toBase58(), executable: false, rentEpoch: 0, space: info.data.length } };
+    const file = { pubkey: k.toBase58(), account: { lamports: Math.max(info.lamports, (128 + info.data.length) * 6960), data: [Buffer.from(info.data).toString('base64'), 'base64'], owner: info.owner.toBase58(), executable: false, rentEpoch: 0, space: info.data.length } };
     fs.writeFileSync(path.join(accDir, k.toBase58() + '.json'), JSON.stringify(file));
     saved++;
   });
